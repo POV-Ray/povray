@@ -1538,6 +1538,8 @@ AM_CPPFLAGS = \\
   -I\$(top_builddir)/source \\
   -I\$(top_srcdir)/platform/unix \\
   \$(cppflags_platformcpu) \\
+  -I\$(top_srcdir)/vfe \\
+  -I\$(top_srcdir)/vfe/unix \\
   -I\$(top_srcdir)/unix \\
   -I\$(top_srcdir)/tests/source
 

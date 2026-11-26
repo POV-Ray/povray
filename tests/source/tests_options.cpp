@@ -1,0 +1,538 @@
+//******************************************************************************
+///
+/// @file tests/source/tests_options.cpp
+///
+/// POV-Ray unit tests for the render option parser (@ref frontend/processoptions.h,
+/// @ref frontend/processrenderoptions.h): how command-line strings and INI file
+/// lines are split into switches, options and bare words.
+///
+/// The parser is the real @ref pov_frontend::ProcessRenderOptions with its real tables.
+/// A small subclass records error messages instead of printing them and serves INI files
+/// from memory, so these tests touch no files.
+///
+/// On Windows, `/` is a switch character as well as `+` and `-` (`POV_SLASH_IS_SWITCH_CHARACTER`);
+/// tests whose outcome depends on that show both expectations side by side.
+///
+/// @copyright
+/// @parblock
+///
+/// Persistence of Vision Ray Tracer ('POV-Ray') version 3.8.
+/// Copyright 1991-2021 Persistence of Vision Raytracer Pty. Ltd.
+///
+/// POV-Ray is free software: you can redistribute it and/or modify
+/// it under the terms of the GNU Affero General Public License as
+/// published by the Free Software Foundation, either version 3 of the
+/// License, or (at your option) any later version.
+///
+/// POV-Ray is distributed in the hope that it will be useful,
+/// but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+/// GNU Affero General Public License for more details.
+///
+/// You should have received a copy of the GNU Affero General Public License
+/// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+///
+/// ----------------------------------------------------------------------------
+///
+/// POV-Ray is based on the popular DKB raytracer version 2.12.
+/// DKBTrace was originally written by David K. Buck.
+/// DKBTrace Ver 2.0-2.12 were written by David K. Buck & Aaron A. Collins.
+///
+/// @endparblock
+///
+//******************************************************************************
+
+#include <cstdarg>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+// configbase.h must always be the first POV file included within base *.cpp files
+// (and as that's what we're testing, we should consider ourselves part of it);
+// tests.h must follow suite.
+#include "base/configbase.h"
+#include "tests.h"
+
+#include "base/pov_err.h"
+#include "base/stringutilities.h"
+#include "base/textstream.h"
+#include "frontend/processrenderoptions.h"
+#include "povms/povmscpp.h"
+#include "povms/povmsid.h"
+
+// this must be the last file included
+#include "base/povdebug.h"
+
+using namespace pov_base;
+using namespace pov_frontend;
+
+namespace
+{
+
+/// The real render option parser, with errors recorded and INI files served from memory.
+class RecordingOptions : public ProcessRenderOptions
+{
+    public:
+        /// INI files the parser may open, by the name it asks for, with their content.
+        std::map<std::string, std::string> iniFiles;
+        /// Every name the parser tried to open as an INI file, in order.
+        std::vector<std::string> opened;
+        /// Every error or warning message, in order.
+        std::vector<std::string> errors;
+
+    protected:
+        virtual void ParseError(const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record(format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseErrorAt(ITextStream *, const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record(format, marker);
+            va_end(marker);
+        }
+
+        virtual ITextStream *OpenFileForRead(const char *filename, POVMSObjectPtr)
+        {
+            opened.push_back(filename);
+            std::map<std::string, std::string>::const_iterator i = iniFiles.find(filename);
+            if (i == iniFiles.end())
+                return nullptr;
+            ITextStream::FilePos start;
+            start.offset = 0;
+            start.lineno = 1;
+            return new IMemTextStream(ASCIItoUCS2String(filename).c_str(),
+                                      reinterpret_cast<const unsigned char *>(i->second.data()), i->second.size(), start);
+        }
+
+    private:
+        void Record(const char *format, va_list marker)
+        {
+            char buffer[1024];
+            std::vsnprintf(buffer, sizeof(buffer), format, marker);
+            errors.push_back(buffer);
+        }
+};
+
+/// The outcome of one parse: the error code, the options set, and what the parser reported.
+class Parsed
+{
+    public:
+        /// Parse a command-line string.
+        explicit Parsed(const char *commandline, const std::map<std::string, std::string>& iniFiles = std::map<std::string, std::string>())
+        {
+            Run(commandline, iniFiles, false);
+        }
+
+        /// Parse an INI file with the given content, offered to the parser as `test.ini`.
+        static Parsed IniFile(const std::string& content, const std::string& spec = "test.ini")
+        {
+            std::map<std::string, std::string> files;
+            files["test.ini"] = content;
+            return Parsed(spec.c_str(), files, true);
+        }
+
+        int Error() const { return err; }
+        bool Ok() const { return err == kNoErr; }
+        const std::vector<std::string>& Messages() const { return options.errors; }
+        const std::vector<std::string>& Opened() const { return options.opened; }
+
+        bool Has(POVMSType key) { return result->Exist(key); }
+        std::string String(POVMSType key) { return pov_tests::Narrow(result->TryGetUCS2String(key, "")); }
+        int Int(POVMSType key) { return result->TryGetInt(key, -1); }
+        bool Bool(POVMSType key) { return result->TryGetBool(key, false); }
+        double Float(POVMSType key) { return result->TryGetFloat(key, -1.0); }
+
+        /// A list option, such as the library paths, joined with `|`.
+        std::string List(POVMSType key)
+        {
+            std::string joined;
+            if (!result->Exist(key))
+                return joined;
+            POVMS_List list;
+            result->Get(key, list);
+            for (int i = 1; i <= list.GetListSize(); ++i)
+            {
+                POVMS_Attribute attr;
+                list.GetNth(i, attr);
+                if (i > 1)
+                    joined += '|';
+                joined += pov_tests::Narrow(attr.GetUCS2String());
+            }
+            return joined;
+        }
+
+    private:
+        RecordingOptions options;
+        std::shared_ptr<POVMS_Object> result;
+        int err;
+
+        Parsed(const char *text, const std::map<std::string, std::string>& iniFiles, bool isFile)
+        {
+            Run(text, iniFiles, isFile);
+        }
+
+        void Run(const char *text, const std::map<std::string, std::string>& iniFiles, bool isFile)
+        {
+            options.iniFiles = iniFiles;
+            POVMSObject obj;
+            BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+            if (isFile)
+                err = options.ParseFile(text, &obj);
+            else
+                err = options.ParseString(text, &obj);
+            result = std::make_shared<POVMS_Object>(obj); // takes ownership of obj
+        }
+};
+
+} // end of anonymous namespace
+
+BOOST_AUTO_TEST_SUITE( Options )
+
+    //--------------------------------------------------------------------------
+    BOOST_AUTO_TEST_SUITE( CommandLine )
+
+        BOOST_AUTO_TEST_CASE( Switches )
+        {
+            Parsed p("+W800 -H600 +Iscene.pov");
+            BOOST_CHECK(p.Ok());
+            BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 800);
+            BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Height), 600);
+            BOOST_CHECK_EQUAL(p.String(kPOVAttrib_InputFile), "scene.pov");
+
+            // `-` sets a parameter just as `+` does; it only turns switches off
+            BOOST_CHECK_EQUAL(Parsed("-Iscene.pov").String(kPOVAttrib_InputFile), "scene.pov");
+            BOOST_CHECK(Parsed("+V").Bool(kPOVAttrib_Verbose));
+            BOOST_CHECK(Parsed("-V").Has(kPOVAttrib_Verbose));
+            BOOST_CHECK(!Parsed("-V").Bool(kPOVAttrib_Verbose));
+
+            // switch names are not case-sensitive
+            BOOST_CHECK_EQUAL(Parsed("+w800").Int(kPOVAttrib_Width), 800);
+            BOOST_CHECK_EQUAL(Parsed("+iscene.pov").String(kPOVAttrib_InputFile), "scene.pov");
+        }
+
+        BOOST_AUTO_TEST_CASE( OptionAssignments )
+        {
+            Parsed p("Input_File_Name=scene.pov Width=640");
+            BOOST_CHECK(p.Ok());
+            BOOST_CHECK_EQUAL(p.String(kPOVAttrib_InputFile), "scene.pov");
+            BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 640);
+
+            // option names are not case-sensitive
+            BOOST_CHECK_EQUAL(Parsed("input_file_name=scene.pov").String(kPOVAttrib_InputFile), "scene.pov");
+
+            // an unknown name is not an option; the word, containing `=`, is a parse error
+            Parsed q("No_Such_Option=1");
+            BOOST_CHECK_EQUAL(q.Error(), kParseErr);
+            BOOST_CHECK(!q.Messages().empty());
+        }
+
+        BOOST_AUTO_TEST_CASE( QuotedValues )
+        {
+            BOOST_CHECK_EQUAL(Parsed("+I\"My Scenes/a b.pov\"").String(kPOVAttrib_InputFile), "My Scenes/a b.pov");
+            BOOST_CHECK_EQUAL(Parsed("+I'My Scenes/a b.pov'").String(kPOVAttrib_InputFile), "My Scenes/a b.pov");
+            BOOST_CHECK_EQUAL(Parsed("Input_File_Name=\"a b.pov\"").String(kPOVAttrib_InputFile), "a b.pov");
+            BOOST_CHECK_EQUAL(Parsed("Input_File_Name='a b.pov'").String(kPOVAttrib_InputFile), "a b.pov");
+            // a quoted bare word is never a switch
+            BOOST_CHECK_EQUAL(Parsed("\"a b.pov\"").String(kPOVAttrib_InputFile), "a b.pov");
+            BOOST_CHECK_EQUAL(Parsed("\"+W800.pov\"").String(kPOVAttrib_InputFile), "+W800.pov");
+            BOOST_CHECK(!Parsed("\"+W800.pov\"").Has(kPOVAttrib_Width));
+        }
+
+        BOOST_AUTO_TEST_CASE( BareWords )
+        {
+            // a word ending in `.pov` (any case) is the scene file
+            BOOST_CHECK_EQUAL(Parsed("scene.pov").String(kPOVAttrib_InputFile), "scene.pov");
+            BOOST_CHECK_EQUAL(Parsed("SCENE.POV").String(kPOVAttrib_InputFile), "SCENE.POV");
+            BOOST_CHECK_EQUAL(Parsed("dir/scene.pov").String(kPOVAttrib_InputFile), "dir/scene.pov");
+
+            // a word ending in a separator is a library path
+            Parsed lib("dir/ other/");
+            BOOST_CHECK(lib.Ok());
+            BOOST_CHECK_EQUAL(lib.List(kPOVAttrib_LibraryPath), "dir/|other/");
+            BOOST_CHECK(!lib.Has(kPOVAttrib_InputFile));
+
+            // anything else is the name of an INI file, which is parsed at once and recorded
+            std::map<std::string, std::string> files;
+            files["settings"] = "Width=320\n";
+            files["more.ini"] = "Height=200\n";
+            Parsed ini("settings more.ini", files);
+            BOOST_CHECK(ini.Ok());
+            BOOST_CHECK_EQUAL(ini.Int(kPOVAttrib_Width), 320);
+            BOOST_CHECK_EQUAL(ini.Int(kPOVAttrib_Height), 200);
+            BOOST_CHECK_EQUAL(ini.List(kPOVAttrib_IncludeIni), "settings|more.ini");
+            // only the last extension counts
+            Parsed bak("x.pov.bak", files);
+            BOOST_CHECK(!bak.Has(kPOVAttrib_InputFile));
+            BOOST_REQUIRE_EQUAL(bak.Opened().size(), 1u);
+            BOOST_CHECK_EQUAL(bak.Opened()[0], "x.pov.bak");
+
+            // an INI file that cannot be opened stops the parse
+            Parsed missing("missing.ini");
+            BOOST_CHECK_EQUAL(missing.Error(), kCannotOpenFileErr);
+
+#if POV_IS_PATH_SEPARATOR('\\')
+            // a trailing backslash also makes a library path
+            BOOST_CHECK_EQUAL(Parsed("dir\\").List(kPOVAttrib_LibraryPath), "dir\\");
+#else
+            // a trailing backslash is an ordinary character: an INI file name
+            Parsed bs("dir\\");
+            BOOST_CHECK(!bs.Has(kPOVAttrib_LibraryPath));
+            BOOST_REQUIRE_EQUAL(bs.Opened().size(), 1u);
+            BOOST_CHECK_EQUAL(bs.Opened()[0], "dir\\");
+#endif
+        }
+
+        BOOST_AUTO_TEST_CASE( WhereUnquotedValuesEnd )
+        {
+            // a switch's parameter ends at a blank, `;`, `#`, a quote, `[`, `]` or `=`
+            Parsed blank("+Ia.pov +W10");
+            BOOST_CHECK_EQUAL(blank.String(kPOVAttrib_InputFile), "a.pov");
+            BOOST_CHECK_EQUAL(blank.Int(kPOVAttrib_Width), 10);
+
+            // the rest of the word is then read as a bare word: here a second scene name, which wins
+            Parsed bracket("+Ia[b].pov");
+            BOOST_CHECK(bracket.Ok());
+            BOOST_CHECK_EQUAL(bracket.String(kPOVAttrib_InputFile), "[b].pov");
+
+            // ... or a word containing `=`, which is a parse error
+            Parsed equals("+Ia=b.pov");
+            BOOST_CHECK_EQUAL(equals.Error(), kParseErr);
+            BOOST_CHECK_EQUAL(equals.String(kPOVAttrib_InputFile), "a");
+
+            // `;` and `#` do not start a comment on the command line; what follows is read as an empty INI file name
+            Parsed semicolon("+Ia.pov;comment");
+            BOOST_CHECK_EQUAL(semicolon.String(kPOVAttrib_InputFile), "a.pov");
+            BOOST_CHECK_EQUAL(semicolon.Error(), kCannotOpenFileErr);
+            BOOST_REQUIRE_EQUAL(semicolon.Opened().size(), 1u);
+            BOOST_CHECK_EQUAL(semicolon.Opened()[0], "");
+
+            // an option's value ends only at a blank, `;`, `#` or a quote
+            BOOST_CHECK_EQUAL(Parsed("Input_File_Name=a=b.pov").String(kPOVAttrib_InputFile), "a=b.pov");
+            BOOST_CHECK_EQUAL(Parsed("Input_File_Name=a[b].pov").String(kPOVAttrib_InputFile), "a[b].pov");
+            BOOST_CHECK_EQUAL(Parsed("Input_File_Name=a.pov;x").String(kPOVAttrib_InputFile), "a.pov");
+        }
+
+        BOOST_AUTO_TEST_CASE( FirstMatchingPrefixWins )
+        {
+            // the switch table is searched in order and the first entry that is a prefix of the word is taken
+            BOOST_CHECK_EQUAL(Parsed("+WT4").Int(kPOVAttrib_MaxRenderThreads), 4);
+            BOOST_CHECK(!Parsed("+WT4").Has(kPOVAttrib_Width));
+            BOOST_CHECK_EQUAL(Parsed("+HIx.inc").String(kPOVAttrib_IncludeHeader), "x.inc");
+            BOOST_CHECK_EQUAL(Parsed("+H480").Int(kPOVAttrib_Height), 480);
+            // so a parameter that begins with the letters of a longer switch goes to that switch
+            Parsed hi("+Hi480");
+            BOOST_CHECK(!hi.Has(kPOVAttrib_Height));
+            BOOST_CHECK_EQUAL(hi.String(kPOVAttrib_IncludeHeader), "480");
+        }
+
+        BOOST_AUTO_TEST_CASE( SwitchesAndParameters )
+        {
+            // behaviour under review: a switch that takes no parameter and is given one is silently ignored
+            Parsed v("+Vx");
+            BOOST_CHECK(v.Ok());
+            BOOST_CHECK(!v.Has(kPOVAttrib_Verbose));
+            BOOST_CHECK(v.Messages().empty());
+
+            // a switch whose parameter is optional takes one or none
+            BOOST_CHECK(Parsed("+A").Bool(kPOVAttrib_Antialias));
+            BOOST_CHECK_CLOSE(Parsed("+A0.3").Float(kPOVAttrib_AntialiasThreshold), 0.3, 1e-4); // stored as single precision
+
+            // a switch that needs its parameter and has none is ignored without a word...
+            Parsed w("+W");
+            BOOST_CHECK(w.Ok());
+            BOOST_CHECK(!w.Has(kPOVAttrib_Width));
+            // ... unless it is marked as required
+            BOOST_CHECK_EQUAL(Parsed("+SM").Error(), kParseErr);
+
+            // a parameter of the wrong type is an error
+            BOOST_CHECK_EQUAL(Parsed("+Wx").Error(), kParseErr);
+
+            // an unknown switch is an error
+            Parsed unknown("+ZZ");
+            BOOST_CHECK_EQUAL(unknown.Error(), kParseErr);
+            BOOST_CHECK(!unknown.Messages().empty());
+        }
+
+        // The `/` cases: a switch on Windows, a bare word elsewhere.
+        BOOST_AUTO_TEST_CASE( SlashWords )
+        {
+            std::map<std::string, std::string> files;
+            files["/W800"] = "";
+            files["/d/x"] = "";
+
+            Parsed w("/W800", files);
+            Parsed ifile("/Ifile.pov");
+            Parsed idir("/i/dir/x.pov");
+            Parsed d("/d/x", files);
+            Parsed mnt("/mnt/k/x.pov");
+            Parsed b("/b/dir/x.pov");
+            Parsed lib("/dir/");
+            Parsed quoted("\"/k/x.pov\"");
+            Parsed option("Input_File_Name=/k/x.pov");
+
+            // quoted, or as an option's value, a word starting with `/` is a path everywhere
+            BOOST_CHECK_EQUAL(quoted.String(kPOVAttrib_InputFile), "/k/x.pov");
+            BOOST_CHECK_EQUAL(option.String(kPOVAttrib_InputFile), "/k/x.pov");
+
+#if POV_SLASH_IS_SWITCH_CHARACTER
+            BOOST_CHECK_EQUAL(w.Int(kPOVAttrib_Width), 800);
+            BOOST_CHECK_EQUAL(ifile.String(kPOVAttrib_InputFile), "file.pov");
+            // behaviour under review: the following are read as switches with a parameter
+            BOOST_CHECK_EQUAL(idir.String(kPOVAttrib_InputFile), "/dir/x.pov");                 // I with "/dir/x.pov"
+            BOOST_CHECK(d.Ok());
+            BOOST_CHECK(d.Bool(kPOVAttrib_Display));                                            // D with "/x"
+            BOOST_CHECK_EQUAL(d.Int(kPOVAttrib_VideoMode), '/');
+            BOOST_CHECK_EQUAL(d.Int(kPOVAttrib_Palette), 'X');
+            BOOST_CHECK(lib.Bool(kPOVAttrib_Display));                                          // D with "ir/"
+            BOOST_CHECK(!lib.Has(kPOVAttrib_LibraryPath));
+            BOOST_CHECK(b.Ok());                                                                // B takes no parameter:
+            BOOST_CHECK(!b.Has(kPOVAttrib_InputFile));                                          // the word is dropped
+            BOOST_CHECK(!b.Has(kPOVAttrib_Bounding));
+            BOOST_CHECK_EQUAL(mnt.Error(), kParseErr);                                          // no switch starts "MN"
+            BOOST_CHECK(!mnt.Has(kPOVAttrib_InputFile));
+            BOOST_CHECK_EQUAL(Parsed("/k/x.pov").Error(), kParseErr);                           // K wants a number
+#else
+            BOOST_CHECK(!w.Has(kPOVAttrib_Width));                                              // an INI file name
+            BOOST_CHECK_EQUAL(w.List(kPOVAttrib_IncludeIni), "/W800");
+            BOOST_CHECK_EQUAL(ifile.String(kPOVAttrib_InputFile), "/Ifile.pov");
+            BOOST_CHECK_EQUAL(idir.String(kPOVAttrib_InputFile), "/i/dir/x.pov");
+            BOOST_CHECK(!d.Has(kPOVAttrib_Display));
+            BOOST_CHECK_EQUAL(d.List(kPOVAttrib_IncludeIni), "/d/x");
+            BOOST_CHECK_EQUAL(lib.List(kPOVAttrib_LibraryPath), "/dir/");
+            BOOST_CHECK_EQUAL(b.String(kPOVAttrib_InputFile), "/b/dir/x.pov");
+            BOOST_CHECK_EQUAL(mnt.String(kPOVAttrib_InputFile), "/mnt/k/x.pov");
+            BOOST_CHECK_EQUAL(Parsed("/k/x.pov").String(kPOVAttrib_InputFile), "/k/x.pov");
+#endif
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    //--------------------------------------------------------------------------
+    BOOST_AUTO_TEST_SUITE( IniFile )
+
+        BOOST_AUTO_TEST_CASE( OptionsSwitchesAndComments )
+        {
+            Parsed p = Parsed::IniFile(
+                "; a comment\n"
+                "# another comment\n"
+                "Input_File_Name=scene.pov\n"
+                "Width=320 ; trailing comment\n"
+                "+H240\n"
+                "-V\n");
+            BOOST_CHECK(p.Ok());
+            BOOST_CHECK_EQUAL(p.String(kPOVAttrib_InputFile), "scene.pov");
+            BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 320);
+            BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Height), 240);
+            BOOST_CHECK(p.Has(kPOVAttrib_Verbose));
+            BOOST_CHECK(!p.Bool(kPOVAttrib_Verbose));
+        }
+
+        BOOST_AUTO_TEST_CASE( LineEndings )
+        {
+            Parsed crlf = Parsed::IniFile("Width=320\r\nHeight=240\r\n");
+            BOOST_CHECK(crlf.Ok());
+            BOOST_CHECK_EQUAL(crlf.Int(kPOVAttrib_Width), 320);
+            BOOST_CHECK_EQUAL(crlf.Int(kPOVAttrib_Height), 240);
+            Parsed noFinalNewline = Parsed::IniFile("Width=320");
+            BOOST_CHECK_EQUAL(noFinalNewline.Int(kPOVAttrib_Width), 320);
+        }
+
+        BOOST_AUTO_TEST_CASE( Values )
+        {
+            BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=\"a b.pov\"\n").String(kPOVAttrib_InputFile), "a b.pov");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name = 'a b.pov'\n").String(kPOVAttrib_InputFile), "a b.pov");
+
+            // an unquoted value with a blank: taken to the end of the line, with a warning
+            Parsed spaced = Parsed::IniFile("Input_File_Name=My Scenes/a b.pov\n");
+            BOOST_CHECK(spaced.Ok());
+            BOOST_CHECK_EQUAL(spaced.String(kPOVAttrib_InputFile), "My Scenes/a b.pov");
+            BOOST_CHECK_EQUAL(spaced.Messages().size(), 1u);
+
+            // The code means to end the value at the blank when the next word is an option name,
+            // but its check drops that word's first character before looking the name up, so it
+            // never matches: the option name becomes part of the value.
+            Parsed two = Parsed::IniFile("Input_File_Name=a.pov Width=320\n");
+            BOOST_CHECK(two.Ok());
+            BOOST_CHECK_EQUAL(two.String(kPOVAttrib_InputFile), "a.pov Width=320");
+            BOOST_CHECK(!two.Has(kPOVAttrib_Width));
+            BOOST_CHECK_EQUAL(two.Messages().size(), 1u);
+
+            // A switch after the blank does end the value; the rest of the line is then skipped
+            // (one option per line), so the switch has no effect.
+            Parsed sw = Parsed::IniFile("Input_File_Name=a.pov +W320\n");
+            BOOST_CHECK(sw.Ok());
+            BOOST_CHECK_EQUAL(sw.String(kPOVAttrib_InputFile), "a.pov");
+            BOOST_CHECK(!sw.Has(kPOVAttrib_Width));
+            BOOST_CHECK(sw.Messages().empty());
+
+            // a comma separates the values of a list option
+            Parsed list = Parsed::IniFile("Library_Path=dir1, \"dir 2\"\n");
+            BOOST_CHECK(list.Ok());
+            BOOST_CHECK_EQUAL(list.List(kPOVAttrib_LibraryPath), "dir1|dir 2");
+            // and each Library_Path line adds an entry
+            Parsed lines = Parsed::IniFile("Library_Path=dir1\nLibrary_Path=dir2/\n");
+            BOOST_CHECK_EQUAL(lines.List(kPOVAttrib_LibraryPath), "dir1|dir2/");
+        }
+
+        BOOST_AUTO_TEST_CASE( BareWords )
+        {
+            Parsed p = Parsed::IniFile("scene.pov\nlib/\n\"a b.pov\"\n");
+            BOOST_CHECK(p.Ok());
+            BOOST_CHECK_EQUAL(p.String(kPOVAttrib_InputFile), "a b.pov");
+            BOOST_CHECK_EQUAL(p.List(kPOVAttrib_LibraryPath), "lib/");
+
+            // An unquoted bare word is read whole, whatever its first character, as on the command
+            // line (changes.txt, v3.8.0-beta.3, "Fixed or Mitigated Bugs"; commit 2f4786ad: such a
+            // word used to lose a first character such as `.`, `~` or `\`).
+            BOOST_CHECK_EQUAL(Parsed::IniFile("../x.pov\n").String(kPOVAttrib_InputFile), "../x.pov");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("./x.pov\n").String(kPOVAttrib_InputFile), "./x.pov");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("../lib/\n").List(kPOVAttrib_LibraryPath), "../lib/");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("~/x.pov\n").String(kPOVAttrib_InputFile), "~/x.pov");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("\"./x.pov\"\n").String(kPOVAttrib_InputFile), "./x.pov");
+        }
+
+        BOOST_AUTO_TEST_CASE( Sections )
+        {
+            const char *content =
+                "Width=100\n"
+                "[small]\n"
+                "Width=200\n"
+                "[large]\n"
+                "Width=300\n";
+            // without a section name only the lines before the first section apply
+            BOOST_CHECK_EQUAL(Parsed::IniFile(content).Int(kPOVAttrib_Width), 100);
+            // with one, those lines and the named section apply
+            BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[small]").Int(kPOVAttrib_Width), 200);
+            BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[LARGE]").Int(kPOVAttrib_Width), 300);
+        }
+
+        BOOST_AUTO_TEST_CASE( SlashLines )
+        {
+            std::map<std::string, std::string> files;
+            Parsed p = Parsed::IniFile("/W800\n");
+#if POV_SLASH_IS_SWITCH_CHARACTER
+            BOOST_CHECK(p.Ok());
+            BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 800);
+#else
+            // a bare word, the name of another INI file, read whole (see BareWords; changes.txt,
+            // v3.8.0-beta.3: "`/` on Unix ... Such a word is now read whole"; commit 2f4786ad)
+            BOOST_CHECK(!p.Has(kPOVAttrib_Width));
+            BOOST_REQUIRE_EQUAL(p.Opened().size(), 2u);
+            BOOST_CHECK_EQUAL(p.Opened()[1], "/W800");
+#endif
+            // a path value starting with `/` is a path everywhere
+            BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=/k/x.pov\n").String(kPOVAttrib_InputFile), "/k/x.pov");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=/k/My Scenes/x.pov\n").String(kPOVAttrib_InputFile), "/k/My Scenes/x.pov");
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()
