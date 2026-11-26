@@ -940,6 +940,10 @@ Miscellaneous:
     first statement, wrote past the end of a buffer and could crash the
     program later on.
 
+  - POV-Ray for Windows: selecting a render region with the mouse could crash
+    if the render window was replaced while the "Render region" message box
+    was open, e.g. by an automatic render from the file queue.
+
 
 Other Noteworthy
 ----------------
