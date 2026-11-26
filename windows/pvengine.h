@@ -280,7 +280,7 @@ extern HINSTANCE        hInstance;
 void ShowIsPaused(void);
 void SetCaption (LPCSTR str) ;
 void debug_output (const char *format, ...) ;
-void PovMessageBox (const char *message, char *title) ;
+void PovMessageBox (const char *message, char *title, UINT icon = MB_ICONEXCLAMATION) ;
 int initialise_message_display (void) ;
 void erase_display_window (HDC hdc, int xoffset, int yoffset) ;
 void paint_display_window (HDC hdc) ;
