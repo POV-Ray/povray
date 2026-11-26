@@ -1976,7 +1976,7 @@ void cancel_render (void)
   if (GetSession().CancelRender() == vfeNotRunning)
   {
     // we possibly have an anamolous situation
-    MessageBox (NULL, "Warning: had to force state to stopped", "Cancel Render", MB_OK | MB_ICONEXCLAMATION) ;
+    MessageBox (main_window, "Warning: had to force state to stopped", "Cancel Render", MB_OK | MB_ICONEXCLAMATION) ;
     render_stopped() ;
   }
 }
@@ -2367,7 +2367,7 @@ void render_stopped (void)
       PostQuitMessage (0) ;
     if (demo_mode)
     {
-      PovMessageBox ("Demonstration completed. POV-Ray will now exit.", "Finished test run") ;
+      PovMessageBox ("Demonstration completed. POV-Ray will now exit.", "Finished test run", MB_ICONINFORMATION) ;
       PostQuitMessage (0) ;
     }
   }
@@ -2417,7 +2417,7 @@ void render_stopped (void)
            break ;
 
       case CM_COMPLETION_MESSAGE :
-           PovMessageBox ("Render completed", "Message from POV-Ray for Windows") ;
+           PovMessageBox ("Render completed", "Message from POV-Ray for Windows", MB_ICONINFORMATION) ;
            break ;
     }
     if (!running_demo && !demo_mode && !benchmark_mode && !rendering_insert_menu && !running_benchmark && !was_insert_render)
@@ -2739,9 +2739,9 @@ void WIN_PrintOtherCredits (void)
 }
 #endif
 
-void PovMessageBox (const char *message, char *title)
+void PovMessageBox (const char *message, char *title, UINT icon)
 {
-  MessageBox (main_window, message, title, MB_ICONEXCLAMATION) ;
+  MessageBox (main_window, message, title, icon) ;
 }
 
 void detect_graphics_config (void)
@@ -6242,7 +6242,7 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
               "POVRAY.INI to the new path, or do not use any standard scenes that require it.\n\n"
               "Do you want to see this warning again ?",
               str);
-      if (MessageBox (NULL, temp, "Warning - COLORS.INC is missing", MB_ICONEXCLAMATION | MB_YESNO) == IDNO)
+      if (MessageBox (main_window, temp, "Warning - COLORS.INC is missing", MB_ICONEXCLAMATION | MB_YESNO) == IDNO)
         PutHKCU ("General", "CheckColorsInc", 0U) ;
     }
   }
