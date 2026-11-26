@@ -205,7 +205,10 @@ LRESULT CALLBACK CCodeMax::StaticWndProc (HWND hWnd, UINT message, WPARAM wParam
   }
   catch (...)
   {
-    ShowMessage ("ERROR: The editor code threw an exception handling message %08lx. Please report this as a bug.", message) ;
+    // ShowMessage's second parameter is the message box type, not a value for the text: format first
+    char str [128] ;
+    sprintf (str, "ERROR: The editor code threw an exception handling message %08lx. Please report this as a bug.", (unsigned long) message) ;
+    ShowMessage (str, MB_ICONSTOP) ;
     return DefWindowProc (hWnd, message, wParam, lParam);
   }
 }
