@@ -958,6 +958,11 @@ Miscellaneous:
     a buffer and could crash the program as it started. Each is now refused
     with a message saying what was too long.
 
+  - POV-Ray for Windows: with "Keep Single Instance" on, starting a second
+    copy with `/RENDER` and a file whose full name is 260 characters or more
+    made the running copy write past the end of a buffer. Such a name is now
+    refused with a message.
+
 
 Other Noteworthy
 ----------------

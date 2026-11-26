@@ -3758,8 +3758,16 @@ LRESULT CALLBACK PovMainWndProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM 
   {
     case WM_COPYDATA :
          cd = (COPYDATASTRUCT *) lParam ;
+         // the data must hold a terminated string
+         if (cd == NULL || cd->lpData == NULL || cd->cbData == 0 || memchr (cd->lpData, '\0', cd->cbData) == NULL)
+           return (0) ;
          if (cd->dwData == EDIT_FILE)
          {
+           if (strlen ((char *) cd->lpData) >= _MAX_PATH)
+           {
+             PovMessageBox ("The file name passed by another instance of POV-Ray is too long", "Edit File") ;
+             return (0) ;
+           }
            strncpy (str, (char *) cd->lpData, sizeof (str) - 1) ;
            str [sizeof (str) - 1] = '\0' ;
            if (EditGetFlags () & EDIT_CAN_OPEN)
@@ -3768,6 +3776,11 @@ LRESULT CALLBACK PovMainWndProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM 
          }
          if (cd->dwData == RENDER_FILE)
          {
+           if (strlen ((char *) cd->lpData) >= _MAX_PATH)
+           {
+             PovMessageBox ("The file name passed by another instance of POV-Ray is too long", "Render File") ;
+             return (0) ;
+           }
            strncpy (str, (char *) cd->lpData, sizeof (str) - 1) ;
            str [sizeof (str) - 1] = '\0' ;
            if (rendering)
