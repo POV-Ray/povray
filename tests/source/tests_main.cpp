@@ -45,10 +45,15 @@
 #include "base/configbase.h"
 #include "tests.h"
 
+#include "base/platformbase.h"
 #include "base/types.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
+
+// File access in the base and front-end code goes through the platform base, of which exactly
+// one instance must exist; the default one opens files with plain fopen and permits everything.
+static pov_base::DefaultPlatformBase gPlatformBase;
 
 #define BITS(t) (sizeof(t)*CHAR_BIT)
 

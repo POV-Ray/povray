@@ -36,8 +36,27 @@
 #ifndef POVRAY_TESTS_H
 #define POVRAY_TESTS_H
 
+#include <string>
+
 #include <boost/test/unit_test.hpp>
 
 #include "base/povassert.h"
+
+namespace pov_tests
+{
+
+/// Narrow a UCS-2 string to plain characters, to compare it with a literal in a test.
+/// Characters outside ASCII become `?`.
+template<typename C>
+std::string Narrow(const std::basic_string<C>& s)
+{
+    std::string result;
+    result.reserve(s.size());
+    for (C c : s)
+        result += (c < 0x80) ? char(c) : '?';
+    return result;
+}
+
+}
 
 #endif // POVRAY_TESTS_H
