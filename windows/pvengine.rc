@@ -723,6 +723,7 @@ STRINGTABLE
 BEGIN
     CM_RENDERAUTOCLOSE      "Automatically close the render window after each render completes."
     CM_RENDERSLEEP          "Pauses rendering."
+    CM_STOPRENDER           "Stops rendering."
 END
 
 STRINGTABLE
