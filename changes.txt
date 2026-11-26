@@ -953,6 +953,11 @@ Miscellaneous:
     render was still open could occasionally crash, because the old preview
     was cleared after the new render had already begun to take it over.
 
+  - POV-Ray for Windows: an over-long switch, file name after `/EDIT` or
+    `/RENDER`, or list of options on the command line wrote past the end of
+    a buffer and could crash the program as it started. Each is now refused
+    with a message saying what was too long.
+
 
 Other Noteworthy
 ----------------

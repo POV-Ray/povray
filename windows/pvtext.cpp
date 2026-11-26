@@ -122,7 +122,7 @@ extern int              seconds_for_last_line ;
 extern char             tool_help [MAX_TOOLCMD] [MAX_TOOLHELPTEXT] ;
 extern char             requested_render_file [] ;
 extern char             source_file_name [] ;
-extern char             NetworkAddress [] ;
+extern char             NetworkAddress [_MAX_PATH] ;
 extern char             PovStatusPanelWinClass [] ;
 extern char             *EditDLLPath ;
 extern bool             ListenMode ;
@@ -1336,10 +1336,12 @@ void add_render_file (char *file)
   render_requested = true ;
 }
 
-char *extract_file (char *filename, char *s)
+// copies the file name at s to filename, whose size is given; returns NULL if it does not fit
+char *extract_file (char *filename, size_t size, char *s)
 {
   bool        startsWithQuote = false ;
   bool        inDoubleQuote = false ;
+  char        *end = filename + size - 1 ;
 
   while (*s == ' ' || *s == '\t')
     s++ ;
@@ -1369,6 +1371,8 @@ char *extract_file (char *filename, char *s)
              *filename  = '\0' ;
              return (++s) ;
            }
+           if (filename == end)
+             return (NULL) ;
            *filename++ = *s ;
            break ;
 
@@ -1379,10 +1383,14 @@ char *extract_file (char *filename, char *s)
              *filename  = '\0' ;
              return (s) ;
            }
+           if (filename == end)
+             return (NULL) ;
            *filename++ = *s ;
            break ;
 
       default :
+           if (filename == end)
+             return (NULL) ;
            *filename++ = *s ;
            break ;
     }
@@ -1390,6 +1398,33 @@ char *extract_file (char *filename, char *s)
   }
   *filename  = '\0' ;
   return (s) ;
+}
+
+static char *filename_too_long (const char *command)
+{
+  char        str [128] ;
+
+  sprintf (str, "Filename following '/%.32s' on commandline is too long", command) ;
+  PovMessageBox (str, "Commandline processing error") ;
+  return (NULL) ;
+}
+
+static char *command_too_long (const char *command)
+{
+  char        str [128] ;
+
+  sprintf (str, "Command '/%.32s...' on commandline is too long", command) ;
+  PovMessageBox (str, "Commandline processing error") ;
+  return (NULL) ;
+}
+
+static char *options_too_long (size_t limit)
+{
+  char        str [128] ;
+
+  sprintf (str, "Options on commandline are too long (the limit is %u characters)", (unsigned) limit) ;
+  PovMessageBox (str, "Commandline processing error") ;
+  return (NULL) ;
 }
 
 char *preparse_commandline (char *s)
@@ -1411,6 +1446,11 @@ char *preparse_commandline (char *s)
       {
         if (*s == ' ' || *s == '\t')
           break ;
+        if (command == commandstr + sizeof (commandstr) - 1)
+        {
+          *command = '\0' ;
+          return (command_too_long (commandstr)) ;
+        }
         *command++ = *s ;
       }
       *command = '\0' ;
@@ -1443,7 +1483,8 @@ char *preparse_commandline (char *s)
       }
       if (_stricmp (commandstr, "EDIT") == 0)
       {
-        s = extract_file (filename, s) ;
+        if ((s = extract_file (filename, sizeof (filename), s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         add_edit_file (filename) ;
         while (*s == ' ')
           s++ ;
@@ -1451,7 +1492,8 @@ char *preparse_commandline (char *s)
       }
       if (_stricmp (commandstr, "RENDER") == 0)
       {
-        s = extract_file (filename, s) ;
+        if ((s = extract_file (filename, sizeof (filename), s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         add_render_file (filename) ;
         while (*s == ' ')
           s++ ;
@@ -1459,7 +1501,9 @@ char *preparse_commandline (char *s)
       }
       if (_stricmp (commandstr, "EDITDLLPATH") == 0)
       {
-        s = extract_file (filename, s) ;
+        // one character is kept free for the separator appended below
+        if ((s = extract_file (filename, sizeof (filename) - 1, s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         appendPathSeparator (filename);
         EditDLLPath = _strdup(filename);
         while (*s == ' ')
@@ -1513,7 +1557,8 @@ char *preparse_commandline (char *s)
       if (_stricmp (commandstr, "LISTEN") == 0)
       {
         ListenMode = true ;
-        s = extract_file (NetworkAddress, s) ;
+        if ((s = extract_file (NetworkAddress, sizeof (NetworkAddress), s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         while (*s == ' ')
           s++ ;
         continue ;
@@ -1521,7 +1566,8 @@ char *preparse_commandline (char *s)
       if (_stricmp (commandstr, "CONTROL") == 0)
       {
         ControlMode = true ;
-        s = extract_file (NetworkAddress, s) ;
+        if ((s = extract_file (NetworkAddress, sizeof (NetworkAddress), s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         while (*s == ' ')
           s++ ;
         continue ;
@@ -1531,8 +1577,11 @@ char *preparse_commandline (char *s)
       PovMessageBox (outstr, "Commandline processing error") ;
       return (NULL) ;
     }
+    if (out == outstr + sizeof (outstr) - 1)
+      return (options_too_long (sizeof (outstr) - 1)) ;
     last = *out++ = *s++ ;
   }
+  *out = '\0' ;
   return (outstr) ;
 }
 
@@ -1555,6 +1604,11 @@ char *preparse_instance_commandline (char *s)
       {
         if (*s == ' ' || *s == '\t')
           break ;
+        if (command == commandstr + sizeof (commandstr) - 1)
+        {
+          *command = '\0' ;
+          return (command_too_long (commandstr)) ;
+        }
         *command++ = *s ;
       }
       *command = '\0' ;
@@ -1591,7 +1645,8 @@ char *preparse_instance_commandline (char *s)
       }
       if (_stricmp (commandstr, "EDIT") == 0)
       {
-        s = extract_file (filename, s) ;
+        if ((s = extract_file (filename, sizeof (filename), s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         add_edit_file (filename) ;
         while (*s == ' ')
           s++ ;
@@ -1599,7 +1654,8 @@ char *preparse_instance_commandline (char *s)
       }
       if (_stricmp (commandstr, "RENDER") == 0)
       {
-        s = extract_file (filename, s) ;
+        if ((s = extract_file (filename, sizeof (filename), s)) == NULL)
+          return (filename_too_long (commandstr)) ;
         add_render_file (filename) ;
         while (*s == ' ')
           s++ ;
@@ -1615,8 +1671,11 @@ char *preparse_instance_commandline (char *s)
       PovMessageBox (outstr, "Commandline processing error") ;
       return (NULL) ;
     }
+    if (out == outstr + sizeof (outstr) - 1)
+      return (options_too_long (sizeof (outstr) - 1)) ;
     last = *out++ = *s++ ;
   }
+  *out = '\0' ;
   return (outstr) ;
 }
 
