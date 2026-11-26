@@ -43,6 +43,8 @@
 #include <setjmp.h>
 #include <string.h>
 
+#include <vector>
+
 #include "pvengine.h"
 #include "resource.h"
 #include "pvguiext.h"
@@ -485,6 +487,18 @@ void wrap_message (const char *str, int width, msgtype message_type)
     width = 80 ;
   while (*s)
   {
+    // a line that is never wrapped (debug text is not, and a run with no white space cannot be)
+    // must not run past the end of the buffer: once the buffer is full, start a new line.
+    if (bp >= buffer + sizeof (buffer) - 1)
+    {
+      *bp = '\0' ;
+      add_single_line (message_type, buffer) ;
+      ws_b = NULL ;
+      wd_b = NULL ;
+      bp = buffer ;
+      col = 1 ;
+    }
+
     if (*s == '\r' || *s == '\n')
     {
       while (*s == '\r' && (s [1] == '\r' || s [1] == '\n'))
@@ -520,7 +534,7 @@ void wrap_message (const char *str, int width, msgtype message_type)
       if (wd_b)
       {
         col = bp - wd_b ;
-        memcpy (buffer, wd_b, col) ;
+        memmove (buffer, wd_b, col) ;
         bp = buffer + col ;
         wd_b = buffer ;
         ws_b = NULL ;
@@ -1918,11 +1932,13 @@ bool HandleStatusTooltip(NMHDR *nmh)
   int                   parts[32];
   int                   count;
   int                   off;
-  char                  str[512];
+  int                   len;
+  char                  *str;
   char                  *s;
   RECT                  rect ;
   POINT                 pos;
   NMTTDISPINFO          *di;
+  std::vector<char>     text;
 
   switch (nmh->code)
   {
@@ -1932,7 +1948,7 @@ bool HandleStatusTooltip(NMHDR *nmh)
             return false;
           GetCursorPos (&pos) ;
           GetWindowRect(StatusWindow, &rect);
-          if (pos.x < rect.left || pos.y > rect.right)
+          if (pos.x < rect.left || pos.x > rect.right)
             return false;
           off = pos.x - rect.left;
           di->hinst = hInstance ;
@@ -1942,25 +1958,35 @@ bool HandleStatusTooltip(NMHDR *nmh)
           {
             if (parts[i] == -1 || off < parts[i])
             {
+              // the status bar holds text of any length (the warning given when #version is not
+              // the first statement of a scene is about 550 characters there), and SB_GETTEXT takes
+              // no buffer size, so the buffer is sized from the control. SB_GETTEXTLENGTH counts characters
+              // while the copy we receive is in the ANSI code page, where one character can take
+              // up to three bytes: hence three times the length, plus room for the terminator and
+              // for the fixed offsets used below.
+              len = LOWORD (SendMessage (StatusWindow, SB_GETTEXTLENGTH, i, 0)) ;
+              text.assign ((size_t) len * 3 + 16, '\0') ;
+              str = &text [0] ;
               SendMessage(StatusWindow, SB_GETTEXT, i, (LPARAM) str);
               if (str[0] == '\0')
                 return true;
+              // sbToolText is a fixed buffer: a longer text is cut short, never written past it
               switch (i)
               {
                 case StatusMessage :
-                     strcpy(sbToolText, str);
+                     snprintf(sbToolText, sizeof (sbToolText), "%s", str);
                      break ;
 
                 case StatusMem :
-                     sprintf(sbToolText, "Current memory usage: %s", str);
+                     snprintf(sbToolText, sizeof (sbToolText), "Current memory usage: %s", str);
                      break ;
 
                 case StatusLine:
-                     sprintf(sbToolText, "Line: %s", str + 3);
+                     snprintf(sbToolText, sizeof (sbToolText), "Line: %s", str + 3);
                      break ;
 
                 case StatusCol:
-                     sprintf(sbToolText, "Column: %s", str + 3);
+                     snprintf(sbToolText, sizeof (sbToolText), "Column: %s", str + 3);
                      break ;
 
                 case StatusIns:
@@ -1975,11 +2001,11 @@ bool HandleStatusTooltip(NMHDR *nmh)
                      if ((s = strchr(str, ' ')) == NULL)
                        break;
                      *s = '\0';
-                     sprintf(sbToolText, "%s Pixels per Second", str);
+                     snprintf(sbToolText, sizeof (sbToolText), "%s Pixels per Second", str);
                      break ;
 
                 case StatusRendertime :
-                     sprintf(sbToolText, "Elapsed Time: %s", str);
+                     snprintf(sbToolText, sizeof (sbToolText), "Elapsed Time: %s", str);
                      break ;
               }
               break;
