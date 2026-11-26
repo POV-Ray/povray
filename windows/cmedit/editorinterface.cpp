@@ -46,6 +46,7 @@
 #include "povlangdef.h"
 
 #include <windowsx.h>
+#include <cderr.h>
 #include <gdiplus.h>
 #include "sys/stat.h"
 
@@ -1178,7 +1179,7 @@ bool BrowseFile (bool CreateNewWindow)
   char                  *s ;
   CStdString            fileName ;
   OPENFILENAME          ofn ;
-  char                  szFile [8192] = "" ;
+  char                  szFile [32768] = "" ;   // the most an ANSI file dialog can return
   static char           lastDir [_MAX_PATH] ;
 
   debug ("BrowseFile: %d\n", CreateNewWindow) ;
@@ -1226,6 +1227,8 @@ bool BrowseFile (bool CreateNewWindow)
       ok++ ;
     }
   }
+  else if (CommDlgExtendedError () == FNERR_BUFFERTOOSMALL)
+    ShowMessage ("Too many files were selected to open in one go.\n\nPlease select fewer files at a time.", MB_ICONEXCLAMATION) ;
   if (ok)
   {
     TabCtrl_SetCurSel (hTabWindow, EditorCount) ;

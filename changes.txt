@@ -944,6 +944,11 @@ Miscellaneous:
     if the render window was replaced while the "Render region" message box
     was open, e.g. by an automatic render from the file queue.
 
+  - POV-Ray for Windows: selecting a large number of files at once in the
+    "Add to Queue" dialog or the editor's "Open" dialog silently did nothing.
+    More files can now be selected, and a selection that is still too large
+    is reported.
+
 
 Other Noteworthy
 ----------------

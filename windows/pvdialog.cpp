@@ -40,6 +40,7 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include <cderr.h>
 #include <commctrl.h>
 #include <htmlhelp.h>
 #include <setjmp.h>
@@ -131,7 +132,7 @@ char *GetINIFile (HWND hWnd, char *path)
 void AddQueue (HWND hWnd, HWND hlb)
 {
   int           queue_count ;
-  char          name [8192] ;
+  char          name [32768] ;   // the most an ANSI file dialog can return
   char          *s ;
   char          str [_MAX_PATH] ;
   OPENFILENAME  ofnTemp ;
@@ -178,6 +179,8 @@ void AddQueue (HWND hWnd, HWND hlb)
       }
     }
   }
+  else if (CommDlgExtendedError () == FNERR_BUFFERTOOSMALL)
+    PovMessageBox ("Too many files were selected to add in one go.\n\nPlease select fewer files at a time.", "Add to Queue") ;
 }
 
 char *SelectSound (HWND hWnd, char *currentSound)
