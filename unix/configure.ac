@@ -1244,6 +1244,7 @@ AC_CONFIG_FILES([\
   vfe/Makefile \
   platform/Makefile \
   unix/Makefile \
+  tests/Makefile \
 ])
 
 

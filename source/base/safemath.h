@@ -60,6 +60,7 @@
 
 // POV-Ray base header files
 #include "base/pov_err.h"
+#include "base/types.h"
 
 namespace pov_base
 {
