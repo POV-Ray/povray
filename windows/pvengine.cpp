@@ -1984,6 +1984,7 @@ void cancel_render (void)
 // will call the display's Show() method at the same time as we are executing
 // display_cleanup(). display_cleanup() can cause the value of the pointer in
 // gDisplay to change, and potentially destroy the old one ...
+// For that reason display_cleanup() is called before StartRender(), not after it.
 bool start_rendering (bool ignore_source_file)
 {
   int                   threadCount = ThreadCount ;
@@ -2203,6 +2204,12 @@ bool start_rendering (bool ignore_source_file)
       PutHKCU("LastRender", "SceneFile", file) ;
     }
 
+    // clear the previous render's display (or drop it, if the size has changed) before the render
+    // is started, not after: once StartRender() has been called, the VFE worker thread can take
+    // the display over or replace it at any moment, and display_cleanup() must not run beside it.
+    if (!StartInsertRender)
+      display_cleanup (false) ;
+
     result = Session.StartRender();
     if (result < 0)
       throw POV_EXCEPTION_CODE (result);
@@ -2278,7 +2285,6 @@ bool start_rendering (bool ignore_source_file)
     if (show)
       ShowWindow (message_window, SW_SHOW) ;
     PutHKCU ("Info", "Rendering", 1) ;
-    display_cleanup (false) ;
   }
 
   currentX = seconds_for_last_line = -1 ;

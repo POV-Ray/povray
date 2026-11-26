@@ -949,6 +949,10 @@ Miscellaneous:
     More files can now be selected, and a selection that is still too large
     is reported.
 
+  - POV-Ray for Windows: starting a render while the preview of the previous
+    render was still open could occasionally crash, because the old preview
+    was cleared after the new render had already begun to take it over.
+
 
 Other Noteworthy
 ----------------
