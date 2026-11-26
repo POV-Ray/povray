@@ -320,7 +320,7 @@ void resize_windows (unsigned left, unsigned top, unsigned width, unsigned heigh
 char *preparse_commandline (char *s) ;
 char *preparse_instance_commandline (char *s) ;
 void add_edit_file (char *file);
-char *extract_file (char *filename, char *s);
+char *extract_file (char *filename, size_t size, char *s);
 int need_hscroll (void) ;
 HWND create_rebar (HWND hwndParent) ;
 HWND CreateStatusbar (HWND hwndParent) ;
