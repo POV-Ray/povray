@@ -339,7 +339,14 @@ IStream *NewIStream(const Path& p, unsigned int stype)
         throw POV_EXCEPTION(kCannotOpenFileErr, str);
     }
 
-    return new IFileStream(p().c_str());
+    // Callers test the pointer, not the stream's state, so a file that could not be opened yields no stream.
+    IStream *stream = new IFileStream(p().c_str());
+    if (!*stream)
+    {
+        delete stream;
+        stream = nullptr;
+    }
+    return stream;
 }
 
 OStream *NewOStream(const Path& p, unsigned int stype, bool sappend)
