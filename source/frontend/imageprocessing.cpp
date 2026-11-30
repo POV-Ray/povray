@@ -44,6 +44,7 @@
 #include "base/builtinfiles.h"
 #include "base/fileinputoutput.h"
 #include "base/path.h"
+#include "base/stringutilities.h"
 #include "base/image/colourspace.h"
 #include "base/image/dither.h"
 #include "base/image/image.h"
@@ -204,7 +205,7 @@ UCS2String ImageProcessing::WriteImage(POVMS_Object& ropts, POVMSInt frame, int 
 
         std::unique_ptr<OStream> imagefile(NewOStream(filename.c_str(), filetype, false)); // TODO - check file permissions somehow without macro [ttrf]
         if (imagefile == nullptr)
-            throw POV_EXCEPTION_CODE(kCannotOpenFileErr);
+            throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open file '") + UCS2toSysString(filename) + "' for output.");
 
         Image::Write(imagetype, imagefile.get(), image.get(), wopts);
 
