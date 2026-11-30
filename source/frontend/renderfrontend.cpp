@@ -130,8 +130,10 @@ class FileTextStreamBuffer final : public TextStreamBuffer
 
 // Whether file names are found whatever their case, as on Windows. If so, a library path
 // holding `COLORS.INC` counts as holding `colors.inc` when the mode is decided, as the file
-// will be found under that name; a requested name is still matched exactly against the
-// built-in files themselves. Other systems compare exactly here, as their lookup does.
+// will be found under that name. Other systems compare exactly here, as their lookup does.
+// (This is not how a name the scene gives is matched: that is first looked for as written,
+// and a standard file's name in other letter case then under the standard name, see
+// FileMessageHandler::FindFile().)
 #ifdef _WIN32
 static const bool kFileNamesIgnoreCase = true;
 #else

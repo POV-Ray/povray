@@ -10115,6 +10115,13 @@ shared_ptr<IStream> Parser::Locate_File(const UCS2String& filename, unsigned int
 
 OStream *Parser::CreateFile(const UCS2String& filename, unsigned int stype, bool append)
 {
+    // A name beginning `<builtin>/` always means a built-in file when it is read, never a file
+    // on disk, so a file written under it could not be read back by that name.
+    if (IsBuiltinFilePath(filename))
+        Error("Cannot write '%s': names beginning with '%s' refer to POV-Ray's built-in files, which cannot be written."
+              " To use a directory named '<builtin>', write './%s'.",
+              UCS2toSysString(filename).c_str(), kBuiltinFilePrefix, UCS2toSysString(filename).c_str());
+
     return mFileResolver.CreateFile(filename, stype, append);
 }
 

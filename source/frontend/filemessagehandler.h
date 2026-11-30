@@ -81,6 +81,10 @@ class FileMessageHandler
         /// pseudo-path) means the built-in copy, so that it is not mixed with files on disk.
         /// A probe (`file_exists()`) prints no notes.
         ///
+        /// If none of the names is found, and any is the bare name of a built-in file apart
+        /// from letter case (e.g. `Colors.inc`), the search is made again in the same way
+        /// under the built-in file's own name (`colors.inc`), except for the scene file.
+        ///
         virtual bool FindFile(const SceneData&, POVMS_Object&, POVMS_Object&);
         virtual bool ReadFile(const std::list<pov_base::Path>&, const pov_base::Path&, const pov_base::UCS2String&, POVMS_Object&, POVMS_Object&);
         virtual void CreatedFile(POVMS_Object&);
@@ -104,9 +108,19 @@ class FileMessageHandler
             const std::vector<pov_base::UCS2String>& names;   ///< Names the file is offered under.
             bool sceneFile;     ///< The file is the scene file itself, which can come from the built-in files only by its pseudo-path.
             bool probe;         ///< Only whether the file exists is asked (`file_exists()`); no error follows, so no notes are printed.
+            bool fromBuiltinFile; ///< The file is named in a file read from the built-in set.
 
-            explicit FindFileRequest(const std::vector<pov_base::UCS2String>& n) : names(n), sceneFile(false), probe(false) {}
+            explicit FindFileRequest(const std::vector<pov_base::UCS2String>& n) : names(n), sceneFile(false), probe(false), fromBuiltinFile(false) {}
         };
+
+        /// Looks for a file under each of its names, as @ref FindFile() does before it
+        /// tries a standard file's own name.
+        ///
+        /// @param  sd          The scene.
+        /// @param  request     The request.
+        /// @return             Name to read the file by, or empty if none is found.
+        ///
+        pov_base::UCS2String FindByNames(const SceneData& sd, const FindFileRequest& request);
 
         /// Looks for a file on disk under each of its names in turn, as by @ref FindFilePath().
         ///
