@@ -104,6 +104,7 @@ class ProcessOptions
         static bool IsTrue(const char *);
         static bool IsFalse(const char *);
 
+        /// Gets a UCS2 attribute as UTF-8, replacing the contents of @p s.
         /// @todo This should be in the POVMS module.
         /// @note The attribute will be encoded as UCS2 with a trailing NUL byte.
         static int POVMSAttr_GetUTF8String(POVMSAttributePtr attr, POVMSType type, UTF8String& s);
