@@ -483,6 +483,8 @@ int ProcessOptions::POVMSAttr_SetFileNameString(POVMSAttributePtr attr, POVMSTyp
 
 int ProcessOptions::POVMSAttr_GetUTF8String(POVMSAttributePtr attr, POVMSType type, UTF8String& s)
 {
+    s.clear(); // (the conversion below appends)
+
     int ulen = 0;
     int err = POVMSAttr_Size(attr, &ulen);
     UCS2 *ustr = new UCS2[ulen / 2];
