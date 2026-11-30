@@ -173,6 +173,9 @@ void Parser::pre_init_tokenizer ()
     line_count = 10;
     token_count = 0;
     Current_Token_Count = 0;
+    mHeaderTokenCount = 0;
+    mReadingHeader = false;
+    mSceneVersionSet = false;
     Include_File_Index = 0;
     Echo_Indx=0;
 
@@ -386,6 +389,13 @@ void Parser::Get_Token ()
             Input_File = &Include_Files[--Include_File_Index];
             if (Token.FileHandle == nullptr)
                 Token.FileHandle = Input_File->In_File;
+
+            if (mReadingHeader && (Include_File_Index == 0))
+            {
+                // End of the `Include_Header` file; the main scene file proper starts here.
+                mReadingHeader = false;
+                mHeaderTokenCount = Current_Token_Count;
+            }
 
             continue;
         }
@@ -2452,6 +2462,7 @@ void Parser::Parse_Directive(int After_Hash)
                         case HASH_TOKEN:
                             Token.Unget_Token=false;
                             Parsing_Directive = true;
+                            --Current_Token_Count; // Counted when read ahead, but the `#` of a directive is not counted.
                             break;
 
                         case MACRO_ID_TOKEN:
@@ -2508,8 +2519,12 @@ void Parser::Parse_Directive(int After_Hash)
                 {
                     case VERSION_TOKEN:
                         {
-                            if (sceneData->languageVersionSet == false && token_count > 1)
+                            // The `Include_Header` file is read before the main scene file, so neither its tokens nor any
+                            // `#version` directive in it count towards the main scene file's first `#version` being late.
+                            if (!mReadingHeader && !mSceneVersionSet && (Current_Token_Count - mHeaderTokenCount > 1))
                                 sceneData->languageVersionLate = true;
+                            if (!mReadingHeader)
+                                mSceneVersionSet = true;
                             Ok_To_Declare = false;
                             bool wasParsingVersionDirective = parsingVersionDirective;
                             parsingVersionDirective = true;
@@ -2603,6 +2618,7 @@ void Parser::Parse_Directive(int After_Hash)
                             {
                                 Token.Unget_Token=false;
                                 Parsing_Directive = true;
+                                --Current_Token_Count; // Counted when read ahead, but the `#` of a directive is not counted.
                             }
                             else
                             {

@@ -648,6 +648,10 @@ class Parser : public SceneTask
 
         int token_count; // WARNING: This variable has very little to do with counting tokens! [trf]
 
+        POV_LONG mHeaderTokenCount;  ///< Value of `Current_Token_Count` at the end of the `Include_Header` file.
+        bool     mReadingHeader;     ///< Whether the `Include_Header` file (or a file it includes) is being read.
+        bool     mSceneVersionSet;   ///< Whether the version was set by option or by a `#version` outside the `Include_Header` file.
+
         int line_count;
 
         struct InputFileData
