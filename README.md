@@ -5,6 +5,12 @@
 [![Code Analysis](https://github.com/POV-Ray/povray/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/POV-Ray/povray/actions/workflows/codeql-analysis.yml)
 [![Last Commit](https://img.shields.io/github/last-commit/POV-Ray/povray)](https://github.com/POV-Ray/povray/commits/master)
 
+> [!IMPORTANT]
+> **Which branch?** The v3.8.0 betas and the v3.8.0 release are built from the
+> [`release/v3.8.0`](https://github.com/POV-Ray/povray/tree/release/v3.8.0) branch, not from `master`.
+> Use that branch to build, test or document v3.8.0. `master` carries development that continues
+> beyond v3.8.0. Pull requests are still based on `master` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
 - [Development Status (November 2026)](#development-status-november-2026)
 - [License](#license)
 - [Forums](#forums)
@@ -22,6 +28,9 @@ Development Status (November 2026)
 We have cleared much of a long backlog of pull requests and repaired our CI. A third beta of
 v3.8.0 is planned for the end of this year. Depending on how that beta performs, it will be
 followed in February or March 2027 by either the v3.8.0 release or a fourth beta.
+
+For those interested in the beta progress, please remember that it is built from the [`release/v3.8.0`](https://github.com/POV-Ray/povray/tree/release/v3.8.0)
+branch, not from `master`.
 
 License
 --------------------------------------
