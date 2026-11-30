@@ -1043,9 +1043,18 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
         return new IBufferedTextStream(unames[0].c_str(), OpenBuiltinFile(unames[0]));
     }
 
-    // TODO - the following statement may need reviewing; before it was changed from a macro to a PlatformBase call,
+    // TODO - the following check may need reviewing; before it was changed from a macro to a PlatformBase call,
     //        it carried a comment "TODO FIXME - Remove dependency on this macro!!! [trf]".
-    if (!PlatformBase::GetInstance().AllowLocalFileAccess (unames[0], stype, false))
+    // The I/O restrictions are asked about each form of the name, as either may be the one opened; a form they
+    // do not permit is not tried anywhere.
+    bool allowed[2] = { false, false };
+    bool anyallowed = false;
+    for(form = 0; form < forms; form++)
+    {
+        allowed[form] = PlatformBase::GetInstance().AllowLocalFileAccess (unames[form], stype, false);
+        anyallowed = anyallowed || allowed[form];
+    }
+    if (!anyallowed)
         return nullptr;
 
     for(i = 0; i < POV_FILE_EXTENSIONS_PER_TYPE; i++)
@@ -1058,6 +1067,9 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
 
     for(form = 0; form < forms; form++)
     {
+        if(allowed[form] == false)
+            continue;
+
         if((hasextension == true) && (CheckIfFileExists(unames[form]) == true))
         {
             return new IBufferedTextStream(unames[form].c_str(), stype);
@@ -1114,6 +1126,9 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
 
         for(form = 0; form < forms; form++)
         {
+            if(allowed[form] == false)
+                continue;
+
             filepath = ulibpath + unames[form];
             if((hasextension == true) && (CheckIfFileExists(filepath) == true))
             {
