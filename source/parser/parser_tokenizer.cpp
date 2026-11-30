@@ -263,6 +263,9 @@ void Parser::Get_Token ()
                 }
             }
             GoToBookmark(maIncludeStack.back().returnToBookmark); // TODO handle errors
+            if (maIncludeStack.back().havePendingRawToken)
+                // The bookmark lies behind a token the including file had read ahead; deliver that one first.
+                UngetRawToken(maIncludeStack.back().pendingRawToken);
             maIncludeStack.pop_back();
 
             continue;
@@ -2983,6 +2986,16 @@ void Parser::IncludeHeader(const UCS2String& formalFileName, bool fromBuiltinFil
         return;
 
     maIncludeStack.emplace_back(mTokenizer.GetHotBookmark(), int(Cond_Stack.size()), int(maBraceStack.size()));
+
+    // A raw token already read ahead belongs to the including file: the file signature check leaves one at the
+    // very start of the main scene file, before the `Include_Header` file is read. Set it aside until the return,
+    // so that it is neither delivered as the included file's first token nor mistaken for that file's signature.
+    if (mHavePendingRawToken)
+    {
+        maIncludeStack.back().pendingRawToken = mPendingRawToken;
+        maIncludeStack.back().havePendingRawToken = true;
+        mHavePendingRawToken = false;
+    }
 
     shared_ptr<IStream> is = Locate_File (formalFileName.c_str(),POV_File_Text_INC,actualFileName,true,fromBuiltinFile);
     if (is == nullptr)

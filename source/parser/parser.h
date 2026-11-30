@@ -688,9 +688,11 @@ class Parser final
             RawTokenizer::HotBookmark   returnToBookmark;
             int                         condStackSize;
             int                         braceStackSize;
+            bool                        havePendingRawToken;    ///< Whether the including file had a raw token read ahead.
+            RawToken                    pendingRawToken;        ///< That token, to be delivered first after the return.
 
             IncludeStackEntry(const RawTokenizer::HotBookmark& rtb, int css, int bss) :
-                returnToBookmark(rtb), condStackSize(css), braceStackSize(bss)
+                returnToBookmark(rtb), condStackSize(css), braceStackSize(bss), havePendingRawToken(false)
             {}
         };
         std::vector<IncludeStackEntry> maIncludeStack;
