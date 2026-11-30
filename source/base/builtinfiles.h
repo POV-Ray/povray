@@ -211,7 +211,7 @@ struct WriteBuiltinFilesResult
 /// exclusively, so one that appears meanwhile is not overwritten either, and if
 /// any file cannot be created or written, those this call created are removed
 /// again. The directory must exist; it is not created. The message names the
-/// file concerned and the system's reason.
+/// file concerned and the system's reason, or says that @p dir is not a directory.
 ///
 /// @param  dir         The directory; empty for the current directory.
 /// @param  overwrite   Whether to replace files that exist.
