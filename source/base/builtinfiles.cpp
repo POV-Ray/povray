@@ -130,6 +130,15 @@ const BuiltinFileEntry* FindBareAsciiName(const std::string& name)
     return nullptr;
 }
 
+const BuiltinFileEntry* FindBareAsciiNameIgnoringCase(const std::string& name)
+{
+    // no two built-in names differ in letter case alone, so at most one entry matches
+    for (size_t i = 0; i < kBuiltinFileCount; ++i)
+        if (pov_stricmp(name.c_str(), kBuiltinFiles[i].name) == 0)
+            return &kBuiltinFiles[i];
+    return nullptr;
+}
+
 BuiltinFileDataPtr Inflate(const BuiltinFileEntry& entry)
 {
     BuiltinFileDataPtr data(new BuiltinFileData(entry.size));
@@ -176,6 +185,14 @@ const BuiltinFileEntry* FindBuiltinFile(const UCS2String& name)
     return FindBareAsciiName(bare);
 }
 
+const BuiltinFileEntry* FindBuiltinFileIgnoringCase(const UCS2String& name)
+{
+    std::string bare;
+    if (!ToBareAsciiName(name, 0, bare))
+        return nullptr;
+    return FindBareAsciiNameIgnoringCase(bare);
+}
+
 bool IsBuiltinFilePath(const UCS2String& name)
 {
     if (name.size() < kBuiltinFilePrefixLength)
@@ -191,7 +208,12 @@ const BuiltinFileEntry* FindBuiltinFileByPath(const UCS2String& path)
     std::string bare;
     if (!IsBuiltinFilePath(path) || !ToBareAsciiName(path, kBuiltinFilePrefixLength, bare))
         return nullptr;
-    return FindBareAsciiName(bare);
+    // the name as written first; a pseudo-path is never looked for on disk, so trying it
+    // again ignoring case has the same outcome as looking for it under the standard name
+    const BuiltinFileEntry* entry = FindBareAsciiName(bare);
+    if (entry == nullptr)
+        entry = FindBareAsciiNameIgnoringCase(bare);
+    return entry;
 }
 
 UCS2String BuiltinFilePath(const BuiltinFileEntry& entry)
