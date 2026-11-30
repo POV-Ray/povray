@@ -240,6 +240,15 @@ UCS2String GetFileName(const Path& p);      ///< @todo Move this to the @ref Pat
 /// Tells whether a file exists and can be opened for reading; a directory does not count.
 /// @todo Move this to the @ref PlatformBase class.
 bool CheckIfFileExists(const Path& p);
+
+/// Tells whether a file can be opened for writing, so that an output file that cannot be written is found before
+/// the work that is to produce it. The test needs only write permission, and it never truncates a file nor removes
+/// anything that was there before: an existing file is opened for appending and closed again, and a file that does
+/// not exist yet is created and removed again. A pipe, a FIFO, a device or a dangling symbolic link is left alone
+/// and counts as writable. Throws if the I/O restrictions do not allow the file to be written.
+/// @todo Move this to the @ref PlatformBase class.
+bool CheckIfFileWritable(const Path& p, unsigned int stype);
+
 POV_OFF_T GetFileLength(const Path& p);     ///< @todo Move this to the @ref PlatformBase class.
 
 /// @}
