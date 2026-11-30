@@ -170,10 +170,13 @@ New Features
     Only the `.inc` files count, so a library path holding, say, only images
     does not prevent the use of the built-in files. Each library path is
     listed once per render for this; one that can be searched but not listed
-    is looked in for each of the 40 names. Names are matched against the
-    built-in files exactly, including case, on every platform, so `#include
-    "Colors.inc"` does not find the built-in `colors.inc` (a file system that
-    ignores case still finds an installed copy, as before). A scene can ask
+    is looked in for each of the 40 names. A name is first looked for exactly
+    as written; if it is found nowhere and is the bare name of a standard file
+    apart from letter case, such as `Colors.inc` or `COLORS.INC`, it is then
+    looked for in the same way under the standard name, `colors.inc`, on every
+    platform, so that it finds an installed copy, a copy in the current or the
+    scene's directory, or the built-in one, as `colors.inc` would; this also
+    applies to the name after `<builtin>/` below. A scene can ask
     for a built-in file explicitly with a name such as `#include
     "<builtin>/colors.inc"`, which is never looked for on disk and also works
     when the files on disk are in use; this also works for `Include_Header`
