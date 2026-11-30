@@ -100,6 +100,13 @@ Changed Behaviour
     fails the render only after the photons have been shot. The file format is
     unchanged, but an empty file now fails to load, and a file holding surface
     photons only (an older format) now loads.
+  - A `#version` of 3.8 or later that is not the first statement of the main
+    scene file is an error again. The error had been disabled because a scene
+    that started correctly with `#version` could draw it when `Include_Header`
+    was used, which no longer happens. This includes a scene that includes a
+    file, or chooses its version in an `#if`, ahead of its `#version 3.8`;
+    start such a scene with `#version version;`. A late `#version` in an
+    include file, or one below 3.8, still draws only a warning.
 
 
 New Features
@@ -245,6 +252,12 @@ Miscellaneous:
     `./scene.pov`, `./scene.pov` as `/scene.pov`, and on Unix
     `/home/user/scene.pov` as the relative `home/user/scene.pov`. Such a word
     is now read whole, as it is on the command line.
+  - With `Include_Header`, a scene that started correctly with `#version` drew
+    the warning about other declarations preceding the first `#version`, and
+    a `#version` in the header file could hide a late one in the scene. The
+    header file is now left out of that test.
+  - A late `#version` could go unreported when it came at certain multiples
+    of 2,501 tokens into the scene.
 
 
 Other Noteworthy
