@@ -339,7 +339,14 @@ OStream *NewOStream(const Path& p, unsigned int stype, bool sappend)
         throw POV_EXCEPTION(kCannotOpenFileErr, str);
     }
 
-    return new OStream(p().c_str(), Flags);
+    // Callers test the pointer, not the stream's state, so a file that could not be opened yields no stream.
+    OStream *stream = new OStream(p().c_str(), Flags);
+    if (!*stream)
+    {
+        delete stream;
+        stream = nullptr;
+    }
+    return stream;
 }
 
 UCS2String GetFileExtension(const Path& p)
