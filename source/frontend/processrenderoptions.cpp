@@ -1034,15 +1034,16 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
     const char *xstr = strrchr(filename, '.');
     bool hasextension = ((xstr != nullptr) && (strlen(xstr) <= 4)); // TODO FIXME - we shouldn't rely on extensions being at most 1+3 chars long
 
-    // The one INI file held in memory, `<builtin>/benchmark.ini`, is part of the program (the
-    // I/O restrictions do not apply) and is only ever found by its exact pseudo-path; no other
-    // name beginning with `<builtin>/` is an INI file.
     // An INI file's name is taken byte for byte, as it always has been; where the form that other file names given
     // as options are converted to differs from that, it is tried second in each place. Every path tried is put
     // together as a UCS2 string, so that a library path and the name each keep the form they were stored in.
     UCS2String unames[2] = { SysToUCS2String(filename), FileNameToUCS2String(filename) };
     int forms = ((unames[0] == unames[1]) ? 1 : 2);
     int form;
+
+    // The one INI file held in memory, `<builtin>/benchmark.ini`, is part of the program (the
+    // I/O restrictions do not apply) and is only ever found by its exact pseudo-path; no other
+    // name beginning with `<builtin>/` is an INI file.
     if (IsBuiltinFilePath(unames[0]))
     {
         if ((unames[0] != ASCIItoUCS2String(kBuiltinFilePrefix) + ASCIItoUCS2String("benchmark.ini")) || (IsBuiltinTextPath(unames[0]) == false))
