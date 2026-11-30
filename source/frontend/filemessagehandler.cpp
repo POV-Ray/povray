@@ -37,6 +37,7 @@
 #include "frontend/filemessagehandler.h"
 
 #include <algorithm>
+#include <cstring>
 #include <new>
 
 #include "base/builtinfiles.h"
@@ -289,6 +290,38 @@ static void NoteUnlessProbe(BuiltinIncludesJob* job, const SceneData& sd, bool p
         job->Note(sd.console, key, text);
 }
 
+/// Tells whether a name that is not a pseudo-path was most likely meant as one: `<builtin>` in
+/// any letter case, followed by `/`, `\` or nothing (e.g. `<BUILTIN>/colors.inc`,
+/// `<builtin>\colors.inc`, `<builtin>`). If so, @p rest is what follows the separator, or the
+/// run of separators (`<builtin>\\colors.inc`). (Only the exact prefix makes a pseudo-path, see
+/// IsBuiltinFilePath().)
+static bool IsNearPseudoPath(const UCS2String& name, UCS2String& rest)
+{
+    const size_t n = std::strlen(kBuiltinFilePrefix) - 1; // `<builtin>` without the slash
+    if ((name.size() < n) || (IsBuiltinFilePath(name) == true))
+        return false;
+    for (size_t i = 0; i < n; ++i)
+    {
+        UCS2 c = name[i];
+        if ((c >= 'A') && (c <= 'Z'))
+            c = UCS2(c - 'A' + 'a');
+        if (c != UCS2(kBuiltinFilePrefix[i]))
+            return false;
+    }
+    if (name.size() == n)
+        rest.clear();
+    else if ((name[n] == '/') || (name[n] == '\\'))
+    {
+        size_t start = n;
+        while ((start < name.size()) && ((name[start] == '/') || (name[start] == '\\')))
+            ++start;
+        rest = name.substr(start);
+    }
+    else
+        return false;
+    return true;
+}
+
 UCS2String FileMessageHandler::FindBuiltinCopy(const SceneData& sd, const FindFileRequest& request)
 {
     const vector<UCS2String>& names(request.names);
@@ -330,6 +363,39 @@ UCS2String FileMessageHandler::FindBuiltinCopy(const SceneData& sd, const FindFi
     {
         string path(UCS2toASCIIString(*given));
         NoteUnlessProbe(job, sd, probe, "none:" + path, "Note: '" + path + "' does not name a built-in file.");
+        return UCS2String();
+    }
+
+    // A near miss such as `<BUILTIN>/colors.inc` or `<builtin>\colors.inc` is not a pseudo-path,
+    // and was not found on disk either; say how a built-in file is named, giving the right
+    // spelling if what follows names one.
+    UCS2String rest;
+    string correct;
+    for (vector<UCS2String>::const_iterator i(names.begin()); i != names.end(); i++)
+    {
+        if (IsNearPseudoPath(*i, rest) == false)
+            continue;
+        if ((given == nullptr) || (i->size() < given->size()))
+            given = &(*i); // the name as given is the shortest, a prefix of the others
+        UCS2String path(ASCIItoUCS2String(kBuiltinFilePrefix) + rest);
+        const BuiltinFileEntry* entry = FindBuiltinFileByPath(path);
+        if ((correct.empty() == true) && (entry != nullptr))
+            correct = UCS2toASCIIString(BuiltinFilePath(*entry));
+        else if ((correct.empty() == true) && (IsBuiltinTextPath(path) == true))
+            correct = UCS2toASCIIString(path);
+    }
+    if (given != nullptr)
+    {
+        string path(UCS2toASCIIString(*given));
+        string prefix(kBuiltinFilePrefix);
+        if (correct.empty() == false)
+            NoteUnlessProbe(job, sd, probe, "spelling:" + path,
+                            "Note: '" + path + "' does not name a built-in file; the built-in '" + correct.substr(prefix.size()) +
+                            "' is named '" + correct + "', with '" + prefix + "' in lower case and a forward slash.");
+        else
+            NoteUnlessProbe(job, sd, probe, "spelling:" + path,
+                            "Note: '" + path + "' does not name a built-in file; built-in files are named '" + prefix +
+                            "', in lower case and with a forward slash, followed by the file's name, e.g. '" + prefix + "colors.inc'.");
         return UCS2String();
     }
 
