@@ -439,7 +439,7 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                 err = POVMSAttr_New(&attr);
             if(err == kNoErr)
             {
-                err = POVMSAttr_SetUTF8String(&attr, kPOVMSType_UCS2String, param);
+                err = POVMSAttr_SetFileNameString(&attr, kPOVMSType_UCS2String, param);
                 if(err == kNoErr)
                     err = POVMSAttrList_Append(&list, &attr);
                 else
@@ -699,7 +699,7 @@ int ProcessRenderOptions::ReadSpecialSwitchHandler(Cmd_Parser_Table *option, cha
                 err = POVMSAttr_New(&attr);
             if(err == kNoErr)
             {
-                err = POVMSAttr_SetUTF8String(&attr, kPOVMSType_UCS2String, param);
+                err = POVMSAttr_SetFileNameString(&attr, kPOVMSType_UCS2String, param);
                 if(err == kNoErr)
                     err = POVMSAttrList_Append(&list, &attr);
                 else
@@ -849,7 +849,7 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
                     {
                         UTF8String buf;
                         if(POVMSAttr_GetUTF8String(&item, kPOVMSType_UCS2String, buf) == 0)
-                            file->printf("%s=\"%s\"\n", option->keyword, buf.c_str());
+                            file->printf("%s=\"%s\"\n", option->keyword, FileNameToINIString(buf).c_str());
                     }
                     (void)POVMSAttr_Delete(&item);
                 }
@@ -966,7 +966,7 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
                 err = POVMSAttr_New(&attr);
             if(err == kNoErr)
             {
-                err = POVMSAttr_SetUTF8String(&attr, kPOVMSType_UCS2String, str);
+                err = POVMSAttr_SetFileNameString(&attr, kPOVMSType_UCS2String, str);
                 if(err == kNoErr)
                     err = POVMSAttrList_Append(&list, &attr);
                 else
@@ -978,7 +978,7 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
         // POV file
         case 1:
             // set POV file
-            err = POVMSUtil_SetUTF8String(obj, kPOVAttrib_InputFile, str);
+            err = POVMSUtil_SetFileNameString(obj, kPOVAttrib_InputFile, str);
             break;
         // library path
         case 2:
@@ -995,7 +995,7 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
                 err = POVMSAttr_New(&attr);
             if(err == kNoErr)
             {
-                err = POVMSAttr_SetUTF8String(&attr, kPOVMSType_UCS2String, str);
+                err = POVMSAttr_SetFileNameString(&attr, kPOVMSType_UCS2String, str);
                 if(err == kNoErr)
                     err = POVMSAttrList_Append(&list, &attr);
                 else
@@ -1025,9 +1025,9 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
     // TODO FIXME - use proper C++ strings instead of C character arrays
 
     int i,ii,l[POV_FILE_EXTENSIONS_PER_TYPE];
-    UTF8String filepath;
+    UCS2String filepath;
     UTF8String libpath;
-    UTF8String file_x[POV_FILE_EXTENSIONS_PER_TYPE];
+    UCS2String ext_x[POV_FILE_EXTENSIONS_PER_TYPE];
     int cnt = 0;
     int ll;
     POVMSAttribute attr, item;
@@ -1037,42 +1037,48 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
     // The one INI file held in memory, `<builtin>/benchmark.ini`, is part of the program (the
     // I/O restrictions do not apply) and is only ever found by its exact pseudo-path; no other
     // name beginning with `<builtin>/` is an INI file.
-    UCS2String uname(SysToUCS2String(filename));
-    if (IsBuiltinFilePath(uname))
+    // An INI file's name is taken byte for byte, as it always has been; where the form that other file names given
+    // as options are converted to differs from that, it is tried second in each place. Every path tried is put
+    // together as a UCS2 string, so that a library path and the name each keep the form they were stored in.
+    UCS2String unames[2] = { SysToUCS2String(filename), FileNameToUCS2String(filename) };
+    int forms = ((unames[0] == unames[1]) ? 1 : 2);
+    int form;
+    if (IsBuiltinFilePath(unames[0]))
     {
-        if ((uname != ASCIItoUCS2String(kBuiltinFilePrefix) + ASCIItoUCS2String("benchmark.ini")) || (IsBuiltinTextPath(uname) == false))
+        if ((unames[0] != ASCIItoUCS2String(kBuiltinFilePrefix) + ASCIItoUCS2String("benchmark.ini")) || (IsBuiltinTextPath(unames[0]) == false))
             return nullptr;
-        return new IBufferedTextStream(uname.c_str(), OpenBuiltinFile(uname));
+        return new IBufferedTextStream(unames[0].c_str(), OpenBuiltinFile(unames[0]));
     }
 
     // TODO - the following statement may need reviewing; before it was changed from a macro to a PlatformBase call,
     //        it carried a comment "TODO FIXME - Remove dependency on this macro!!! [trf]".
-    if (!PlatformBase::GetInstance().AllowLocalFileAccess (SysToUCS2String(filename), stype, false))
+    if (!PlatformBase::GetInstance().AllowLocalFileAccess (unames[0], stype, false))
         return nullptr;
 
     for(i = 0; i < POV_FILE_EXTENSIONS_PER_TYPE; i++)
     {
         if((l[i] = strlen(pov_base::gPOV_File_Extensions[stype].ext[i])) > 0)
-        {
-            file_x[i] = filename;
-            file_x[i] += pov_base::gPOV_File_Extensions[stype].ext[i];
-        }
+            ext_x[i] = ASCIItoUCS2String(pov_base::gPOV_File_Extensions[stype].ext[i]);
     }
 
     // Check the current directory first
 
-    if((hasextension == true) && (CheckIfFileExists(filename) == true))
+    for(form = 0; form < forms; form++)
     {
-        return new IBufferedTextStream(SysToUCS2String(filename).c_str(), stype);
-    }
-
-    for(i = 0; i < POV_FILE_EXTENSIONS_PER_TYPE; i++)
-    {
-        if(l[i])
+        if((hasextension == true) && (CheckIfFileExists(unames[form]) == true))
         {
-            if(CheckIfFileExists(file_x[i]) == true)
+            return new IBufferedTextStream(unames[form].c_str(), stype);
+        }
+
+        for(i = 0; i < POV_FILE_EXTENSIONS_PER_TYPE; i++)
+        {
+            if(l[i])
             {
-                return new IBufferedTextStream(UTF8toUCS2String(file_x[i]).c_str(), stype);
+                filepath = unames[form] + ext_x[i];
+                if(CheckIfFileExists(filepath) == true)
+                {
+                    return new IBufferedTextStream(filepath.c_str(), stype);
+                }
             }
         }
     }
@@ -1109,26 +1115,29 @@ ITextStream *ProcessRenderOptions::OpenINIFileStream(const char *filename, unsig
         }
         (void)POVMSAttr_Delete(&item);
 
-        libpath.push_back(POV_PATH_SEPARATOR);
+        // (the library path as stored; UTF-8 is merely how the attribute was read)
+        UCS2String ulibpath(UTF8toUCS2String(libpath));
+        ulibpath.push_back(POV_PATH_SEPARATOR);
 
-        filepath = libpath;
-        filepath += filename;
-        if((hasextension == true) && (CheckIfFileExists(filepath) == true))
+        for(form = 0; form < forms; form++)
         {
-            (void)POVMSAttrList_Delete(&attr);
-            return new IBufferedTextStream(UTF8toUCS2String(filepath).c_str(), stype);
-        }
-
-        for(ii = 0; ii < POV_FILE_EXTENSIONS_PER_TYPE; ii++)
-        {
-            if(l[ii])
+            filepath = ulibpath + unames[form];
+            if((hasextension == true) && (CheckIfFileExists(filepath) == true))
             {
-                filepath = libpath;
-                filepath += file_x[ii];
-                if(CheckIfFileExists(filepath.c_str()) == true)
+                (void)POVMSAttrList_Delete(&attr);
+                return new IBufferedTextStream(filepath.c_str(), stype);
+            }
+
+            for(ii = 0; ii < POV_FILE_EXTENSIONS_PER_TYPE; ii++)
+            {
+                if(l[ii])
                 {
-                    (void)POVMSAttrList_Delete(&attr);
-                    return new IBufferedTextStream(UTF8toUCS2String(filepath).c_str(), stype);
+                    filepath = ulibpath + unames[form] + ext_x[ii];
+                    if(CheckIfFileExists(filepath) == true)
+                    {
+                        (void)POVMSAttrList_Delete(&attr);
+                        return new IBufferedTextStream(filepath.c_str(), stype);
+                    }
                 }
             }
         }

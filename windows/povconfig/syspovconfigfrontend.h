@@ -41,4 +41,7 @@
 
 #include "syspovconfig.h"
 
+// File names reach the system in the ANSI code page, and an INI file may be written in that code page or in UTF-8.
+#define POV_OPTION_FILE_NAMES_UTF8 1
+
 #endif // POVRAY_WINDOWS_SYSPOVCONFIGFRONTEND_H

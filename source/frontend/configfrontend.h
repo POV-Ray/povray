@@ -60,6 +60,21 @@
     #define DEFAULT_OUTPUT_FORMAT   kPOVList_FileType_Targa
 #endif
 
+/// @def POV_OPTION_FILE_NAMES_UTF8
+/// Whether file names given as options, on the command line or in INI files, are decoded as UTF-8.
+///
+/// If zero, such a name is taken one character per byte. As file names are also handed to the file
+/// system one byte per character, the bytes the user gave arrive there unchanged, whatever their
+/// encoding, as they do for names taken from the environment.
+///
+/// If non-zero, such a name is decoded as UTF-8 if it is well-formed UTF-8 as a whole, and taken one
+/// character per byte otherwise. This is for platforms where a file name's bytes are in a system code
+/// page while INI files may be written in either that code page or UTF-8.
+///
+#ifndef POV_OPTION_FILE_NAMES_UTF8
+    #define POV_OPTION_FILE_NAMES_UTF8 0
+#endif
+
 //******************************************************************************
 ///
 /// @name Default Display Gamma

@@ -107,12 +107,19 @@ class ProcessOptions
         /// @todo This should be in the POVMS module.
         /// @note The attribute will be encoded as UCS2 with a trailing NUL byte.
         static int POVMSAttr_GetUTF8String(POVMSAttributePtr attr, POVMSType type, UTF8String& s);
-        /// @todo This should be in the POVMS module.
-        /// @note The attribute must be encoded as UCS2 with a trailing NUL byte.
-        static int POVMSAttr_SetUTF8String(POVMSAttributePtr, POVMSType, const char *);
-        /// @todo This should be in the POVMS module.
+        /// Stores a file name given as an option value, converted by @ref FileNameToUCS2String().
         /// @note The attribute will be encoded as UCS2 with a trailing NUL byte.
-        static int POVMSUtil_SetUTF8String(POVMSObjectPtr, POVMSType, const char *);
+        static int POVMSAttr_SetFileNameString(POVMSAttributePtr, POVMSType, const char *);
+        /// Stores a file name given as an option value, converted by @ref FileNameToUCS2String().
+        /// @note The attribute will be encoded as UCS2 with a trailing NUL byte.
+        static int POVMSUtil_SetFileNameString(POVMSObjectPtr, POVMSType, const char *);
+
+        /// Converts a file name as given on the command line or in an INI file.
+        /// All options stored as UCS2 strings are file names; see @ref POV_OPTION_FILE_NAMES_UTF8 for the rule.
+        static UCS2String FileNameToUCS2String(const char *s);
+        /// Converts the UTF-8 form of a stored file name into the bytes to write to an INI file,
+        /// such that @ref FileNameToUCS2String() gives the stored name again.
+        static std::string FileNameToINIString(const UTF8String& s);
 
         static size_t ConvertUTF16ToUTF8(const UTF16 *source, UTF8String& dest);
         static size_t ConvertUCS2ToUTF8(const UCS2 *source, UTF8String& dest);
