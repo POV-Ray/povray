@@ -1704,6 +1704,11 @@ void Parser::Parse_Version()
                 "Use '#version 3.8' instead.");
     }
 
+#if 0   // We've decided to disable this error in v3.8.0, as there is still some unaccounted-for
+        // scenario involving the `Include_Header=...` INI setting that might lead us here even
+        // though the main scene file is at no fault whatsoever. Note that we'll still be issuing
+        // a warning later anyway.
+
     if ((sceneData->languageVersionLate) && (sceneData->languageVersion >= 380))
     {
         // As of POV-Ray v3.7, all scene files are supposed to begin with a `#version` directive.
@@ -1719,6 +1724,7 @@ void Parser::Parse_Version()
                   "adapt to whatever POV-Ray version is actually used, start your scene with "
                   "'#version version;'.");
     }
+#endif
 
     // Initialize various defaults depending on language version specified.
     InitDefaults(sceneData->languageVersion);

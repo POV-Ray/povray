@@ -133,7 +133,9 @@ public:
         Character               nominalEndOfLine;
         bool                    allowNestedBlockComments;
 
-        Bookmark() = default;
+        Bookmark() :
+            characterEncoding(nullptr), nominalEndOfLine('\0'), allowNestedBlockComments(true)
+        {}
         Bookmark(const LexemePosition& lp, CharacterEncodingPtr se, Character neol, bool anbc) :
             LexemePosition(lp), characterEncoding(se), nominalEndOfLine(neol), allowNestedBlockComments(anbc)
         {}

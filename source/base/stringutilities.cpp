@@ -65,7 +65,7 @@ UCS2String ASCIItoUCS2String(const std::string& s)
 
     for(std::size_t i = 0; i < s.length(); i++)
     {
-        r += (UCS2)(s[i]);
+        r += (UCS2)(unsigned char)(s[i]);
     }
 
     return r;
@@ -95,7 +95,7 @@ UCS2String SysToUCS2String(const std::string& s)
 
     for(std::size_t i = 0; i < s.length(); i++)
     {
-        r += (UCS2)(s[i]);
+        r += (UCS2)(unsigned char)(s[i]);
     }
 
     return r;

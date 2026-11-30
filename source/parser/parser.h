@@ -706,7 +706,10 @@ class Parser final
             UTF8String Loop_Identifier;
             DBL For_Loop_End;
             DBL For_Loop_Step;
-            CS_ENTRY() : Cond_Type(BUSY_COND), PMac(nullptr) {}
+            CS_ENTRY() :
+                Cond_Type(BUSY_COND), Switch_Value(0.0), Macro_Same_Flag(false), Switch_Case_Ok_Flag(false),
+                PMac(nullptr), For_Loop_End(0.0), For_Loop_Step(0.0)
+            {}
             ~CS_ENTRY() {}
         };
 
