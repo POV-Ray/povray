@@ -274,7 +274,7 @@ int ProcessOptions::ParseString(const char *commandline, POVMSObjectPtr obj, boo
                 break;
             // INI file style option
             default:
-                if(isalnum(*commandline) || (*commandline == '_'))
+                if(isalnum(static_cast<unsigned char>(*commandline)) || (*commandline == '_'))
                 {
                     const char *cltemp = commandline;
                     err = Parse_CL_Option(commandline, obj, singleswitch);
@@ -398,16 +398,85 @@ bool ProcessOptions::Matches(const char *v1, const char *v2)
 
    while((ans) && (v1[i] != 0) && (v2[i] != 0))
    {
-      ans = ans && (int)(v1[i] == tolower(v2[i]));
+      ans = ans && (int)(v1[i] == tolower(static_cast<unsigned char>(v2[i])));
       i++;
    }
 
    return (ans != 0);
 }
 
-int ProcessOptions::POVMSAttr_SetUTF8String(POVMSAttributePtr attr, POVMSType type, const char *s)
+#if POV_OPTION_FILE_NAMES_UTF8
+
+// Whether the bytes are well-formed UTF-8 as a whole (overlong forms, surrogates and values beyond U+10FFFF are not).
+static bool IsWellFormedUTF8(const char *s)
 {
-    UCS2String ustr = UTF8toUCS2String(UTF8String(s));
+    const unsigned char *p = reinterpret_cast<const unsigned char *>(s);
+
+    while(*p != 0)
+    {
+        int more;
+        unsigned char lo = 0x80; // bounds of the byte following the lead byte
+        unsigned char hi = 0xBF;
+
+        if(*p < 0x80)
+            more = 0;
+        else if((*p >= 0xC2) && (*p <= 0xDF))
+            more = 1;
+        else if((*p >= 0xE0) && (*p <= 0xEF))
+        {
+            more = 2;
+            if(*p == 0xE0)
+                lo = 0xA0;
+            else if(*p == 0xED)
+                hi = 0x9F;
+        }
+        else if((*p >= 0xF0) && (*p <= 0xF4))
+        {
+            more = 3;
+            if(*p == 0xF0)
+                lo = 0x90;
+            else if(*p == 0xF4)
+                hi = 0x8F;
+        }
+        else
+            return false;
+
+        for(p++; more > 0; more--, p++)
+        {
+            if((*p < lo) || (*p > hi))
+                return false;
+            lo = 0x80;
+            hi = 0xBF;
+        }
+    }
+
+    return true;
+}
+
+#endif // POV_OPTION_FILE_NAMES_UTF8
+
+UCS2String ProcessOptions::FileNameToUCS2String(const char *s)
+{
+#if POV_OPTION_FILE_NAMES_UTF8
+    if(IsWellFormedUTF8(s))
+        return UTF8toUCS2String(UTF8String(s));
+#endif
+    // One character per byte, which is also how the name is handed to the file system: the bytes arrive unchanged.
+    return ASCIItoUCS2String(s);
+}
+
+std::string ProcessOptions::FileNameToINIString(const UTF8String& s)
+{
+#if POV_OPTION_FILE_NAMES_UTF8
+    return s;
+#else
+    return UCS2toASCIIString(UTF8toUCS2String(s));
+#endif
+}
+
+int ProcessOptions::POVMSAttr_SetFileNameString(POVMSAttributePtr attr, POVMSType type, const char *s)
+{
+    UCS2String ustr = FileNameToUCS2String(s);
     size_t len = ustr.length();
     return POVMSAttr_Set(attr, type, (void *)ustr.c_str(), (int(len) * 2) + 2);
 }
@@ -432,9 +501,9 @@ int ProcessOptions::POVMSAttr_GetUTF8String(POVMSAttributePtr attr, POVMSType ty
     return err;
 }
 
-int ProcessOptions::POVMSUtil_SetUTF8String(POVMSObjectPtr object, POVMSType key, const char *s)
+int ProcessOptions::POVMSUtil_SetFileNameString(POVMSObjectPtr object, POVMSType key, const char *s)
 {
-    UCS2String ustr = UTF8toUCS2String(UTF8String(s));
+    UCS2String ustr = FileNameToUCS2String(s);
     return POVMSUtil_SetUCS2String(object, key, ustr.c_str());
 }
 
@@ -636,7 +705,7 @@ int ProcessOptions::Output_INI_Option(INI_Parser_Table *option, POVMSObjectPtr o
             {
                 UTF8String buf;
                 if (POVMSAttr_GetUTF8String(&item, kPOVMSType_UCS2String, buf) == 0)
-                    file->printf("%s=\"%s\"\n", option->keyword, buf.c_str());
+                    file->printf("%s=\"%s\"\n", option->keyword, FileNameToINIString(buf).c_str());
             }
             (void)POVMSAttr_Delete(&item);
             break;
@@ -931,7 +1000,7 @@ int ProcessOptions::Parse_INI_Switch(ITextStream *file, int token, POVMSObjectPt
             const char *dstptr = table->command;
 
             // compared ignoring case until the end of either string has been reached
-            while((toupper(*srcptr) == toupper(*dstptr)) && (*srcptr != 0) && (*dstptr != 0))
+            while((toupper(static_cast<unsigned char>(*srcptr)) == toupper(static_cast<unsigned char>(*dstptr))) && (*srcptr != 0) && (*dstptr != 0))
             {
                 srcptr++;
                 dstptr++;
@@ -1246,7 +1315,7 @@ int ProcessOptions::Parse_CL_Switch(const char *&commandline, int token, POVMSOb
             const char *dstptr = table->command;
 
             // compared ignoring case until the end of either string has been reached
-            while((toupper(*srcptr) == toupper(*dstptr)) && (*srcptr != 0) && (*dstptr != 0))
+            while((toupper(static_cast<unsigned char>(*srcptr)) == toupper(static_cast<unsigned char>(*dstptr))) && (*srcptr != 0) && (*dstptr != 0))
             {
                 srcptr++;
                 dstptr++;
@@ -1386,7 +1455,8 @@ char *ProcessOptions::Parse_CL_String(const char *&commandline, int endchr)
 
     while(*commandline != 0)
     {
-        int chr = *commandline;
+        // (as an unsigned value, so that a byte above 0x7F is safe to classify and never equals a negative `endchr`)
+        int chr = static_cast<unsigned char>(*commandline);
 
         if(endchr <= -1)
         {
@@ -1443,7 +1513,7 @@ int ProcessOptions::Process_INI_Option(INI_Parser_Table *option, char *param, PO
             err = POVMSUtil_SetString(obj, option->key, param);
             break;
         case kPOVMSType_UCS2String:
-            err = POVMSUtil_SetUTF8String(obj, option->key, param);
+            err = POVMSUtil_SetFileNameString(obj, option->key, param);
             break;
         case kPOVMSType_WildCard:
             err = ReadSpecialOptionHandler(option, param, obj);
@@ -1500,7 +1570,7 @@ int ProcessOptions::Process_Switch(Cmd_Parser_Table *option, char *param, POVMSO
             err = POVMSUtil_SetString(obj, option->key, param);
             break;
         case kPOVMSType_UCS2String:
-            err = POVMSUtil_SetUTF8String(obj, option->key, param);
+            err = POVMSUtil_SetFileNameString(obj, option->key, param);
             break;
         case kPOVMSType_WildCard:
             err = ReadSpecialSwitchHandler(option, param, obj, is_on);
