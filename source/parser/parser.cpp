@@ -368,7 +368,9 @@ void Parser::Run()
                 *(reinterpret_cast<DBL *>(Temp_Entry->Data)) = i->second;
             }
 
+            mSceneVersionSet = sceneData->languageVersionSet; // set by option
             IncludeHeader(sceneData->headerFile);
+            mReadingHeader = !maIncludeStack.empty();
 
             Parse_Frame();
 

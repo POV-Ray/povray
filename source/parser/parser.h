@@ -682,6 +682,9 @@ class Parser final
 
         POV_LONG    mTokenCount;
         int         mTokensSinceLastProgressReport;
+        POV_LONG    mHeaderTokenCount;  ///< Number of tokens read up to the end of the `Include_Header` file.
+        bool        mReadingHeader;     ///< Whether the `Include_Header` file (or a file it includes) is being read.
+        bool        mSceneVersionSet;   ///< Whether the version was set by option or by a `#version` outside the `Include_Header` file.
 
         struct IncludeStackEntry final
         {

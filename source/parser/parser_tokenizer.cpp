@@ -150,6 +150,9 @@ void Parser::pre_init_tokenizer ()
 
     mTokensSinceLastProgressReport = 0;
     mTokenCount = 0;
+    mHeaderTokenCount = 0;
+    mReadingHeader = false;
+    mSceneVersionSet = false;
 
     // make sure these are `nullptr` otherwise cleanup() will crash if we terminate early
     Default_Texture = nullptr;
@@ -267,6 +270,13 @@ void Parser::Get_Token ()
                 // The bookmark lies behind a token the including file had read ahead; deliver that one first.
                 UngetRawToken(maIncludeStack.back().pendingRawToken);
             maIncludeStack.pop_back();
+
+            if (mReadingHeader && maIncludeStack.empty())
+            {
+                // End of the `Include_Header` file; the main scene file proper starts here.
+                mReadingHeader = false;
+                mHeaderTokenCount = mTokenCount;
+            }
 
             continue;
         }
@@ -1393,6 +1403,7 @@ void Parser::Parse_Directive()
                         case MACRO_ID_TOKEN:
                             mToken.Unget_Token = false;
                             mToken.ungetRaw = true;
+                            --mTokenCount; // It is read again from raw, and counted then.
                             break;
                         default:
                             break;
@@ -1438,6 +1449,7 @@ void Parser::Parse_Directive()
                 {
                     mToken.Unget_Token = false;
                     mToken.ungetRaw = true;
+                    --mTokenCount; // It is read again from raw, and counted then.
                 }
             }
         END_CASE
@@ -1680,9 +1692,12 @@ void Parser::Parse_Breakpoint()
 
 void Parser::Parse_Version()
 {
-    // TODO FIXME - this won't work as expected if `Include_Header` INI option is used.
-    if (!sceneData->languageVersionSet && (mTokenCount > 1))
+    // The `Include_Header` file is read before the main scene file, so neither its tokens nor any `#version`
+    // directive in it count towards the main scene file's first `#version` being late.
+    if (!mReadingHeader && !mSceneVersionSet && (mTokenCount - mHeaderTokenCount > 1))
         sceneData->languageVersionLate = true;
+    if (!mReadingHeader)
+        mSceneVersionSet = true;
     POV_EXPERIMENTAL_ASSERT(IsOkToDeclare());
     SetOkToDeclare(false);
     bool wasParsingVersionDirective = parsingVersionDirective;
