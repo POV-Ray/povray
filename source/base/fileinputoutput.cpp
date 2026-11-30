@@ -220,17 +220,12 @@ OStream::OStream(const UCS2String& name, unsigned int Flags) : IOBase(name), f(n
     }
     else if(pov_stricmp(UCS2toASCIIString(name).c_str(), "stdout") == 0)
     {
-        if((Flags & append) != 0)
-            f = nullptr;
-        else
-            f = stdout;
+        // appending to standard output (or standard error) is the same as writing to it
+        f = stdout;
     }
     else if(pov_stricmp(UCS2toASCIIString(name).c_str(), "stderr") == 0)
     {
-        if((Flags & append) != 0)
-            f = nullptr;
-        else
-            f = stdout;
+        f = stdout;
     }
     else
     {
