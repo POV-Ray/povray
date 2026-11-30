@@ -5,6 +5,10 @@
 [![Code Analysis](https://github.com/POV-Ray/povray/actions/workflows/codeql-analysis.yml/badge.svg?branch=release%2Fv3.8.0)](https://github.com/POV-Ray/povray/actions/workflows/codeql-analysis.yml)
 [![Maintenance Status](https://img.shields.io/maintenance/yes/2021.svg)](README.md "Last edited 2021-06-26")
 
+> [!NOTE]
+> **This is the `release/v3.8.0` branch:** the code the v3.8.0 betas and the v3.8.0 release are built
+> from. Development beyond v3.8.0 is on [`master`](https://github.com/POV-Ray/povray/tree/master).
+
 - [License](#license)
 - [Forums](#forums)
 - [Bug Reports](#bug-reports)
