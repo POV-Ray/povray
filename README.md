@@ -3,7 +3,7 @@
 
 [![Quick Tests](https://github.com/POV-Ray/povray/actions/workflows/test_build_quick.yml/badge.svg?branch=release%2Fv3.8.0)](https://github.com/POV-Ray/povray/actions/workflows/test_build_quick.yml)
 [![Code Analysis](https://github.com/POV-Ray/povray/actions/workflows/codeql-analysis.yml/badge.svg?branch=release%2Fv3.8.0)](https://github.com/POV-Ray/povray/actions/workflows/codeql-analysis.yml)
-[![Maintenance Status](https://img.shields.io/maintenance/yes/2021.svg)](README.md "Last edited 2021-06-26")
+[![Last Commit](https://img.shields.io/github/last-commit/POV-Ray/povray/release%2Fv3.8.0)](https://github.com/POV-Ray/povray/commits/release/v3.8.0)
 
 > [!NOTE]
 > **This is the `release/v3.8.0` branch:** the code the v3.8.0 betas and the v3.8.0 release are built
