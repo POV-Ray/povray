@@ -72,9 +72,12 @@ namespace pov_base
 /// Windows file name can contain `<`, and the front end never looks for a name
 /// with this prefix on disk.
 ///
-/// Names are compared exactly, including their case, on every platform, so a
-/// scene behaves the same with the built-in files as with installed ones on a
-/// file system that distinguishes case.
+/// A name is first looked for exactly as written. A bare name that is found
+/// nowhere, but is that of a built-in file apart from letter case (e.g.
+/// `Colors.inc`), is then looked for again under the built-in file's own name,
+/// on disk and in the table alike (see `FileMessageHandler::FindFile`), so that
+/// a scene written where file names ignore case finds the standard file on
+/// every platform. No two built-in names differ in letter case alone.
 ///
 /// @{
 
@@ -106,6 +109,15 @@ extern const char kBuiltinFilePrefix[];
 ///
 const BuiltinFileEntry* FindBuiltinFile(const UCS2String& name);
 
+/// Find a built-in file by its bare name, ignoring the letter case of the name.
+///
+/// As @ref FindBuiltinFile(), but `COLORS.INC` and `Colors.inc` find
+/// `colors.inc` too.
+///
+/// @return     The table entry, or `nullptr` if there is no such file.
+///
+const BuiltinFileEntry* FindBuiltinFileIgnoringCase(const UCS2String& name);
+
 /// Tell whether a name is a pseudo-path, i.e. starts with `<builtin>/`.
 ///
 /// This says nothing about whether such a built-in file exists.
@@ -114,8 +126,9 @@ bool IsBuiltinFilePath(const UCS2String& name);
 
 /// Find a built-in file by its pseudo-path, e.g. `<builtin>/colors.inc`.
 ///
-/// What follows the prefix must be the exact name of a built-in file, so
-/// `<builtin>/sub/x.inc` and `<builtin>/../x` do not match.
+/// What follows the prefix must be the name of a built-in file, in any letter
+/// case (`<builtin>/COLORS.INC` finds `colors.inc`), so `<builtin>/sub/x.inc` and
+/// `<builtin>/../x` do not match. The prefix itself must be exact.
 ///
 /// @return     The table entry, or `nullptr` if @p path is not a pseudo-path or
 ///             names no built-in file.
@@ -198,7 +211,7 @@ struct WriteBuiltinFilesResult
 /// exclusively, so one that appears meanwhile is not overwritten either, and if
 /// any file cannot be created or written, those this call created are removed
 /// again. The directory must exist; it is not created. The message names the
-/// file concerned and the system's reason.
+/// file concerned and the system's reason, or says that @p dir is not a directory.
 ///
 /// @param  dir         The directory; empty for the current directory.
 /// @param  overwrite   Whether to replace files that exist.

@@ -86,6 +86,13 @@ def FilesOf(src):
         if ('"' in name) or ('\\' in name):
             Error("File name %r cannot be written as a C string." % name)
         names.append(name)
+    # a name in other letter case is looked for under the built-in file's own name, which
+    # must therefore be unique ignoring case
+    folded = {}
+    for name in names:
+        if name.lower() in folded:
+            Error("File names %r and %r differ in letter case alone." % (folded[name.lower()], name))
+        folded[name.lower()] = name
     missing = [n for n in EXCLUDE if not os.path.isfile(os.path.join(src, n))]
     if missing:
         Error("Excluded file(s) not found in %s: %s" % (src, ", ".join(missing)))

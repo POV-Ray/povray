@@ -36,6 +36,8 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "frontend/filemessagehandler.h"
 
+#include <algorithm>
+#include <cstring>
 #include <new>
 
 #include "base/builtinfiles.h"
@@ -129,7 +131,48 @@ bool FileMessageHandler::FindFile(const SceneData& sd, POVMS_Object& msg, POVMS_
 
     // a `file_exists()` probe reports no error, so it gets no notes either
     request.probe = msg.TryGetBool(kPOVAttrib_FindFileProbe, false);
+    request.fromBuiltinFile = msg.TryGetBool(kPOVAttrib_FromBuiltinFile, false);
 
+    UCS2String found(FindByNames(sd, request));
+
+    // A standard file named in other letter case (`Colors.inc`, `COLORS.INC`) that is found
+    // nowhere under the names as given is looked for again, by the same rules, under its own
+    // name: the scene most likely comes from a system whose file names ignore case, and means
+    // that file. So on any platform it is found on disk where `colors.inc` would be, or else
+    // taken from the built-in set. Only a bare name is taken so (not `sub/Colors.inc`), and not
+    // for the scene file itself. A pseudo-path's name part is matched in any case anyway (see
+    // FindBuiltinFileByPath()).
+    if((found.empty() == true) && (request.sceneFile == false))
+    {
+        vector<UCS2String> standard;
+        for(vector<UCS2String>::const_iterator i(names.begin()); i != names.end(); i++)
+        {
+            const BuiltinFileEntry* entry = FindBuiltinFileIgnoringCase(*i);
+            if(entry == nullptr)
+                continue;
+            UCS2String name(ASCIItoUCS2String(entry->name));
+            // a name already tried as given need not be tried again
+            if((std::find(names.begin(), names.end(), name) == names.end()) &&
+               (std::find(standard.begin(), standard.end(), name) == standard.end()))
+                standard.push_back(name);
+        }
+        if(standard.empty() == false)
+        {
+            FindFileRequest retry(standard);
+            retry.probe = request.probe;
+            retry.fromBuiltinFile = request.fromBuiltinFile;
+            found = FindByNames(sd, retry);
+        }
+    }
+
+    result.SetUCS2String(kPOVAttrib_ReadFile, found.c_str());
+
+    return (found.empty() == false);
+}
+
+UCS2String FileMessageHandler::FindByNames(const SceneData& sd, const FindFileRequest& request)
+{
+    const vector<UCS2String>& names(request.names);
     UCS2String found;
 
     // In disk mode, a file read from the built-in set (which can only happen by its explicit
@@ -138,7 +181,7 @@ bool FileMessageHandler::FindFile(const SceneData& sd, POVMS_Object& msg, POVMS_
     // the usual order below already ends with the built-in set, and a project's own copy in
     // the current directory or the scene's directory still comes first.
     BuiltinIncludesJob* job = sd.builtinIncludes.get();
-    if((job != nullptr) && (job->mode == BuiltinIncludesJob::kDisk) && msg.TryGetBool(kPOVAttrib_FromBuiltinFile, false))
+    if((job != nullptr) && (job->mode == BuiltinIncludesJob::kDisk) && (request.fromBuiltinFile == true))
     {
         for(vector<UCS2String>::const_iterator i(names.begin()); (i != names.end()) && found.empty(); i++)
         {
@@ -155,9 +198,7 @@ bool FileMessageHandler::FindFile(const SceneData& sd, POVMS_Object& msg, POVMS_
     if(found.empty() == true)
         found = FindBuiltinCopy(sd, request);
 
-    result.SetUCS2String(kPOVAttrib_ReadFile, found.c_str());
-
-    return (found.empty() == false);
+    return found;
 }
 
 UCS2String FileMessageHandler::FindOnDisk(const SceneData& sd, const list<Path>& lps, const FindFileRequest& request)
@@ -249,6 +290,38 @@ static void NoteUnlessProbe(BuiltinIncludesJob* job, const SceneData& sd, bool p
         job->Note(sd.console, key, text);
 }
 
+/// Tells whether a name that is not a pseudo-path was most likely meant as one: `<builtin>` in
+/// any letter case, followed by `/`, `\` or nothing (e.g. `<BUILTIN>/colors.inc`,
+/// `<builtin>\colors.inc`, `<builtin>`). If so, @p rest is what follows the separator, or the
+/// run of separators (`<builtin>\\colors.inc`). (Only the exact prefix makes a pseudo-path, see
+/// IsBuiltinFilePath().)
+static bool IsNearPseudoPath(const UCS2String& name, UCS2String& rest)
+{
+    const size_t n = std::strlen(kBuiltinFilePrefix) - 1; // `<builtin>` without the slash
+    if ((name.size() < n) || (IsBuiltinFilePath(name) == true))
+        return false;
+    for (size_t i = 0; i < n; ++i)
+    {
+        UCS2 c = name[i];
+        if ((c >= 'A') && (c <= 'Z'))
+            c = UCS2(c - 'A' + 'a');
+        if (c != UCS2(kBuiltinFilePrefix[i]))
+            return false;
+    }
+    if (name.size() == n)
+        rest.clear();
+    else if ((name[n] == '/') || (name[n] == '\\'))
+    {
+        size_t start = n;
+        while ((start < name.size()) && ((name[start] == '/') || (name[start] == '\\')))
+            ++start;
+        rest = name.substr(start);
+    }
+    else
+        return false;
+    return true;
+}
+
 UCS2String FileMessageHandler::FindBuiltinCopy(const SceneData& sd, const FindFileRequest& request)
 {
     const vector<UCS2String>& names(request.names);
@@ -290,6 +363,39 @@ UCS2String FileMessageHandler::FindBuiltinCopy(const SceneData& sd, const FindFi
     {
         string path(UCS2toASCIIString(*given));
         NoteUnlessProbe(job, sd, probe, "none:" + path, "Note: '" + path + "' does not name a built-in file.");
+        return UCS2String();
+    }
+
+    // A near miss such as `<BUILTIN>/colors.inc` or `<builtin>\colors.inc` is not a pseudo-path,
+    // and was not found on disk either; say how a built-in file is named, giving the right
+    // spelling if what follows names one.
+    UCS2String rest;
+    string correct;
+    for (vector<UCS2String>::const_iterator i(names.begin()); i != names.end(); i++)
+    {
+        if (IsNearPseudoPath(*i, rest) == false)
+            continue;
+        if ((given == nullptr) || (i->size() < given->size()))
+            given = &(*i); // the name as given is the shortest, a prefix of the others
+        UCS2String path(ASCIItoUCS2String(kBuiltinFilePrefix) + rest);
+        const BuiltinFileEntry* entry = FindBuiltinFileByPath(path);
+        if ((correct.empty() == true) && (entry != nullptr))
+            correct = UCS2toASCIIString(BuiltinFilePath(*entry));
+        else if ((correct.empty() == true) && (IsBuiltinTextPath(path) == true))
+            correct = UCS2toASCIIString(path);
+    }
+    if (given != nullptr)
+    {
+        string path(UCS2toASCIIString(*given));
+        string prefix(kBuiltinFilePrefix);
+        if (correct.empty() == false)
+            NoteUnlessProbe(job, sd, probe, "spelling:" + path,
+                            "Note: '" + path + "' does not name a built-in file; the built-in '" + correct.substr(prefix.size()) +
+                            "' is named '" + correct + "', with '" + prefix + "' in lower case and a forward slash.");
+        else
+            NoteUnlessProbe(job, sd, probe, "spelling:" + path,
+                            "Note: '" + path + "' does not name a built-in file; built-in files are named '" + prefix +
+                            "', in lower case and with a forward slash, followed by the file's name, e.g. '" + prefix + "colors.inc'.");
         return UCS2String();
     }
 
@@ -335,7 +441,9 @@ void FileMessageHandler::NoteBuiltinOverride(const SceneData& sd, const UCS2Stri
     if ((job == nullptr) || (job->mode != BuiltinIncludesJob::kBuiltin) || (request.sceneFile == true) || (request.probe == true))
         return;
 
-    const BuiltinFileEntry* entry = pov_base::FindBuiltinFile(name);
+    // in any letter case, as a name that is found nowhere is looked for again under the
+    // standard name (see FindFile()), so `Colors.inc` would otherwise be the built-in copy too
+    const BuiltinFileEntry* entry = FindBuiltinFileIgnoringCase(name);
     if (entry == nullptr)
         return;
 
@@ -349,9 +457,11 @@ void FileMessageHandler::NoteBuiltinOverride(const SceneData& sd, const UCS2Stri
     else
         return;
 
+    // once per built-in file, under the name the search found the file by (e.g. `Colors.inc`
+    // on Unix; where the file system ignores case, the name as the scene wrote it)
     string bare(entry->name);
     job->Note(sd.console, "override:" + bare,
-              "Note: using '" + bare + "' from " + where + " instead of the built-in copy.");
+              "Note: using '" + UCS2toASCIIString(name) + "' from " + where + " instead of the built-in copy.");
 }
 
 Path FileMessageHandler::FindFilePath(const list<Path>& lps, const Path& scenepath, const Path& f)
