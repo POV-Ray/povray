@@ -52,7 +52,9 @@
 #endif
 
 // POV-Ray header files (base module)
+#include "base/fileinputoutput.h"
 #include "base/path.h"
+#include "base/platformbase.h"
 #include "base/timer.h"
 
 // POV-Ray header files (core module)
@@ -773,6 +775,22 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     if(viewData.GetSceneData()->photonSettings.adcBailout < 0)
         viewData.GetSceneData()->photonSettings.adcBailout = viewData.GetSceneData()->parsedAdcBailout;
+
+    // A photon map that is to be saved after the photon pass must be writable: find out now, before any
+    // photon is shot. The file is opened for update, so an existing map stays intact (should the render
+    // not get as far as saving), and a file that did not exist before the test is removed again.
+    if (viewData.GetSceneData()->photonSettings.photonsEnabled &&
+        !viewData.GetSceneData()->photonSettings.fileName.empty() && !viewData.GetSceneData()->photonSettings.loadFile)
+    {
+        Path photonFile(viewData.GetSceneData()->photonSettings.fileName);
+        bool existed = CheckIfFileExists(photonFile);
+        OStream *testFile = NewOStream(photonFile, POV_File_Data_Photons, true);
+        if (testFile == nullptr)
+            throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open photon map file '") + viewData.GetSceneData()->photonSettings.fileName + "' for output.");
+        delete testFile;
+        if (!existed)
+            PlatformBase::GetInstance().DeleteLocalFile(photonFile());
+    }
 
 
     // TODO FIXME - end of todo fixme stuff above
