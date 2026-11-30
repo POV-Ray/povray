@@ -42,6 +42,9 @@
 #include "syspovconfig.h"
 
 // File names reach the system in the ANSI code page, and an INI file may be written in that code page or in UTF-8.
+// A name decoded from UTF-8 still reaches the system one byte per character, so its non-ASCII characters work
+// only from U+00A0 to U+00FF, and only where the ANSI code page has them at those byte values, as Windows-1252
+// does (see configfrontend.h).
 #define POV_OPTION_FILE_NAMES_UTF8 1
 
 #endif // POVRAY_WINDOWS_SYSPOVCONFIGFRONTEND_H

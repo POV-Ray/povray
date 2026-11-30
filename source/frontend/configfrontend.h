@@ -68,7 +68,11 @@
 ///
 /// If non-zero, such a name is decoded as UTF-8 if it is well-formed UTF-8 as a whole, and taken one
 /// character per byte otherwise. This is for platforms where a file name's bytes are in a system code
-/// page while INI files may be written in either that code page or UTF-8.
+/// page while INI files may be written in either that code page or UTF-8. A decoded name still goes to
+/// the file system one byte per character, a character beyond U+00FF as a space, so its non-ASCII
+/// characters arrive as themselves only where the system code page has each at the byte of its own
+/// value: Windows-1252 has U+00A0 to U+00FF there, but other code pages (e.g. Windows-1250,
+/// Windows-1251, the East Asian ones, or UTF-8 as code page 65001) have only some of them or none.
 ///
 #ifndef POV_OPTION_FILE_NAMES_UTF8
     #define POV_OPTION_FILE_NAMES_UTF8 0

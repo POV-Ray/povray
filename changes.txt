@@ -112,8 +112,13 @@ Changed Behaviour
     decoded as UTF-8, so an INI file saved as UTF-8 works as before; any other
     name is now taken in the system code page, as typed on the command line or
     saved in an INI file in that code page, where its non-ASCII characters
-    used to become spaces. A name in an INI file saved as UTF-8 can still only
-    use characters up to U+00FF. An INI file named without its extension, or
+    used to become spaces. A name decoded as UTF-8, such as one in an INI file
+    saved as UTF-8, can still only use ASCII and the characters U+00A0 to
+    U+00FF, and each of these reaches the system as the byte of the same
+    value. That byte stands for the same character in the Windows-1252
+    (Western European) code page, but not necessarily in others, such as the
+    Central European, Cyrillic or East Asian code pages, or with the Windows
+    setting "Use Unicode UTF-8". An INI file named without its extension, or
     found through a library path, is now also found when its name or the
     library path is not ASCII, and `Create_Ini` writes names such that they
     read back the same. File names written in a scene file, e.g. by
