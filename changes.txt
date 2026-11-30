@@ -100,6 +100,24 @@ Changed Behaviour
     fails the render only after the photons have been shot. The file format is
     unchanged, but an empty file now fails to load, and a file holding surface
     photons only (an older format) now loads.
+  - A file or directory name given as an option, on the command line or in an
+    INI file (such as `+I`, `+O`, `+L`, `+HI`, `+GI`, `Input_File_Name`,
+    `Library_Path` or `Include_Ini`), now reaches the file system as the bytes
+    given. Except on Windows, such a name used to be decoded as UTF-8, so a
+    name written in UTF-8 was looked for under other bytes (an accented letter
+    under its Latin-1 byte), and any other non-ASCII byte became a space; the
+    bytes are now passed on unchanged, as they already were for names from
+    `POVINC`, `HOME` or `povray.conf` (whose permitted paths now also match
+    such names). On Windows a name that is valid UTF-8 as a whole is still
+    decoded as UTF-8, so an INI file saved as UTF-8 works as before; any other
+    name is now taken in the system code page, as typed on the command line or
+    saved in an INI file in that code page, where its non-ASCII characters
+    used to become spaces. A name in an INI file saved as UTF-8 can still only
+    use characters up to U+00FF. An INI file named without its extension, or
+    found through a library path, is now also found when its name or the
+    library path is not ASCII, and `Create_Ini` writes names such that they
+    read back the same. File names written in a scene file, e.g. by
+    `#include`, are not affected.
 
 
 New Features
@@ -245,6 +263,12 @@ Miscellaneous:
     `./scene.pov`, `./scene.pov` as `/scene.pov`, and on Unix
     `/home/user/scene.pov` as the relative `home/user/scene.pov`. Such a word
     is now read whole, as it is on the command line.
+  - On the command line, a byte 0xFE or 0xFF in a word without quotes (in
+    Latin-1 or Windows-1252, the letters thorn and y with diaeresis) cut the
+    word short.
+  - An INI file named on the command line, by `Include_Ini` or as a bare word
+    in an INI file was looked for only in the current directory and the first
+    library path; it is now looked for in each library path.
 
 
 Other Noteworthy
