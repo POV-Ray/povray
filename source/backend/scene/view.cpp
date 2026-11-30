@@ -50,6 +50,7 @@
 // POV-Ray header files (base module)
 #include "base/path.h"
 #include "base/povassert.h"
+#include "base/stringutilities.h"
 #include "base/timer.h"
 #include "base/image/colourspace.h"
 
@@ -754,7 +755,12 @@ void View::StartRender(POVMS_Object& renderOptions)
         if(loadRadiosityCache)
             loadRadiosityCache = viewData.radiosityCache.Load(radiosityFile);
         if(saveRadiosityCache)
-            viewData.radiosityCache.InitAutosave(radiosityFile, loadRadiosityCache); // if we loaded the file, add to existing data
+        {
+            // if we loaded the file, add to existing data
+            if (!viewData.radiosityCache.InitAutosave(radiosityFile, loadRadiosityCache) &&
+                viewData.GetSceneData()->radiositySettings.radiosityEnabled && viewData.qualityFlags.radiosity)
+                throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open radiosity cache file '") + UCS2toSysString(radiosityFile()) + "' for output.");
+        }
     }
 
     viewData.GetSceneData()->radiositySettings.vainPretrace = renderOptions.TryGetBool(kPOVAttrib_RadiosityVainPretrace, true);

@@ -212,7 +212,7 @@ class RadiosityCache final
         ~RadiosityCache();
 
         bool Load(const Path& inputFile);
-        void InitAutosave(const Path& outputFile, bool append);
+        bool InitAutosave(const Path& outputFile, bool append);
 
         DBL FindReusableBlock(RenderStatistics& stats, DBL errorbound, const Vector3d& ipoint, const Vector3d& snormal, DBL brilliance, MathColour& illuminance, int recursionDepth, int pretraceStep, int tileId);
         BlockPool* AcquireBlockPool();

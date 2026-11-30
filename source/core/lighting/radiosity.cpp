@@ -1015,9 +1015,10 @@ bool RadiosityCache::Load(const Path& inputFile)
     return ok;
 }
 
-void RadiosityCache::InitAutosave(const Path& outputFile, bool append)
+bool RadiosityCache::InitAutosave(const Path& outputFile, bool append)
 {
     ot_fd = NewOStream(outputFile, POV_File_Data_RCA, append);
+    return (ot_fd != nullptr);
 }
 
 /*****************************************************************************
