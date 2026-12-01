@@ -650,7 +650,8 @@ class Parser : public SceneTask
 
         POV_LONG mHeaderTokenCount;  ///< Value of `Current_Token_Count` at the end of the `Include_Header` file.
         bool     mReadingHeader;     ///< Whether the `Include_Header` file (or a file it includes) is being read.
-        bool     mSceneVersionSet;   ///< Whether the version was set by option or by a `#version` outside the `Include_Header` file.
+        bool     mSceneVersionSet;   ///< Whether the version was set by option or by a `#version` counted as the scene's own.
+        bool     mHeaderVersionSet;  ///< Whether a `#version` was read in the `Include_Header` file (or a file it includes).
 
         int line_count;
 

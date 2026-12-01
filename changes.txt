@@ -255,7 +255,9 @@ Miscellaneous:
   - With `Include_Header`, a scene that started correctly with `#version` drew
     the warning about other declarations preceding the first `#version`, and
     a `#version` in the header file could hide a late one in the scene. The
-    header file is now left out of that test.
+    header file is now left out of that test. If it sets the version, a
+    `#version` in a file the scene includes is not taken for the scene's own,
+    as when the version is set with the `Version` option.
   - A late `#version` could go unreported when it came at certain multiples
     of 2,501 tokens into the scene.
 

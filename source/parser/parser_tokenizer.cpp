@@ -176,6 +176,7 @@ void Parser::pre_init_tokenizer ()
     mHeaderTokenCount = 0;
     mReadingHeader = false;
     mSceneVersionSet = false;
+    mHeaderVersionSet = false;
     Include_File_Index = 0;
     Echo_Indx=0;
 
@@ -2521,10 +2522,16 @@ void Parser::Parse_Directive(int After_Hash)
                         {
                             // The `Include_Header` file is read before the main scene file, so neither its tokens nor any
                             // `#version` directive in it count towards the main scene file's first `#version` being late.
-                            if (!mReadingHeader && !mSceneVersionSet && (Current_Token_Count - mHeaderTokenCount > 1))
+                            // Once that file has set the version, a `#version` in a file the scene includes does not
+                            // count either, as with the `Version` option. (A macro's body counts as part of the file
+                            // the macro is invoked from.)
+                            bool ignore = mReadingHeader || (mHeaderVersionSet && (Include_File_Index > 0));
+                            if (!ignore && !mSceneVersionSet && (Current_Token_Count - mHeaderTokenCount > 1))
                                 sceneData->languageVersionLate = true;
-                            if (!mReadingHeader)
+                            if (!ignore)
                                 mSceneVersionSet = true;
+                            if (mReadingHeader)
+                                mHeaderVersionSet = true;
                             Ok_To_Declare = false;
                             bool wasParsingVersionDirective = parsingVersionDirective;
                             parsingVersionDirective = true;
