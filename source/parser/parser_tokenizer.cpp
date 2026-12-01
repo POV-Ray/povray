@@ -153,6 +153,7 @@ void Parser::pre_init_tokenizer ()
     mHeaderTokenCount = 0;
     mReadingHeader = false;
     mSceneVersionSet = false;
+    mHeaderVersionSet = false;
 
     // make sure these are `nullptr` otherwise cleanup() will crash if we terminate early
     Default_Texture = nullptr;
@@ -1693,11 +1694,16 @@ void Parser::Parse_Breakpoint()
 void Parser::Parse_Version()
 {
     // The `Include_Header` file is read before the main scene file, so neither its tokens nor any `#version`
-    // directive in it count towards the main scene file's first `#version` being late.
-    if (!mReadingHeader && !mSceneVersionSet && (mTokenCount - mHeaderTokenCount > 1))
+    // directive in it count towards the main scene file's first `#version` being late. Once that file has set the
+    // version, a `#version` in a file the scene includes does not count either, as with the `Version` option.
+    // (A macro's body counts as part of the file the macro is invoked from.)
+    bool ignore = mReadingHeader || (mHeaderVersionSet && !maIncludeStack.empty());
+    if (!ignore && !mSceneVersionSet && (mTokenCount - mHeaderTokenCount > 1))
         sceneData->languageVersionLate = true;
-    if (!mReadingHeader)
+    if (!ignore)
         mSceneVersionSet = true;
+    if (mReadingHeader)
+        mHeaderVersionSet = true;
     POV_EXPERIMENTAL_ASSERT(IsOkToDeclare());
     SetOkToDeclare(false);
     bool wasParsingVersionDirective = parsingVersionDirective;
