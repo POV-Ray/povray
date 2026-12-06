@@ -152,15 +152,17 @@ void FrameMailbox::EncodeRGBA8(const RGBAFloat *frame, unsigned char *rgba8) con
     // The 8-bit display path encodes the values as the back end delivers them, so the working
     // gamma is applied again first: the values are then quantized and dithered just as there.
     // (Greyscale has been dealt with when the frame was written.)
+    const float* table = (GammaCurve::IsNeutral(mDisplayGamma) ? nullptr : mDisplayGamma->GetLookupTable(255));
+
     for (unsigned int y = 0; y < mHeight; y++)
     {
         for (unsigned int x = 0; x < mWidth; x++, frame++, rgba8 += 4)
         {
             float dither = GetDitherOffset(x, y);
 
-            rgba8[0] = static_cast<unsigned char>(IntEncode(mDisplayGamma, GammaCurve::Encode(mWorkingGamma, frame->red),   255, dither));
-            rgba8[1] = static_cast<unsigned char>(IntEncode(mDisplayGamma, GammaCurve::Encode(mWorkingGamma, frame->green), 255, dither));
-            rgba8[2] = static_cast<unsigned char>(IntEncode(mDisplayGamma, GammaCurve::Encode(mWorkingGamma, frame->blue),  255, dither));
+            rgba8[0] = static_cast<unsigned char>(IntEncode(mDisplayGamma, table, GammaCurve::Encode(mWorkingGamma, frame->red),   255, dither));
+            rgba8[1] = static_cast<unsigned char>(IntEncode(mDisplayGamma, table, GammaCurve::Encode(mWorkingGamma, frame->green), 255, dither));
+            rgba8[2] = static_cast<unsigned char>(IntEncode(mDisplayGamma, table, GammaCurve::Encode(mWorkingGamma, frame->blue),  255, dither));
             rgba8[3] = static_cast<unsigned char>(IntEncode(frame->alpha, 255, dither));
         }
     }
