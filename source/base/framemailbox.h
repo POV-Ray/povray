@@ -138,7 +138,8 @@ class FrameMailbox final
         void SetNotify(NotifyFunction *function, void *context);
 
         /// Tells whether the back end has finished with the mailbox: no more frames will be
-        /// published. That is the case once the view of the render has been closed.
+        /// published. That is the case as soon as the render is stopped; after a render that
+        /// has ended by a failure, not before its view is closed.
         bool IsClosed() const;
 
         /// Tells how many frames have been published so far.
