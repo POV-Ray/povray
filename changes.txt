@@ -398,6 +398,10 @@ Miscellaneous:
     longer than needed: render threads that had finished their part of a frame
     waited for the others, which had already stopped, until a timeout.
 
+  - A real-time raytracing render with a mosaic preview (`+RTR` with `+SP`)
+    showed a black picture: only the first preview pass was ever rendered,
+    over and over. The mosaic preview is now left out of real-time renders.
+
 
 Other Noteworthy
 ----------------
