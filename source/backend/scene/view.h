@@ -82,6 +82,9 @@ class RTRData
 
         /// wait for other threads to complete the current frame. returns the new camera if it's to change.
         const Camera *CompletedFrame();
+        /// the render is being stopped: release the threads waiting for the current frame to
+        /// complete, and don't make any thread wait from here on.
+        void Stop();
         /// number of frames rendered in real-time raytracing mode
         unsigned int numRTRframes;
         /// this holds the pixels rendered in real-time-raytracing mode, unless a mailbox is used
@@ -103,6 +106,8 @@ class RTRData
         int width;
         int height;
         unsigned int numPixelsCompleted;
+        /// set once the render is being stopped
+        bool stopping;
         /// used to limit the rate of progress messages when a mailbox is used
         Timer progressTimer;
         POV_LONG lastProgressTime;

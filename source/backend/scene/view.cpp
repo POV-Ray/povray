@@ -1268,6 +1268,9 @@ void View::StartRender(POVMS_Object& renderOptions)
 
 void View::StopRender()
 {
+    if (viewData.rtrData != nullptr)
+        viewData.rtrData->Stop();
+
     renderTasks.Stop();
 
     RenderBackend::SendViewFailedResult(viewData.viewId, kUserAbortErr, viewData.sceneData->frontendAddress);
@@ -1532,6 +1535,7 @@ RTRData::RTRData(ViewData& v, int mrt) :
     numRenderThreads(mrt),
     numRenderThreadsCompleted(0),
     numPixelsCompleted(0),
+    stopping(false),
     lastProgressTime(0)
 {
     width = viewData.GetWidth();
@@ -1556,6 +1560,19 @@ RTRData::~RTRData()
     event.notify_all();
 };
 
+void RTRData::Stop()
+{
+    boost::mutex::scoped_lock lock (counterMutex);
+
+    // threads that have completed their part of the current frame wait for the others, which
+    // will never arrive once they have seen the stop request; without this, each of them would
+    // only find out when its wait times out.
+    stopping = true;
+    if (mailbox != nullptr)
+        mailbox->Close();
+    event.notify_all();
+}
+
 // TODO: it will be more efficient using atomic operators on numRenderThreadsCompleted.
 // as it stands, we only use counterMutex to avoid a race condition that exists (or
 // if it's not that, then for some reason notify_all() isn't releasing all of the
@@ -1570,6 +1587,11 @@ const Camera *RTRData::CompletedFrame()
 
     vector<Camera>& cameras = viewData.GetSceneData()->cameras;
     bool ca = viewData.GetSceneData()->clocklessAnimation;
+
+    // the render is being stopped: no frame is completed any more and nobody waits; the
+    // caller's next Cooperate() ends its thread once the stop request has reached it.
+    if (stopping)
+        return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
 
     if(true) // yes I know it's not needed, but I prefer this over headless code blocks
     {
