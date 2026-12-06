@@ -394,6 +394,10 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - Stopping a real-time raytracing render (`+RTR`) could take three seconds
+    longer than needed: render threads that had finished their part of a frame
+    waited for the others, which had already stopped, until a timeout.
+
 
 Other Noteworthy
 ----------------
