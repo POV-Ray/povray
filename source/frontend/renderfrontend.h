@@ -190,6 +190,10 @@ struct ViewData
     mutable shared_ptr<Display> display;
     mutable shared_ptr<OStream> imageBackup;
     GammaCurvePtr displayGamma;
+    /// Gamma curve the pixel values from the back end are encoded with, as far as the display
+    /// is concerned: the working gamma, or, where gamma handling is off and the values are
+    /// shown as they are, the display gamma. Decoding with it gives linear values.
+    GammaCurvePtr workingGamma;
     bool greyscaleDisplay;
 
     Path imageBackupFile;
@@ -561,6 +565,7 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
                     obj.SetInt      (kPOVAttrib_WorkingGammaType,   dispGammaType);
                     obj.SetFloat    (kPOVAttrib_WorkingGamma,       dispGamma);
                     gamma = NeutralGammaCurve::Get();
+                    vh.data.workingGamma = GetGammaCurve(dispGammaType, dispGamma);
                     break;
 
                 case kPOVList_GammaMode_AssumedGamma36:
@@ -572,6 +577,7 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
                     obj.SetFloat    (kPOVAttrib_WorkingGamma,       shi->second.data.backwardCompatibilityData.workingGamma);
                     gamma = TranscodingGammaCurve::Get(GetGammaCurve(shi->second.data.backwardCompatibilityData.workingGammaType, shi->second.data.backwardCompatibilityData.workingGamma),
                                                        GetGammaCurve(dispGammaType, dispGamma));
+                    vh.data.workingGamma = GetGammaCurve(shi->second.data.backwardCompatibilityData.workingGammaType, shi->second.data.backwardCompatibilityData.workingGamma);
                     break;
 
                 default:
