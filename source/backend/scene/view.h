@@ -51,6 +51,8 @@
 #include <vector>
 
 // POV-Ray header files (base module)
+#include "base/framemailbox.h"
+#include "base/timer.h"
 #include "base/types.h" // TODO - only appears to be pulled in for POVRect - can we avoid this?
 
 // POV-Ray header files (core module)
@@ -79,8 +81,12 @@ class RTRData final
         const Camera *CompletedFrame();
         /// number of frames rendered in real-time raytracing mode
         unsigned int numRTRframes;
-        /// this holds the pixels rendered in real-time-raytracing mode
+        /// this holds the pixels rendered in real-time-raytracing mode, unless a mailbox is used
         std::vector<POVMSFloat> rtrPixels;
+
+        /// the mailbox the display takes finished frames from, if it has registered one;
+        /// the frames are then written straight into it, and no pixels are sent as messages
+        std::shared_ptr<FrameMailbox> mailbox;
         /// the number of render threads to wait for
         int numRenderThreads;
         /// the number of render threads that have completed the current RTR frame
@@ -94,6 +100,9 @@ class RTRData final
         int width;
         int height;
         unsigned int numPixelsCompleted;
+        /// used to limit the rate of progress messages when a mailbox is used
+        Timer progressTimer;
+        POV_LONG lastProgressTime;
 };
 
 /**
