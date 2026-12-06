@@ -1531,6 +1531,10 @@ void View::RenderControlThread()
     }
 }
 
+/// How long a render thread waits at a time for the other threads to complete a real-time frame,
+/// before it looks whether the render is to go on at all; see @ref RTRData::CompletedFrame().
+const int kFrameBarrierWaitMilliseconds = 250;
+
 RTRData::RTRData(ViewData& v, int mrt) :
     viewData(v),
     numRTRframes(0),
@@ -1674,16 +1678,34 @@ const Camera *RTRData::CompletedFrame()
         }
     }
 
+    // Wait for the frame to be completed, which the last thread to arrive does, counting it in
+    // numRTRframes, or for the render to be stopped. What has happened is told by that state,
+    // not by the way the wait ended: a wait can end without cause, and it can time out just as
+    // the frame is completed, by which time the count of threads belongs to the next frame.
+    //
+    // The wait is given up after a short time, with this thread taken out of the count again,
+    // so that the caller reaches its next Cooperate(): that is how it finds out that the render
+    // has failed in another thread, which will then never arrive here. If all is well the caller
+    // finds nothing left to render in this frame and comes straight back.
+    const unsigned int frame = numRTRframes;
+
     // TODO FIXME - boost::xtime has been deprecated since boost 1.34.
     boost::xtime t;
     boost::xtime_get (&t, POV_TIME_UTC);
-    t.sec += 3;
+    t.nsec += kFrameBarrierWaitMilliseconds * 1000000;
+    if (t.nsec >= 1000000000)
+    {
+        t.nsec -= 1000000000;
+        t.sec++;
+    }
 
-    // this will cause us to wait until the other threads are done.
-    // we use a timed lock so that we eventually pick up a render cancel request.
-    // if we do exit as a result of a timeout, and there is not a cancel pending,
-    // things could get out of whack.
-    if (!event.timed_wait(lock, t))
+    while ((numRTRframes == frame) && !stopping)
+    {
+        if (!event.timed_wait(lock, t))
+            break;
+    }
+
+    if ((numRTRframes == frame) && !stopping)
         numRenderThreadsCompleted--;
 
     return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);

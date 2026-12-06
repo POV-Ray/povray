@@ -402,6 +402,12 @@ Miscellaneous:
     showed a black picture: only the first preview pass was ever rendered,
     over and over. The mosaic preview is now left out of real-time renders.
 
+  - A real-time raytracing render could stop completing frames for good, when
+    a render thread's wait for the others ended by its time limit just as the
+    frame was completed. A real-time render in which a render thread fails
+    now ends about half a second after the failure, instead of after three
+    seconds.
+
 
 Other Noteworthy
 ----------------
