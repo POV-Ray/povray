@@ -88,6 +88,24 @@ unsigned int IntEncode(const GammaCurvePtr& g, float x, unsigned int max, float 
     return v;
 }
 
+unsigned int IntEncode(const GammaCurvePtr& g, const float* table, float x, unsigned int max, float qOff)
+{
+    if (GammaCurve::IsNeutral(g))
+    {
+        float err = 0.0f;
+        return IntEncode(x, max, qOff, err);
+    }
+
+    float xEff = clip(x, 0.0f, 1.0f);
+    unsigned int v = IntEncodeDown(GammaCurve::Encode(g, xEff), max);
+    if (v >= max)
+        return v;
+    float threshold = (0.5 - qOff) * table[v] + (0.5 + qOff) * table[v + 1];
+    if (xEff > threshold)
+        ++v;
+    return v;
+}
+
 /*******************************************************************************/
 
 #define ALPHA_EPSILON 1.0e-6 ///< Smallest alpha value we dare to safely use with premultiplied alpha.

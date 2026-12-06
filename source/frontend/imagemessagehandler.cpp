@@ -112,6 +112,9 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
     if((pixelpositions.size() / 2) != (pixelcolors.size() / 5))
         throw POV_EXCEPTION(kInvalidDataSizeErr, "Number of pixel colors and pixel positions does not match!");
 
+    // the display gamma's table of decoded levels, with which the pixels below are encoded faster
+    const float* displayTable = (GammaCurve::IsNeutral(vd.displayGamma) ? nullptr : vd.displayGamma->GetLookupTable(255));
+
     // a display that can show more than 8 bits per channel is given each pixel unclipped as well, first
     const bool wantFloat = (vd.display != nullptr) && vd.display->WantsFloatPixels();
 
@@ -132,15 +135,15 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
 
             if (vd.greyscaleDisplay)
             {
-                rgba.red  = IntEncode(vd.displayGamma, gcol.Greyscale(), 255, dither);
+                rgba.red  = IntEncode(vd.displayGamma, displayTable, gcol.Greyscale(), 255, dither);
                 rgba.green = rgba.red;
                 rgba.blue  = rgba.red;
             }
             else
             {
-                rgba.red   = IntEncode(vd.displayGamma, gcol.red(),   255, dither);
-                rgba.green = IntEncode(vd.displayGamma, gcol.green(), 255, dither);
-                rgba.blue  = IntEncode(vd.displayGamma, gcol.blue(),  255, dither);
+                rgba.red   = IntEncode(vd.displayGamma, displayTable, gcol.red(),   255, dither);
+                rgba.green = IntEncode(vd.displayGamma, displayTable, gcol.green(), 255, dither);
+                rgba.blue  = IntEncode(vd.displayGamma, displayTable, gcol.blue(),  255, dither);
             }
             rgba.alpha = IntEncode(gcol.alpha(), 255, dither);
         }
@@ -195,6 +198,9 @@ void ImageMessageHandler::DrawPixelBlockSet(const SceneData& sd, const ViewData&
 
     vector<POVMSFloat> pixelvector(pixelattr.GetFloatVector());
 
+    // the display gamma's table of decoded levels, with which the pixels below are encoded faster
+    const float* displayTable = (GammaCurve::IsNeutral(vd.displayGamma) ? nullptr : vd.displayGamma->GetLookupTable(255));
+
     // a display that can show more than 8 bits per channel is given the pixels unclipped as well, first
     const bool wantFloat = (vd.display != nullptr) && vd.display->WantsFloatPixels();
     vector<Display::RGBAFloat> rgbafs;
@@ -221,15 +227,15 @@ void ImageMessageHandler::DrawPixelBlockSet(const SceneData& sd, const ViewData&
 
             if (vd.greyscaleDisplay)
             {
-                rgba.red    = IntEncode(vd.displayGamma, gcol.Greyscale(), 255, dither);
+                rgba.red    = IntEncode(vd.displayGamma, displayTable, gcol.Greyscale(), 255, dither);
                 rgba.green  = rgba.red;
                 rgba.blue   = rgba.red;
             }
             else
             {
-                rgba.red    = IntEncode(vd.displayGamma, gcol.red(),   255, dither);
-                rgba.green  = IntEncode(vd.displayGamma, gcol.green(), 255, dither);
-                rgba.blue   = IntEncode(vd.displayGamma, gcol.blue(),  255, dither);
+                rgba.red    = IntEncode(vd.displayGamma, displayTable, gcol.red(),   255, dither);
+                rgba.green  = IntEncode(vd.displayGamma, displayTable, gcol.green(), 255, dither);
+                rgba.blue   = IntEncode(vd.displayGamma, displayTable, gcol.blue(),  255, dither);
             }
             rgba.alpha = IntEncode(gcol.alpha(), 255, dither);
 
