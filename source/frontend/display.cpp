@@ -117,6 +117,16 @@ void Display::DrawPixelBlockFloat(unsigned int x1, unsigned int y1, unsigned int
             DrawPixelFloat(x, y, colour[i]);
 }
 
+bool Display::WantsFrameMailbox()
+{
+    return false;
+}
+
+void Display::AttachFrameMailbox(const shared_ptr<pov_base::FrameMailbox>& mailbox)
+{
+    // nothing to do
+}
+
 void Display::Clear()
 {
     RGBA8 colour;
