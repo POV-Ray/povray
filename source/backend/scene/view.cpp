@@ -1191,7 +1191,9 @@ void View::StartRender(POVMS_Object& renderOptions)
     }
 
     // do render with mosaic preview
-    if(previewstartsize > 1)
+    // (not in real-time raytracing, where every frame is a whole picture anyway, and where the
+    // tasks of the first preview pass would start again forever, so no whole picture ever came)
+    if((previewstartsize > 1) && (viewData.realTimeRaytracing == false))
     {
         // If the mosaic preview goes all the way down to single-pixel size and no anti-aliasing is required,
         // we don't need a dedicated final render pass.
