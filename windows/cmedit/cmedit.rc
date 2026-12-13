@@ -611,7 +611,7 @@ END
 STRINGTABLE
 BEGIN
     CM_AUTORELOADNEVER      "Never auto-reload a file that has been changed by another program"
-    CM_AUTORELOADASK        "Ask if a file that has been changed by another program shoud be reloaded"
+    CM_AUTORELOADASK        "Ask if a file that has been changed by another program should be reloaded"
     CM_AUTORELOADALWAYS     "Always auto-reload a file that has been changed by another program (without asking)"
 END
 
