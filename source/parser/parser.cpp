@@ -2425,6 +2425,9 @@ bool Parser::Parse_Camera_Mods(Camera& New)
                     Parse_End();
                     Destroy_Pigment(New.Bokeh);
                     New.Bokeh = Local_Pigment;
+                    // The camera's pigment is not part of any texture, so nothing else will post-process it;
+                    // without this, a pattern without a map would be left without its default blend map.
+                    Post_Pigment(New.Bokeh);
                 END_CASE
                 OTHERWISE
                     UNGET
