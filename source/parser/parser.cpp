@@ -1732,20 +1732,10 @@ void Parser::Parse_Camera (Camera& Cam)
          * VERIFY: Is there a need to modify angle to consider direction??? [trf]
          */
 
-        bool had_angle = false, had_up = false, had_right = false;
-        Vector3d old_look_at, old_up, old_right, old_focal_point;
-        DBL old_angle;
-
-        old_look_at     = New.Look_At;
-        New.Look_At     = Vector3d(HUGE_VAL);
-        old_up          = New.Up;
-        New.Up          = Vector3d(HUGE_VAL);
-        old_right       = New.Right;
-        New.Right       = Vector3d(HUGE_VAL);
-        old_focal_point = New.Focal_Point;
-        New.Focal_Point = Vector3d(HUGE_VAL);
-        old_angle       = New.Angle;
-        New.Angle       = HUGE_VAL;
+        // Which of the modifiers handled below were given is recorded as they are parsed;
+        // those not given keep the values the camera had before this statement.
+        bool had_angle = false;
+        CameraModsGiven given;
 
         EXPECT
             CASE (PERSPECTIVE_TOKEN)
@@ -1813,6 +1803,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1822,7 +1813,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1833,6 +1824,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Allow_Float(0.0);
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1842,7 +1834,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1853,6 +1845,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1862,7 +1855,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1873,6 +1866,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1882,7 +1876,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1893,6 +1887,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, PANORAMIC_TOKEN)
@@ -1902,7 +1897,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1913,6 +1908,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN)
@@ -1922,7 +1918,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1936,6 +1932,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE6(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1945,7 +1942,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1969,7 +1966,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1983,7 +1980,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1998,31 +1995,15 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
                 break;
         }
 
-        // handle "up"
-        if (New.Up[X] == HUGE_VAL)
-        {
-            New.Up = old_up; // restore default up
-        }
-        else
-            had_up = true;
-
-        // handle "right"
-        if (New.Right[X] == HUGE_VAL)
-        {
-            New.Right = old_right; // restore default right
-        }
-        else
-            had_right = true;
-
         // apply "angle"
-        if (New.Angle != HUGE_VAL)
+        if (had_angle)
         {
             if ((New.Type == PERSPECTIVE_CAMERA) || (New.Type == ORTHOGRAPHIC_CAMERA))
             {
@@ -2037,14 +2018,10 @@ void Parser::Parse_Camera (Camera& Cam)
                     New.Direction *= Direction_Length;
                 }
             }
-
-            had_angle = true;
         }
-        else
-            New.Angle = old_angle; // restore default angle
 
         // apply "look_at"
-        if (New.Look_At[X] != HUGE_VAL)
+        if (given.lookAt)
         {
             Direction_Length = New.Direction.length();
             Up_Length        = New.Up.length();
@@ -2092,15 +2069,13 @@ void Parser::Parse_Camera (Camera& Cam)
 
             New.Up *= Up_Length;
         }
-        else
-            New.Look_At = old_look_at; // restore default look_at
 
         // apply "orthographic"
         if (New.Type == ORTHOGRAPHIC_CAMERA)
         {
             // only if neither up nor right have been specified
             // or if angle has been specified regardless if up or right have been specified
-            if (((had_up == false) && (had_right == false)) || (had_angle == true))
+            if (((given.up == false) && (given.right == false)) || (had_angle == true))
             {
                 // resize right and up vector to get the same image
                 // area as we get with the perspective camera
@@ -2116,13 +2091,11 @@ void Parser::Parse_Camera (Camera& Cam)
         }
 
         // apply "focal_point"
-        if (New.Focal_Point[X] != HUGE_VAL)
+        if (given.focalPoint)
         {
             tempv = New.Focal_Point - New.Location;
             New.Focal_Distance = tempv.length();
         }
-        else
-            New.Focal_Point = old_focal_point; // restore default focal_point
 
         // apply camera transformations
         New.Transform(New.Trans);
@@ -2354,7 +2327,7 @@ void Parser::Parse_Camera (Camera& Cam)
     }
 }
 
-bool Parser::Parse_Camera_Mods(Camera& New)
+bool Parser::Parse_Camera_Mods(Camera& New, CameraModsGiven& given)
 {
     TRANSFORM Local_Trans;
     PIGMENT *Local_Pigment;
@@ -2400,6 +2373,7 @@ bool Parser::Parse_Camera_Mods(Camera& New)
 
         CASE (LOOK_AT_TOKEN)
             Parse_Vector(New.Look_At);
+            given.lookAt = true;
         END_CASE
 
         CASE (LOCATION_TOKEN)
@@ -2412,10 +2386,12 @@ bool Parser::Parse_Camera_Mods(Camera& New)
 
         CASE (UP_TOKEN)
             Parse_Vector(New.Up);
+            given.up = true;
         END_CASE
 
         CASE (RIGHT_TOKEN)
             Parse_Vector(New.Right);
+            given.right = true;
         END_CASE
 
         CASE (SKY_TOKEN)
@@ -2460,6 +2436,7 @@ bool Parser::Parse_Camera_Mods(Camera& New)
 
         CASE (FOCAL_POINT_TOKEN)
             Parse_Vector(New.Focal_Point);
+            given.focalPoint = true;
         END_CASE
 
         CASE (BOKEH_TOKEN)

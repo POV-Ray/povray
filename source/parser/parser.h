@@ -683,6 +683,16 @@ class Parser : public SceneTask
             SourceInfo  sourceInfo;
         };
 
+        /// Camera modifiers that a camera statement has given, as recorded by `Parse_Camera_Mods()`.
+        struct CameraModsGiven
+        {
+            bool lookAt;
+            bool up;
+            bool right;
+            bool focalPoint;
+            CameraModsGiven() : lookAt(false), up(false), right(false), focalPoint(false) {}
+        };
+
         intrusive_ptr<FunctionVM> mpFunctionVM;
         FPUContext *fnVMContext;
 
@@ -870,7 +880,7 @@ class Parser : public SceneTask
         void Parse_Mesh_Camera (Camera& Cam);
         void Parse_User_Defined_Camera (Camera& Cam);
         void Parse_Camera(Camera& Cam);
-        bool Parse_Camera_Mods(Camera& Cam);
+        bool Parse_Camera_Mods(Camera& Cam, CameraModsGiven& given);
         void Parse_Frame();
 
         void Link(ObjectPtr New_Object, vector<ObjectPtr>& Object_List_Root);

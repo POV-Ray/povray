@@ -326,6 +326,14 @@ Changed Behaviour
     text is part of the name itself, write `$$NAME`, `%%NAME%` or `./~`. Any
     other `$` or `%` still stands for itself, as in `%C3%A9.png`.
 
+  - A camera `angle`, `up`, `right`, `look_at` or `focal_point` is now always
+    used as given. One whose value (for a vector, its x component) equalled
+    the internal value used to mark a keyword as not given was silently
+    ignored: e.g. `angle 1/0` (a division by zero gives that value after a
+    warning), or on Windows `up <1e17,1,0>`. For a perspective or orthographic
+    camera, such an `angle` now fails with "Viewing angle has to be smaller
+    than 180 degrees.".
+
 
 New Features
 ------------
@@ -555,7 +563,9 @@ Reported via GitHub:
     GCC 12") and #482 ("[BUG][UNIX]"): Unix builds made with GCC 13 or later,
     or with recent versions of Clang, failed to parse a camera without `angle`
     and rendered only the background for a camera without `up`. The Unix build
-    now uses `-fno-finite-math-only`.
+    now uses `-fno-finite-math-only`, and the camera no longer relies on
+    infinity to tell whether a keyword was given, so it works without that
+    option too.
 
   - #265 ("Incomplete variable re-declaration may cause hard crash."): a
     `#declare` or `#local` whose variable was undefined with `#undef`, or

@@ -202,6 +202,16 @@ BOOST_AUTO_TEST_SUITE( Parser )
         BOOST_CHECK_EQUAL(Debug("#include \"other.inc\"\n" + length, { { "other.inc", signature } }), "2");
     }
 
+    BOOST_AUTO_TEST_CASE( CameraAngleWithoutEnd )
+    {
+        // changes.txt: "A camera `angle`, `up`, `right`, `look_at` or `focal_point` is now always used as given. ... e.g. `angle 1/0` (a division by zero gives
+        // that value after a warning) ... For a perspective or orthographic camera, such an `angle` now fails with ..."
+        for (const char *camera : { "camera { angle 1/0 }", "camera { orthographic angle 1/0 }", "camera { location -5*z angle 180 look_at 0 }" })
+            BOOST_TEST_CONTEXT(camera)
+                CheckError(camera, "Viewing angle has to be smaller than 180 degrees.");
+        BOOST_CHECK_EQUAL(Debug("camera { location -5*z angle 179 look_at 0 } #debug \"parsed\""), "parsed");
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
