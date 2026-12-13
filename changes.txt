@@ -672,6 +672,10 @@ Miscellaneous:
     may be missing."; a file that ends before the image data, or is empty, is
     reported as an error.
 
+  - An image map without interpolation could crash POV-Ray when it was looked
+    up at a coordinate that was not a number, which a user-defined function
+    feeding a pigment function can produce.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

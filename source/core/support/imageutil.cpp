@@ -392,6 +392,13 @@ void image_colour_at(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& 
 {
     *index = -1;
 
+    // A coordinate that is not a number has no place in the image, and could not be converted to an integer. (wrap() turns an infinite one
+    // into such a value, too.)
+    if (!IsFinite(xcoor))
+        xcoor = 0.0;
+    if (!IsFinite(ycoor))
+        ycoor = 0.0;
+
     bool doProperTransmitAll = image->data->HasTransparency() &&
                                !image->AllTransmitLegacyMode &&
                                !image->data->IsIndexed() && ( (image->AllTransmit != 0.0) || (image->AllFilter != 0.0) );
