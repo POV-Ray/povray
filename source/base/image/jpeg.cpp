@@ -59,6 +59,7 @@
 extern "C"
 {
 #include <jpeglib.h>
+#include <jerror.h>
 }
 
 // Check whether JPEGlib wants `TRUE` and `FALSE` to be macros.
@@ -144,6 +145,8 @@ public:
     struct jpeg_decompress_struct cinfo;
     std::string msg;
     IStream *file;
+    bool startOfFile;   // no data has been read from the file yet
+    bool prematureEnd;  // the file ended before the JPEG data did
 
 };
 
@@ -156,6 +159,8 @@ POV_JPEG_Read_Buffer::POV_JPEG_Read_Buffer()
     row_pointer[0] = nullptr;
     file = nullptr;
     row_stride = 0;
+    startOfFile = true;
+    prematureEnd = false;
 }
 
 extern "C"
@@ -242,6 +247,21 @@ extern "C"
             if (!bufptr->file->read(&(bufptr->buffer[i]), 1))
                 break;
         }
+        if (i == 0)
+        {
+            // The file has ended, but the JPEG library wants more data. It must never be handed an empty buffer:
+            // it would count the bytes down from zero and read on far beyond the end of the buffer. Instead we
+            // do what the library's own stdio data source does: an empty file is an error, and anywhere else we
+            // supply a fake end-of-image marker, which makes the decoder finish with the data it has got.
+            if (bufptr->startOfFile)
+                ERREXIT(cinfo, JERR_INPUT_EMPTY);
+            WARNMS(cinfo, JWRN_JPEG_EOF);
+            bufptr->prematureEnd = true;
+            bufptr->buffer[0] = (char) 0xFF;
+            bufptr->buffer[1] = (char) JPEG_EOI;
+            i = 2;
+        }
+        bufptr->startOfFile = false;
         bufptr->jsrc.bytes_in_buffer = i;
         bufptr->jsrc.next_input_byte = reinterpret_cast<unsigned char *>(&(bufptr->buffer[0]));
 
@@ -411,6 +431,9 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
     // release JPEG decompression object
     jpeg_destroy_decompress(&readbuf.cinfo);
+
+    if (readbuf.prematureEnd)
+        options.warnings.push_back("Premature end of JPEG file; part of the image may be missing.");
 
     return (image);
 }
