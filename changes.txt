@@ -642,6 +642,11 @@ Miscellaneous:
     map, e.g. `bokeh { pigment { bozo } }`, crashed as soon as the render
     started.
 
+  - With subsurface light transport, a pigment colour times `diffuse` outside
+    the range 0 to 1 (e.g. a `diffuse` above 1) read outside a table, which
+    gave speckles of false colour or, far outside, a crash. Such a value is
+    now treated as 0 or 1 in that lookup.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

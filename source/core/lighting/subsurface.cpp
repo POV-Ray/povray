@@ -95,8 +95,12 @@ SubsurfaceInterior::PrecomputedReducedAlbedo::PrecomputedReducedAlbedo(float ior
 
 PreciseColourChannel SubsurfaceInterior::PrecomputedReducedAlbedo::operator()(PreciseColourChannel diffuseReflectance) const
 {
+    // The table covers diffuse reflectances from 0 to 1 only, so it must be indexed with the clipped value.
+    // (The second test is phrased to catch a NaN, which passes through `clip()` unchanged.)
     PreciseColourChannel Rd = clip(diffuseReflectance, 0.0, 1.0);
-    PreciseColourChannel i = diffuseReflectance * ReducedAlbedoSamples;
+    if (!(Rd >= 0.0))
+        Rd = 0.0;
+    PreciseColourChannel i = Rd * ReducedAlbedoSamples;
     int i0 = floor(i);
     int i1 = ceil(i);
     PreciseColourChannel p = (i-i0);
