@@ -656,6 +656,10 @@ Miscellaneous:
     memory) could crash the parser during clean-up, instead of ending the
     parse with an error message.
 
+  - A normal with a list pattern that was given fewer normals than the
+    pattern takes, e.g. `normal { checker normal { bumps 0.5 } }`, crashed
+    the parser when combined with `no_bump_scale`.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

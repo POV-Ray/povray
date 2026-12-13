@@ -742,7 +742,8 @@ void NormalBlendMap::Post(bool dontScaleBumps)
     POV_BLEND_MAP_ASSERT(Type == kBlendMapType_Normal);
     for(Vector::iterator i = Blend_Map_Entries.begin(); i != Blend_Map_Entries.end(); i++)
     {
-        if (dontScaleBumps)
+        // NB: an entry may be empty, as a list pattern need not be given all the normals it can take
+        if (dontScaleBumps && (i->Vals != nullptr))
             i->Vals->Flags |= DONT_SCALE_BUMPS_FLAG;
         Post_Tnormal(i->Vals);
     }

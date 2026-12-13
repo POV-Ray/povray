@@ -89,6 +89,13 @@ BOOST_AUTO_TEST_SUITE( Parser )
         CheckError("#include \"nowhere.inc\"", "");
     }
 
+    BOOST_AUTO_TEST_CASE( BumpScaleOfFewerNormals )
+    {
+        // changes.txt: "A normal with a list pattern that was given fewer normals than the pattern takes ... crashed the parser when combined with `no_bump_scale`."
+        for (const char *normal : { "checker normal { bumps 0.5 }", "hexagon normal { bumps 0.5 } normal { dents 0.5 }", "checker normal { bumps 0.5 } normal { dents 0.5 }" })
+            BOOST_CHECK_EQUAL(Debug(std::string("sphere { 0, 1 normal { ") + normal + " no_bump_scale } scale 2 } #debug \"parsed\""), "parsed");
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
