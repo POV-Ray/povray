@@ -711,6 +711,10 @@ Miscellaneous:
     gave speckles of false colour or, far outside, a crash. Such a value is
     now treated as 0 or 1 in that lookup.
 
+  - A normal with a list pattern that was given fewer normals than the
+    pattern takes, e.g. `normal { checker normal { bumps 0.5 } }`, crashed
+    the parser when combined with `no_bump_scale`.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 
