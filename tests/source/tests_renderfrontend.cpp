@@ -1178,4 +1178,21 @@ BOOST_AUTO_TEST_SUITE( SmallPictures )
         BOOST_CHECK_GT(without.CountDifferent(even), 0);
     }
 
+    BOOST_AUTO_TEST_CASE( SubsurfaceSettingsAfterTheObject )
+    {
+        // GitHub issue 122: an object with a `subsurface` finish that stood before the `subsurface` block of `global_settings` crashed the render.
+        const std::string view = "camera { location -5*z direction 3*z } light_source { <1, 2, -3>, 1 }\n",
+            settings = "global_settings { mm_per_unit 10 subsurface { samples 10, 5 } }\n", finish = "pigment { rgb 1 } finish { subsurface { translucency 0.2 } } ";
+        for (const std::string& object : { "sphere { 0, 0.8 " + finish + "}\n",
+                                           "union { sphere { -0.4*x, 0.4 } difference { box { <0, -0.4, -0.4>, 0.8 } sphere { <0.4, 0, -0.4>, 0.3 } } " + finish + "}\n" })
+        {
+            Picture settingsFirst(kSmall, kSmall), objectFirst(kSmall, kSmall), none(kSmall, kSmall);
+            RenderSmall(view + settings + object, settingsFirst);
+            RenderSmall(view + object + settings, objectFirst);
+            RenderSmall(view + object, none);
+            BOOST_CHECK_EQUAL(objectFirst.CountDifferent(settingsFirst), 0);
+            BOOST_CHECK_GT(objectFirst.CountDifferent(none), 0);
+        }
+    }
+
 BOOST_AUTO_TEST_SUITE_END()

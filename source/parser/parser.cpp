@@ -302,6 +302,36 @@ static bool LooksLikeUnescapedFileName(const std::string& text, char& escape)
     return false;
 }
 
+/// Gives an object, and the objects it is made of, the subsurface light transport data they lack.
+///
+/// @ref Parser::Post_Process() precomputes that data only for objects it handles when the scene is
+/// already known to use subsurface light transport, that is, for objects that follow the `subsurface`
+/// block of `global_settings`. This function does the same for the objects that came before it, and
+/// must be called for each object of the scene once the whole scene has been parsed.
+///
+/// @param[in,out]  object  The object to examine; its children are examined as well.
+///
+static void AddMissingSubsurfaceInterior(ObjectPtr object)
+{
+    if (object == nullptr)
+        return;
+
+    // Like `Post_Process()`, leave alone light sources and unions of light sources,
+    // which are given no interior of their own.
+    if (!(object->Type & (LIGHT_SOURCE_OBJECT | LT_SRC_UNION_OBJECT)) &&
+        (object->interior != nullptr) && (object->interior->subsurface == nullptr))
+    {
+        object->interior->subsurface = shared_ptr<SubsurfaceInterior>(new SubsurfaceInterior(object->interior->IOR));
+    }
+
+    if (object->Type & IS_COMPOUND_OBJECT)
+    {
+        vector<ObjectPtr>& children = static_cast<CompoundObject *>(object)->children;
+        for (vector<ObjectPtr>::iterator sib = children.begin(); sib != children.end(); sib++)
+            AddMissingSubsurfaceInterior(*sib);
+    }
+}
+
 /* Parse the file. */
 void Parser::Run()
 {
@@ -373,6 +403,13 @@ void Parser::Run()
             mReadingHeader = !maIncludeStack.empty();
 
             Parse_Frame();
+
+            // post process objects that were parsed before the scene turned out to use subsurface light transport
+            if (sceneData->useSubsurface)
+            {
+                for (vector<ObjectPtr>::iterator i(sceneData->objects.begin()); i != sceneData->objects.end(); i++)
+                    AddMissingSubsurfaceInterior(*i);
+            }
 
             // post process atmospheric media
             for (vector<Media>::iterator i(sceneData->atmosphere.begin()); i != sceneData->atmosphere.end(); i++)
