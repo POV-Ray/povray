@@ -1601,6 +1601,58 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+#ifndef LIBJPEG_MISSING
+
+    BOOST_AUTO_TEST_SUITE( Jpeg )
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            // changes.txt: "A file that ends within the image data is now loaded, with the warning "Premature end of JPEG file; part of the image may be
+            // missing."; a file that ends before the image data, or is empty, is reported as an error."
+            // (POV-Ray writes the file here, as packing it takes a whole encoder.)
+            std::unique_ptr<Image> image(Image::Create(40, 24, ImageDataType::RGBFT_Float));
+            for (unsigned y = 0; y < 24; ++y)
+                for (unsigned x = 0; x < 40; ++x)
+                    image->SetRGBValue(x, y, (x * 37 % 64) / 64.0f, (y * 29 % 32) / 32.0f, ((x + y) % 5) / 4.0f);
+            WriteOptions writeOptions;
+            writeOptions.workingGamma = pov_base::NeutralGammaCurve::Get();
+            TemporaryFile output;
+            Image::Write(Image::JPEG, &output, image.get(), writeOptions);
+            const Bytes file = output.Content();
+
+            const size_t scan = file.find("\xFF\xDA"); // the last segment before the image data
+            BOOST_REQUIRE_LT(scan, file.size() - 4);
+            const size_t data = scan + 2 + 256u * (unsigned char)(file[scan + 2]) + (unsigned char)(file[scan + 3]);
+            BOOST_REQUIRE_LT(data, file.size());
+
+            const auto read = [](const Bytes& bytes, bool& incomplete)
+            {
+                ReadOptions options;
+                const std::string picture = Read(Image::JPEG, bytes, nullptr, options);
+                incomplete = false;
+                for (const std::string& warning : options.warnings)
+                    incomplete = incomplete || (warning.find("Premature end of JPEG file") != std::string::npos);
+                return picture.substr(0, picture.find(' '));
+            };
+            bool incomplete;
+            BOOST_REQUIRE_EQUAL(read(file, incomplete), "40x24:");
+            BOOST_CHECK(!incomplete);
+            for (size_t length = 0; length < file.size(); ++length)
+                BOOST_TEST_CONTEXT("cut after " << length << " of " << file.size() << " bytes")
+                {
+                    const std::string picture = read(file.substr(0, length), incomplete);
+                    if ((length <= scan) || (length >= data)) // (within the last segment, what stands in for the missing data may happen to fit)
+                        BOOST_CHECK_EQUAL(picture, (length <= scan) ? "error" : "40x24:");
+                    BOOST_CHECK_EQUAL(incomplete, picture != "error");
+                }
+            // a comment that claims to be longer than the file
+            BOOST_CHECK_EQUAL(read(file.substr(0, 2) + Hex("fffe ffff") + file.substr(2), incomplete), "error");
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+#endif // LIBJPEG_MISSING
+
 #ifndef LIBPNG_MISSING
 
     BOOST_AUTO_TEST_SUITE( Png )

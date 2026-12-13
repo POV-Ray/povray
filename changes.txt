@@ -665,6 +665,13 @@ Miscellaneous:
     accessing the same file." at the later directive. It is now reported as
     a missing access mode, at the `#fopen` directive.
 
+  - A JPEG input file that was cut short, or in which a segment claimed to be
+    longer than the file, could crash POV-Ray or give an error that had
+    nothing to do with the file. A file that ends within the image data is now
+    loaded, with the warning "Premature end of JPEG file; part of the image
+    may be missing."; a file that ends before the image data, or is empty, is
+    reported as an error.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 
