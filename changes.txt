@@ -689,6 +689,10 @@ Miscellaneous:
     characters as given; on Unix a name whose bytes are valid UTF-8 is read as
     UTF-8.
 
+  - With an empty scene file and the whole scene in the `Include_Header`
+    file, the header's first word lost characters (`#version` was read as
+    `ersion`) and the parse failed.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

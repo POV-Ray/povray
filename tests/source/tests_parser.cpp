@@ -79,6 +79,15 @@ std::string ReadAll(const std::string& data)
     return Debug(kPrint + "#fopen D \"data.txt\" read #while (defined(D)) #read (D, V) N(V) #end", { { "data.txt", data } });
 }
 
+
+/// What a scene prints with a file for `Include_Header`, which is read before it, or the error.
+std::string WithHeader(const std::string& header, const std::string& scene)
+{
+    const Outcome outcome = Parse(scene, { { "header.inc", header } }, nullptr, [](POVMS_Object& options)
+        { options.SetUCS2String(kPOVAttrib_IncludeHeader, pov_base::ASCIItoUCS2String("header.inc").c_str()); });
+    return outcome.error + outcome.debug;
+}
+
 }
 
 BOOST_AUTO_TEST_SUITE( Parser )
@@ -167,6 +176,15 @@ BOOST_AUTO_TEST_SUITE( Parser )
             });
             BOOST_CHECK_EQUAL(own.error + own.debug.substr(0, own.debug.find('\n')), number ? "3 0" : "mine 0");
         }
+    }
+
+    BOOST_AUTO_TEST_CASE( HeaderFile )
+    {
+        const std::string header = kVersion + "#debug \"header\\n\"\n", object = "sphere { 0, 1 }\n";
+        BOOST_CHECK_EQUAL(WithHeader(header, "#debug \"scene\\n\"" + object), "header\nscene\n");
+        // changes.txt: "With an empty scene file and the whole scene in the `Include_Header` file, the header's first word lost characters ... and the parse failed."
+        for (const char *scene : { "", " ", "\n", "// nothing" })
+            BOOST_CHECK_EQUAL(WithHeader(header + object, scene), "header\n");
     }
 
     BOOST_AUTO_TEST_SUITE( Expressions )

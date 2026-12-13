@@ -4916,6 +4916,10 @@ void Parser::IncludeHeader(const UCS2String& formalFileName)
         // a built-in file is known by its pseudo-path, so that messages say where it came from
         Input_File->In_File = new IBufferedTextStream(IsBuiltinFilePath(actualFileName) ? actualFileName.c_str() : formalFileName.c_str(), is);
 
+    // the end of the scene file may already have been met (by the check for a signature in an empty scene file);
+    // that is not the end of this file, and while it stands Echo_ungetc() drops what it is given
+    Got_EOF = false;
+
     Input_File->R_Flag=false;
 
     Add_Sym_Table();
