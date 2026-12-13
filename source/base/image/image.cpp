@@ -3112,10 +3112,9 @@ class FileBackedPixelContainer
             {
                 // if shutdown has been delayed, by the time we reach here, the platform base
                 // may no longer be valid (see crashdump #77 for an example of this). we need
-                // to take the address of the reference to see if it's now `nullptr` before we use it.
-                PlatformBase *pb(&PlatformBase::GetInstance());
-                if (pb != nullptr)
-                    pb->DeleteTemporaryFile(m_Path);
+                // to check whether it still exists before we use it.
+                if (PlatformBase::HasInstance())
+                    PlatformBase::GetInstance().DeleteTemporaryFile(m_Path);
             }
         }
 
