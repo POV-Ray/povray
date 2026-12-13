@@ -4168,14 +4168,31 @@ void Parser::Parse_Fopen(void)
     UCS2String fileName;
     UCS2String ign;
     SYM_ENTRY *Entry;
+    UCS2String directiveFileName;
+    SourceInfo directiveSource;
 
     New=reinterpret_cast<DATA_FILE *>(POV_MALLOC(sizeof(DATA_FILE),"user file"));
     New->In_File = nullptr;
     New->Out_File = nullptr;
+    New->fopenSource = nullptr;
 
     // Safeguard against accidental nesting of other file access directives inside the `#fopen`
     // directive (or the user forgetting portions of the directive).
     New->busyParsing = true;
+
+    // Take note of where this directive is, for the error message in case it turns out to lack its
+    // access mode (see `FileBusyError()`). The file name is copied because the file may be closed
+    // by then, the directive being the last thing in an include file.
+    if (Token.FileHandle != nullptr)
+    {
+        directiveFileName = Token.FileHandle->name();
+        directiveSource.name = nullptr;
+        directiveSource.filename = const_cast<UCS2 *>(directiveFileName.c_str());
+        directiveSource.filepos.lineno = Token.Token_File_Pos.lineno;
+        directiveSource.filepos.offset = Token.FileHandle->tellg().offset;
+        directiveSource.col = Token.Token_Col_No;
+        New->fopenSource = &directiveSource;
+    }
 
     GET(IDENTIFIER_TOKEN)
     Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,FILE_ID_TOKEN);
@@ -4228,6 +4245,27 @@ void Parser::Parse_Fopen(void)
     END_EXPECT
 
     New->busyParsing = false;
+    New->fopenSource = nullptr;
+}
+
+/// Reports the use of a data file by a directive inside another directive that is still using that file.
+///
+/// If the outer directive is the file's `#fopen`, it cannot have come to its access mode yet, and the
+/// likely cause is that it has none: a directive that uses the file follows the file name. This is
+/// reported as such, at the `#fopen` directive. Any other case is reported as a nesting of directives.
+///
+/// @param[in]  file    The file, which must be marked as busy.
+///
+void Parser::FileBusyError(const DATA_FILE *file)
+{
+    if (file->fopenSource != nullptr)
+    {
+        const SourceInfo& loc = *(file->fopenSource);
+        const char *text = "Missing 'read', 'write' or 'append' after the file name of this '#fopen' directive.";
+        messageFactory.ErrorAt(POV_EXCEPTION(kParseErr, text), loc.filename, loc.filepos.lineno, loc.col, loc.filepos.offset, "%s", text);
+    }
+
+    Error ("Can't nest directives accessing the same file.");
 }
 
 void Parser::Parse_Fclose(void)
@@ -4238,7 +4276,7 @@ void Parser::Parse_Fclose(void)
         CASE(FILE_ID_TOKEN)
             Data=reinterpret_cast<DATA_FILE *>(Token.Data);
             if (Data->busyParsing)
-                Error ("Can't nest directives accessing the same file.");
+                FileBusyError(Data);
             // NB no need to set Data->busyParsing, as we're not reading any tokens where the
             // tokenizer might stumble upon nested file access directives
             if (Data->In_File != nullptr)
@@ -4272,7 +4310,7 @@ void Parser::Parse_Read()
     GET(FILE_ID_TOKEN)
     User_File=reinterpret_cast<DATA_FILE *>(Token.Data);
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     File_Id=POV_STRDUP(Token.Token_String);
     if (User_File->In_File == nullptr)
         Error("Cannot read from file %s because the file is open for writing only.", UCS2toASCIIString(UCS2String(User_File->Out_File->name())).c_str());
@@ -4509,7 +4547,7 @@ void Parser::Parse_Write(void)
 
     User_File=reinterpret_cast<DATA_FILE *>(Token.Data);
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     if (User_File->Out_File == nullptr)
         Error("Cannot write to file %s because the file is open for reading only.", UCS2toASCIIString(UCS2String(User_File->In_File->name())).c_str());
 

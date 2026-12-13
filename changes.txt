@@ -660,6 +660,11 @@ Miscellaneous:
     pattern takes, e.g. `normal { checker normal { bumps 0.5 } }`, crashed
     the parser when combined with `no_bump_scale`.
 
+  - A `#fopen` directive without `read`, `write` or `append`, followed by a
+    directive that uses the file, was reported as "Can't nest directives
+    accessing the same file." at the later directive. It is now reported as
+    a missing access mode, at the `#fopen` directive.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

@@ -440,6 +440,7 @@ class Parser : public SceneTask
         {
             pov_base::ITextStream *In_File;
             pov_base::OTextStream *Out_File;
+            const SourceInfo *fopenSource; ///< Location of the file's `#fopen` while that directive is being parsed, else `nullptr`.
             bool busyParsing    : 1; ///< `true` if parsing a statement related to the file, `false` otherwise.
             bool R_Flag         : 1;
         };
@@ -934,6 +935,7 @@ class Parser : public SceneTask
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
 
         void Parse_Fopen(void);
+        void FileBusyError(const DATA_FILE *file);
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
