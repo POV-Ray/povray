@@ -88,6 +88,7 @@ class SceneData
 
         typedef std::map<std::string, std::string> DeclaredStringsMap;
         typedef std::map<std::string, double>      DeclaredNumbersMap;
+        typedef std::map<std::string, UCS2String>  DeclaredTextMap;
 
         /// Destructor.
         virtual ~SceneData();
@@ -211,6 +212,7 @@ class SceneData
         FrameSettings frameSettings; // TODO - move ???
         DeclaredStringsMap declaredStrings; // TODO - move to parser
         DeclaredNumbersMap declaredNumbers; // TODO - move to parser
+        DeclaredTextMap declaredText; ///< Strings declared by the front-end as text, not as string literals. TODO - move to parser
         DeclaredStringsMap declaredNotNumeric; ///< Unquoted `Declare` values that were not entirely a number, as typed.
         Camera parsedCamera; // TODO - handle differently or move to parser
         bool clocklessAnimation; // TODO - this is support for an experimental feature and may be changed or removed

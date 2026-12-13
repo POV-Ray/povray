@@ -140,6 +140,10 @@ class ProcessOptions
         /// Converts the UTF-8 form of a stored file name into the bytes to write to an INI file,
         /// such that @ref FileNameToUCS2String() gives the stored name again.
         static std::string FileNameToINIString(const UTF8String& s);
+        /// Converts a stored file name into the characters it stands for, for use as text, e.g. in the scene.
+        /// Where names are held one character per byte (see @ref POV_OPTION_FILE_NAMES_UTF8), bytes that are
+        /// well-formed UTF-8 as a whole are decoded as such.
+        static UCS2String FileNameToText(const UCS2String& s);
 
         /// Writes a file name such that reading it from an INI file gives the same name again, whatever it contains.
         /// This is the inverse of @ref ExpandFileName() for a name in which nothing is to be replaced.

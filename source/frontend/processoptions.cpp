@@ -457,8 +457,6 @@ bool ProcessOptions::Matches(const char *v1, const char *v2)
    return (ans != 0);
 }
 
-#if POV_OPTION_FILE_NAMES_UTF8
-
 // Whether the bytes are well-formed UTF-8 as a whole (overlong forms, surrogates and values beyond U+10FFFF are not).
 static bool IsWellFormedUTF8(const char *s)
 {
@@ -505,8 +503,6 @@ static bool IsWellFormedUTF8(const char *s)
     return true;
 }
 
-#endif // POV_OPTION_FILE_NAMES_UTF8
-
 UCS2String ProcessOptions::FileNameToUCS2String(const char *s)
 {
 #if POV_OPTION_FILE_NAMES_UTF8
@@ -515,6 +511,19 @@ UCS2String ProcessOptions::FileNameToUCS2String(const char *s)
 #endif
     // One character per byte, which is also how the name is handed to the file system: the bytes arrive unchanged.
     return SysToUCS2String(s);
+}
+
+UCS2String ProcessOptions::FileNameToText(const UCS2String& s)
+{
+#if !POV_OPTION_FILE_NAMES_UTF8
+    // A name held one character per byte stands for the characters its bytes encode; take them as UTF-8 if they
+    // are well-formed UTF-8 as a whole, as the system's file names usually are, and as one character per byte
+    // otherwise. (A name with a character beyond U+00FF did not come from such bytes and is taken as it is.)
+    std::string bytes = UCS2toSysString(s);
+    if((SysToUCS2String(bytes) == s) && IsWellFormedUTF8(bytes.c_str()))
+        return UTF8toUCS2String(UTF8String(bytes));
+#endif
+    return s;
 }
 
 std::string ProcessOptions::FileNameToINIString(const UTF8String& s)

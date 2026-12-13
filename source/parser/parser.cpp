@@ -382,6 +382,17 @@ void Parser::Run()
                 Temp_Entry->Data = String_Literal_To_UCS2(i->second);
             }
 
+            // text such as the input file name, which is taken as it is: not decoded or searched for escape sequences
+            for (SceneData::DeclaredTextMap::const_iterator i(sceneData->declaredText.begin()); i != sceneData->declaredText.end(); i++)
+            {
+                // a value that the user has given to the same name with the `Declare` option goes first
+                if ((sceneData->declaredStrings.count(i->first) > 0) || (sceneData->declaredNumbers.count(i->first) > 0))
+                    continue;
+
+                SYM_ENTRY *Temp_Entry = mSymbolStack.GetGlobalTable()->Add_Symbol(i->first, STRING_ID_TOKEN);
+                Temp_Entry->Data = UCS2_strdup(i->second.c_str());
+            }
+
             for (SceneData::DeclaredNumbersMap::const_iterator i(sceneData->declaredNumbers.begin()); i != sceneData->declaredNumbers.end(); i++)
             {
                 SYM_ENTRY *Temp_Entry = nullptr;

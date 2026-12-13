@@ -718,7 +718,8 @@ bool VirtualFrontEnd::Start(POVMS_Object& opts)
 
   POVMS_Object input_file_name(kPOVMSType_WildCard);
   input_file_name.SetString(kPOVAttrib_Identifier, "input_file_name");
-  input_file_name.SetString(kPOVAttrib_Value, UCS2toSysString(ip.GetFile()).c_str());
+  // as text (UCS2), not bytes: the parser takes it as it is, not as a string literal in the scene's character set
+  input_file_name.SetUCS2String(kPOVAttrib_Value, ProcessOptions::FileNameToText(ip.GetFile()).c_str());
   declares.Append(input_file_name);
 
   int initialFrame = opts.TryGetInt (kPOVAttrib_InitialFrame, 0) ;
