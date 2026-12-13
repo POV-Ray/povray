@@ -396,14 +396,14 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
         case kPOVAttrib_Palette:
         case kPOVAttrib_VideoMode:
 
-            while(isspace(*param))
+            while(isspace(static_cast<unsigned char>(*param)))
                 param++;
-            err = POVMSUtil_SetInt(obj, option->key, tolower(*param));
+            err = POVMSUtil_SetInt(obj, option->key, tolower(static_cast<unsigned char>(*param)));
             break;
 
         case kPOVAttrib_DitherMethod:
 
-            while(isspace(*param))
+            while(isspace(static_cast<unsigned char>(*param)))
                 param++;
             err = ParseParameterCode(DitherMethodTable, param, &intval);
             if (err == kNoErr)
@@ -414,7 +414,7 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
 
         case kPOVAttrib_OutputFileType:
 
-            while(isspace(*param))
+            while(isspace(static_cast<unsigned char>(*param)))
                 param++;
             err = ParseFileType(*param, option->key, &intval);
             if (err == kNoErr)
@@ -556,7 +556,7 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                 err = POVMSObject_Get(obj, &cmdobj, option->key);
             else
                 err = POVMSObject_New(&cmdobj, kPOVMSType_WildCard);
-            if(toupper(*(option->keyword + strlen(option->keyword) - 1)) == 'D')
+            if(toupper(static_cast<unsigned char>(*(option->keyword + strlen(option->keyword) - 1))) == 'D')
             {
                 if(err == kNoErr)
                     err = POVMSUtil_SetString(&cmdobj, kPOVAttrib_CommandString, param);
@@ -568,9 +568,9 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                     int i = 0;
 
                     if((*param == '-') || (*param == '!'))
-                        i = toupper(*(param + 1)); // use upper-case to indicate negation of process result
+                        i = toupper(static_cast<unsigned char>(*(param + 1))); // use upper-case to indicate negation of process result
                     else
-                        i = tolower(*param); // lower-case for normal interpretation of process result
+                        i = tolower(static_cast<unsigned char>(*param)); // lower-case for normal interpretation of process result
                     err = POVMSUtil_SetInt(&cmdobj, kPOVAttrib_ReturnAction, i);
                 }
             }
@@ -623,9 +623,9 @@ int ProcessRenderOptions::ReadSpecialSwitchHandler(Cmd_Parser_Table *option, cha
 
             if(param[0] != '\0')
             {
-                err = POVMSUtil_SetInt(obj, kPOVAttrib_VideoMode, (int)toupper(param[0]));
+                err = POVMSUtil_SetInt(obj, kPOVAttrib_VideoMode, (int)toupper(static_cast<unsigned char>(param[0])));
                 if((param[1] != '\0') && (err == 0))
-                    err = POVMSUtil_SetInt(obj, kPOVAttrib_Palette, (int)toupper(param[1]));
+                    err = POVMSUtil_SetInt(obj, kPOVAttrib_Palette, (int)toupper(static_cast<unsigned char>(param[1])));
             }
             break;
 
@@ -875,7 +875,7 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
             err = POVMSObject_Get(&cmdobj, &item, kPOVAttrib_CommandString);
             if(err == 0)
             {
-                if(toupper(*(option->keyword + strlen(option->keyword) - 1)) == 'D')
+                if(toupper(static_cast<unsigned char>(*(option->keyword + strlen(option->keyword) - 1))) == 'D')
                 {
                     l = 0;
                     err = POVMSAttr_Size(&item, &l);
@@ -1267,7 +1267,7 @@ int ProcessRenderOptions::ParseFileType(char code, POVMSType attribute, int* pIn
     int err = kNoErr;
     for (int i = 0; FileTypeTable[i].code != '\0'; i ++)
     {
-        if ( (toupper(code) == FileTypeTable[i].code) &&
+        if ( (toupper(static_cast<unsigned char>(code)) == FileTypeTable[i].code) &&
              ((FileTypeTable[i].attribute == 0) || (FileTypeTable[i].attribute == attribute )) )
         {
             if (pHas16BitGreyscale != nullptr)
@@ -1332,7 +1332,7 @@ const char* ProcessRenderOptions::GetDitherMethodText(int ditherMethod)
 int ProcessRenderOptions::ParseParameterCode(const ProcessRenderOptions::Parameter_Code_Table* codeTable, char* code, int* pInternalId)
 {
     for (int i = 0; code[i] != '\0'; i ++)
-        code[i] = toupper(code[i]);
+        code[i] = toupper(static_cast<unsigned char>(code[i]));
     for (int i = 0; codeTable[i].code != nullptr; i ++)
     {
         if ( strcmp(code, codeTable[i].code) == 0 )
