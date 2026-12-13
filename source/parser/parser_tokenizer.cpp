@@ -3818,26 +3818,28 @@ void Parser::Invoke_Macro()
         UCS2String ign;
         /* Not in same file */
         Cond_Stack[CS_Index].Macro_Same_Flag=false;
-        Cond_Stack[CS_Index].Macro_File = Input_File->In_File;
 //  POV_DELETE(Input_File->In_File, IStream);
         Got_EOF=false;
         Input_File->R_Flag=false;
         IStream *is;
+        ITextStream *macroStream = nullptr;
         if (PMac->Cache)
         {
-            Input_File->In_File = new IMemTextStream(PMac->Macro_Filename, Cond_Stack[CS_Index].PMac->Cache, PMac->CacheSize, PMac->Macro_File_Pos);
+            macroStream = new IMemTextStream(PMac->Macro_Filename, Cond_Stack[CS_Index].PMac->Cache, PMac->CacheSize, PMac->Macro_File_Pos);
         }
         else
         {
             is = Locate_File (PMac->Macro_Filename, POV_File_Text_Macro, ign, true);
             if (is == nullptr)
-            {
-                Input_File->In_File = nullptr;  /* Keeps from closing failed file. */
                 Error ("Cannot open macro file '%s'.", UCS2toASCIIString(UCS2String(PMac->Macro_Filename)).c_str());
-            }
             else
-                Input_File->In_File = new IBufferedTextStream(PMac->Macro_Filename, is);
+                macroStream = new IBufferedTextStream(PMac->Macro_Filename, is);
         }
+        // Hand the current stream over to the conditional stack only now that its replacement exists:
+        // if opening the latter fails with an exception, each stream must still have exactly one owner,
+        // or the clean-up would delete the current stream twice.
+        Cond_Stack[CS_Index].Macro_File = Input_File->In_File;
+        Input_File->In_File = macroStream;
     }
     else
     {

@@ -652,6 +652,10 @@ Miscellaneous:
     gave speckles of false colour or, far outside, a crash. Such a value is
     now treated as 0 or 1 in that lookup.
 
+  - A failure to open the input of a macro being invoked (e.g. for lack of
+    memory) could crash the parser during clean-up, instead of ending the
+    parse with an error message.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 
