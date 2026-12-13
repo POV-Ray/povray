@@ -617,6 +617,12 @@ VirtualFrontEnd::VirtualFrontEnd(vfeSession& session, POVMSContext ctx, POVMSAdd
 
 VirtualFrontEnd::~VirtualFrontEnd()
 {
+  // a render may still be open if the session shuts down abnormally; unmap the
+  // shared display buffer while the display is whole, rather than leaving it to
+  // the display's destructor, which cannot tell a derived display.
+  try { CloseSharedDisplayBuffer(); }
+  catch (...) { /* Ignore any error here! */ }
+
   // file-backed images may require a reference to PlatformBase to delete temporary files
   // we need to explicitly delete it here since otherwise PlatformBase will have been destroyed
   // before the shared_ptr does its cleanup
@@ -789,9 +795,11 @@ void VirtualFrontEnd::CheckSharedDisplayBuffer()
   }
 }
 
-// Unmap the shared display buffer when the render ends. The file and its content
-// stay for the reader; some front-ends keep their display (and with it the
-// mapping) alive after the render to repaint the preview.
+// Unmap the shared display buffer when the render or a frame of an animation
+// ends, before the view (and with it the display) is closed. The file and its
+// content stay for the reader. Some front-ends keep their display alive after
+// the render to repaint the preview, and the destructor of vfeDisplay cannot
+// tell a derived display that the buffer goes, so this must not be left to it.
 void VirtualFrontEnd::CloseSharedDisplayBuffer()
 {
   shared_ptr<vfeDisplay> display(std::dynamic_pointer_cast<vfeDisplay>(GetDisplay()));
@@ -1321,6 +1329,7 @@ State VirtualFrontEnd::Process()
       /* [JG] the actions hereafter should be also done
        * when the image already existed: tidy up the data before next frame or stop
        */
+      CloseSharedDisplayBuffer();
       try { renderFrontend.CloseView(viewId); }
       catch (pov_base::Exception&) { /* Ignore any error here! */ }
       try { renderFrontend.CloseScene(sceneId); }
