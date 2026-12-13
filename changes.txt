@@ -696,6 +696,10 @@ Miscellaneous:
     ray before had just missed it. This left wrong pixels in a few pictures,
     most of them close to the edge of the surface.
 
+  - A focal-blur camera whose `bokeh` pigment was a pattern without a colour
+    map, e.g. `bokeh { pigment { bozo } }`, crashed as soon as the render
+    started.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

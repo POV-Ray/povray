@@ -695,6 +695,23 @@ std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings&
     return error;
 }
 
+/// Renders a small picture of a scene.
+const int kSmall = 16;
+
+void RenderSmall(const std::string& scene, Picture& picture)
+{
+    bool parsed = false;
+    const pov_tests::Outcome outcome = pov_tests::Parse(pov_tests::kVersion + "global_settings { assumed_gamma 1 }\n" + scene, pov_tests::Files(),
+                                                        [&](pov::Scene& parsedScene, void *context)
+    {
+        parsed = true;
+        PictureReceiver receiver(context, picture);
+        const BlockSettings settings = { kSmall, kSmall, 8, 0, 0, 1, 1, kSmall, kSmall };
+        BOOST_CHECK_EQUAL(Render(parsedScene, context, settings, [](POVMS_Object&) {}), "");
+    });
+    BOOST_CHECK_MESSAGE(parsed, "the scene has been parsed: " << outcome.error);
+}
+
 }
 
 BOOST_FIXTURE_TEST_SUITE( PauseRender, FrontendFixture )
@@ -1140,6 +1157,25 @@ BOOST_AUTO_TEST_SUITE( RadiosityPreview )
             }
         });
         BOOST_CHECK(parsed);
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE( SmallPictures )
+
+    BOOST_AUTO_TEST_CASE( BokehWithoutColourMap )
+    {
+        // changes.txt: "A focal-blur camera whose `bokeh` pigment was a pattern without a colour map, e.g. `bokeh { pigment { bozo } }`, crashed
+        // as soon as the render started." Without a map, most patterns go from black to white.
+        const std::string scene = "light_source { <1, 2, -3>, 1 } sphere { 0, 1 pigment { rgb 1 } }\n"
+            "camera { location -5*z look_at 0 focal_point -3*z aperture 0.7 blur_samples 30 bokeh { pigment { ";
+        Picture without(kSmall, kSmall), with(kSmall, kSmall), even(kSmall, kSmall);
+        RenderSmall(scene + "bozo } } }", without);
+        RenderSmall(scene + "leopard scale 0.05 } } }", without);
+        RenderSmall(scene + "leopard scale 0.05 color_map { [0 rgb 0] [1 rgb 1] } } } }", with);
+        RenderSmall(scene + "rgb 1 } } }", even);
+        BOOST_CHECK_EQUAL(without.CountDifferent(with), 0);
+        BOOST_CHECK_GT(without.CountDifferent(even), 0);
     }
 
 BOOST_AUTO_TEST_SUITE_END()
