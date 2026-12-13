@@ -731,6 +731,10 @@ Miscellaneous:
     up at a coordinate that was not a number, which a user-defined function
     feeding a pigment function can produce.
 
+  - An INI file saved as UTF-8 with a signature (byte order mark), as many
+    Windows editors write it, could not be read: its first line failed. The
+    signature is now skipped.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

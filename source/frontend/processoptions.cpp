@@ -139,6 +139,11 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
     {
         int token = 0;
 
+        // skip a UTF-8 signature (byte order mark), which some editors write at the start of the file
+        ITextStream::FilePos startpos = file->tellg();
+        if((file->getchar() != 0xEF) || (file->getchar() != 0xBB) || (file->getchar() != 0xBF))
+            file->seekg(startpos);
+
         // apply options prior to any named section
         section = obj;
 
