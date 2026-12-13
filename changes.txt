@@ -528,6 +528,11 @@ Fixed or Mitigated Bugs
 
 Reported via GitHub:
 
+  - #122 ("Port of FS306 - finish subsurface block before global_settings
+    subsurface block causes crash"): an object with a `subsurface` finish that
+    stood before the `subsurface` block of `global_settings` in the scene
+    crashed the render. The order no longer matters.
+
   - #428 ("Loss of precision where variables declared on command line / ini
     files. [Bug]"; values set via `Declare` now keep full double precision,
     completing the partial fix in v3.8.0-beta.2)
