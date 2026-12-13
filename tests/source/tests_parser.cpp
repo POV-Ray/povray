@@ -108,6 +108,19 @@ BOOST_AUTO_TEST_SUITE( Parser )
         CheckError("#fopen D \"data.txt\" read #read (D, #read (D, V) W)", "Can't nest directives accessing the same file.", files);
     }
 
+    BOOST_AUTO_TEST_CASE( ImageMapAtNoNumber )
+    {
+        // changes.txt: "An image map without interpolation could crash POV-Ray when it was looked up at a coordinate that was not a number, which a
+        // user-defined function feeding a pigment function can produce."
+        for (const char *more : { "", "once", "interpolate 2", "interpolate 3", "interpolate 4", "once interpolate 2" })
+        {
+            const std::string map = kPrint + "#declare Root = function(x) { sqrt(x) } #declare No = Root(-1);\n"
+                "#declare Map = function { pigment { image_map { function 4, 3 { pigment { rgb 0.5 } } " + more + " } } }\n#macro At(X, Y) #local C = Map(X, Y, 0); F(C.gray) #end ";
+            BOOST_TEST_CONTEXT(more)
+                BOOST_CHECK_EQUAL(Debug(map + "At(0.5, 0.5) At(No, 0.5) At(0.5, No) At(No, No)"), "0.50 0.50 0.50 0.50");
+        }
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
