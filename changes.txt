@@ -249,6 +249,14 @@ Changed Behaviour
     text is part of the name itself, write `$$NAME`, `%%NAME%` or `./~`. Any
     other `$` or `%` still stands for itself, as in `%C3%A9.png`.
 
+  - A camera `angle`, `up`, `right`, `look_at` or `focal_point` is now always
+    used as given. One whose value (for a vector, its x component) equalled
+    the internal value used to mark a keyword as not given was silently
+    ignored: e.g. `angle 1/0` (a division by zero gives that value after a
+    warning), or on Windows `up <1e17,1,0>`. For a perspective or orthographic
+    camera, such an `angle` now fails with "Viewing angle has to be smaller
+    than 180 degrees.".
+
 New Features
 ------------
 

@@ -660,6 +660,16 @@ class Parser final
             virtual POV_OFF_T GetOffset() const override { return offset; }
         };
 
+        /// Camera modifiers that a camera statement has given, as recorded by `Parse_Camera_Mods()`.
+        struct CameraModsGiven
+        {
+            bool lookAt;
+            bool up;
+            bool right;
+            bool focalPoint;
+            CameraModsGiven() : lookAt(false), up(false), right(false), focalPoint(false) {}
+        };
+
         boost::intrusive_ptr<FunctionVM> mpFunctionVM;
         FPUContext *fnVMContext;
 
@@ -830,7 +840,7 @@ class Parser final
         void Parse_Mesh_Camera (Camera& Cam);
         void Parse_User_Defined_Camera (Camera& Cam);
         void Parse_Camera(Camera& Cam);
-        bool Parse_Camera_Mods(Camera& Cam);
+        bool Parse_Camera_Mods(Camera& Cam, CameraModsGiven& given);
         void Parse_Frame();
 
         void Link(ObjectPtr New_Object, std::vector<ObjectPtr>& Object_List_Root);
