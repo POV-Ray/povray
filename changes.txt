@@ -565,7 +565,7 @@ Reported via GitHub:
     and rendered only the background for a camera without `up`. The Unix build
     now uses `-fno-finite-math-only`, and the camera no longer relies on
     infinity to tell whether a keyword was given, so it works without that
-    option too.
+    option too. `make check` now also renders a camera without `angle`.
 
   - #265 ("Incomplete variable re-declaration may cause hard crash."): a
     `#declare` or `#local` whose variable was undefined with `#undef`, or

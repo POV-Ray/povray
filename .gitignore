@@ -233,6 +233,8 @@ $RECYCLE.BIN/
 /povray.ini
 /povray-user.ini
 /tests/povtests
+/check_camera.ppm
+/check_camera_bg.ppm
 
 # ===========================
 # POV-Ray meta-build detritus
