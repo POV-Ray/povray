@@ -680,6 +680,9 @@ Miscellaneous:
     Windows editors write it, could not be read: its first line failed. The
     signature is now skipped.
 
+  - On Unix, `--benchmark` lower-cased the library paths given with `+L`, so a
+    path with capitals was not found.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

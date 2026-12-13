@@ -478,8 +478,8 @@ static ReturnValue PrepareBenchmark(vfeSession *session, vfeRenderOptions& opts,
         // add library path
         else if (boost::starts_with(s, "+l") || boost::starts_with(s, "-l"))
         {
-            s.erase(0, 2);
-            opts.AddLibraryPath(s);
+            // the path as given, not the lower-cased copy that recognised the option
+            opts.AddLibraryPath(std::string(*argv + 2));
         }
     }
 
