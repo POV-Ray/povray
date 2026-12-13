@@ -1101,7 +1101,7 @@ int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
     // currently shellout commands are in that category since they may contain quoted paths or
     // quoted/escaped options. We only apply this special case here, where we know the input data
     // is a file (as it's also possible to specify INI options on the command-line).
-    if (toupper(table->keyword[strlen(table->keyword) - 1]) == 'D' && // the command and return keywords have the same kPOVAttrib_ values; we only want the command
+    if (toupper(static_cast<unsigned char>(table->keyword[strlen(table->keyword) - 1])) == 'D' && // the command and return keywords have the same kPOVAttrib_ values; we only want the command
         (table->key == kPOVAttrib_PostFrameCommand || table->key == kPOVAttrib_PreFrameCommand ||
          table->key == kPOVAttrib_PostSceneCommand || table->key == kPOVAttrib_PreSceneCommand ||
          table->key == kPOVAttrib_UserAbortCommand || table->key == kPOVAttrib_FatalErrorCommand))
