@@ -44,6 +44,7 @@
 // Other library header files
 #include <termios.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <sys/select.h>
 
 // from directory "vfe"
@@ -332,6 +333,18 @@ static void ErrorExit(vfeSession *session)
     std::exit(RETURN_ERROR);
 }
 
+// the width of the terminal the console output (stderr) goes to, or 0 if it is
+// not a terminal (a pipe or a file) or its width cannot be found
+static int GetTerminalWidth(void)
+{
+#ifdef TIOCGWINSZ
+    struct winsize size;
+    if (isatty(STDERR_FILENO) && (ioctl(STDERR_FILENO, TIOCGWINSZ, &size) == 0))
+        return size.ws_col;
+#endif
+    return 0;
+}
+
 static void CancelRender(vfeSession *session)
 {
     session->CancelRender();  // request the backend to cancel
@@ -577,6 +590,18 @@ int main (int argc, char **argv)
     std::atexit(TerminateSignalHandler);
 
     session = new vfeUnixSession();
+
+    // unless an environment variable sets the console width, wrap the console
+    // output at the width of the terminal it goes to (80 if it goes to a pipe
+    // or a file); the width is read once, so resizing the window later has no
+    // effect on this run
+    if ((std::getenv("POVRAY_CONSOLE_COLUMNS") == nullptr) && (std::getenv("POVRAY_TEXTSTREAM_COLUMNS") == nullptr))
+    {
+        int width = GetTerminalWidth();
+        if (width > 0)
+            session->SetConsoleWidth(width);
+    }
+
     if (session->Initialize(nullptr, nullptr) != vfeNoError)
         ErrorExit(session);
 

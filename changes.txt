@@ -516,6 +516,11 @@ New Features
     William F. Pokorny's fork of POV-Ray. POV-Ray for Windows wraps its
     message window itself and is not affected, except for text stream files.
 
+  - The Unix and Windows console programs wrap their output at the width of
+    the terminal window if it (standard error) goes to one. The width is read
+    once when the program starts. Output to a pipe or a file is wrapped at 80
+    columns as before.
+
 
 Performance Improvements
 ------------------------

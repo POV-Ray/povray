@@ -35,7 +35,10 @@
 ///
 //******************************************************************************
 
+#include <cstdlib>
 #include <cstring>
+
+#include <windows.h>
 
 #include "base/builtinfiles.h"
 #include "base/version_build.h"
@@ -80,6 +83,17 @@ void PrintStatus (vfeSession *session)
       fprintf (stderr, "%s\r", str.c_str());
     lastType = type;
   }
+}
+
+// the width of the console window the console output (stderr) goes to, or 0
+// if it does not go to a console (a pipe or a file)
+int ConsoleWindowWidth (void)
+{
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  HANDLE handle = GetStdHandle (STD_ERROR_HANDLE);
+  if ((handle == INVALID_HANDLE_VALUE) || (handle == nullptr) || !GetConsoleScreenBufferInfo (handle, &info))
+    return 0;
+  return info.srWindow.Right - info.srWindow.Left + 1;
 }
 
 void ErrorExit(vfeSession *session)
@@ -151,6 +165,17 @@ int main (int argc, char **argv)
           POV_RAY_COPYRIGHT "\n"
           DISCLAIMER_MESSAGE_1 "\n"
           DISCLAIMER_MESSAGE_2 "\n\n");
+
+  // unless an environment variable sets the console width, wrap the console
+  // output at the width of the console window it goes to (80 if it goes to a
+  // pipe or a file); the width is read once, so resizing the window later has
+  // no effect on this run
+  if ((std::getenv ("POVRAY_CONSOLE_COLUMNS") == nullptr) && (std::getenv ("POVRAY_TEXTSTREAM_COLUMNS") == nullptr))
+  {
+    int width = ConsoleWindowWidth ();
+    if (width > 0)
+      session->SetConsoleWidth (width);
+  }
 
   if (session->Initialize(nullptr, nullptr) != vfeNoError)
     ErrorExit(session);
