@@ -94,7 +94,6 @@ void Parser::Initialize_Tokenizer()
 {
     IStream *rfile = nullptr;
     UCS2String actualFileName;
-    int c;
 
     pre_init_tokenizer ();
 
@@ -125,15 +124,45 @@ void Parser::Initialize_Tokenizer()
     Max_Trace_Level = MAX_TRACE_LEVEL_DEFAULT;
     Had_Max_Trace_Level = false;
 
-    /* ignore any leading characters if they have character codes above 127, this
-       takes care of UTF-8 files with encoding info at the beginning of the file */
-    for(c = Echo_getc(); c > 127; c = Echo_getc())
+    // a scene file that starts with a UTF-8 signature is taken to be UTF-8 throughout
+    if (SkipFileSignature())
         sceneData->stringEncoding = kStringEncoding_UTF8; // switch to UTF-8 automatically [trf]
-    Echo_ungetc(c);
 
 #if POV_DEBUG
     gBreakpointCounter = 0;
 #endif
+}
+
+
+
+/*****************************************************************************
+*
+* FUNCTION
+*
+* INPUT
+*
+* OUTPUT
+*
+* RETURNS
+*
+* AUTHOR
+*
+* DESCRIPTION
+*
+* CHANGES
+*
+******************************************************************************/
+
+bool Parser::SkipFileSignature()
+{
+    /* ignore any leading characters if they have character codes above 127, this
+       takes care of UTF-8 files with encoding info at the beginning of the file */
+    bool found = false;
+    int c;
+    for(c = Echo_getc(); c > 127; c = Echo_getc())
+        found = true;
+    Echo_ungetc(c);
+    return found;
 }
 
 
@@ -3060,6 +3089,9 @@ void Parser::Open_Include()
 
     Input_File->R_Flag=false;
 
+    // a UTF-8 signature is skipped as in the scene file, but leaves the scene's string encoding as it is
+    (void)SkipFileSignature();
+
     Add_Sym_Table();
 
     Token.Token_Id = END_OF_FILE_TOKEN;
@@ -4921,6 +4953,9 @@ void Parser::IncludeHeader(const UCS2String& formalFileName)
     Got_EOF = false;
 
     Input_File->R_Flag=false;
+
+    // a UTF-8 signature is skipped as in the scene file, but leaves the scene's string encoding as it is
+    (void)SkipFileSignature();
 
     Add_Sym_Table();
 

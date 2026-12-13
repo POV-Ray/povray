@@ -187,6 +187,21 @@ BOOST_AUTO_TEST_SUITE( Parser )
             BOOST_CHECK_EQUAL(WithHeader(header + object, scene), "header\n");
     }
 
+    BOOST_AUTO_TEST_CASE( Utf8Signature )
+    {
+        // changes.txt: "An include file or `Include_Header` file saved as UTF-8 with a signature (byte order mark) could not be read ... The signature is now
+        // skipped, as it was already in the scene file; unlike the scene file's, it does not switch the scene's strings to UTF-8."
+        const std::string signature = "\xEF\xBB\xBF", object = "sphere { 0, 1 }\n";
+        BOOST_CHECK_EQUAL(Debug("#include \"other.inc\"", { { "other.inc", signature + "#debug \"from there\"" } }), "from there");
+        BOOST_CHECK_EQUAL(WithHeader(signature + kVersion + "#debug \"header\\n\"\n", signature + "#debug \"scene\\n\"" + object), "header\nscene\n");
+        BOOST_CHECK_EQUAL(WithHeader(signature + kVersion + "#debug \"header\\n\"\n" + object, signature), "header\n");
+
+        // a letter of two bytes is one character in a scene of UTF-8, and else two that are not known
+        const std::string length = kPrint + "N(strlen(\"\xC3\xA9\"))";
+        BOOST_CHECK_EQUAL(Debug(length, Files(), signature + kVersion), "1");
+        BOOST_CHECK_EQUAL(Debug("#include \"other.inc\"\n" + length, { { "other.inc", signature } }), "2");
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and

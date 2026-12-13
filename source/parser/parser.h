@@ -895,6 +895,9 @@ class Parser : public SceneTask
         // tokenize.h/tokenize.cpp
         void Echo_ungetc (int c);
         int Echo_getc (void);
+        /// Skip any characters with codes above 127 at the start of the current file, such as a UTF-8 signature
+        /// (byte order mark); returns whether there were any.
+        bool SkipFileSignature();
         /// Advance to the next non-whitespace character.
         bool Skip_Spaces (void);
         /// Advance to the next hash sign.

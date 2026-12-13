@@ -693,6 +693,12 @@ Miscellaneous:
     file, the header's first word lost characters (`#version` was read as
     `ersion`) and the parse failed.
 
+  - An include file or `Include_Header` file saved as UTF-8 with a signature
+    (byte order mark) could not be read ("Illegal character in input file,
+    value is ef"). The signature is now skipped, as it was already in the
+    scene file; unlike the scene file's, it does not switch the scene's
+    strings to UTF-8.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 
