@@ -823,6 +823,28 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(noFinalNewline.Int(kPOVAttrib_Width), 320);
         }
 
+        BOOST_AUTO_TEST_CASE( Utf8Signature )
+        {
+            // changes.txt: "An INI file saved as UTF-8 with a signature (byte order mark), as many Windows editors write it, could not be read: its first
+            // line failed. The signature is now skipped."
+            const std::string signature = "\xEF\xBB\xBF";
+            for (const char *content : { "Width=320\nHeight=240\n", "; a comment\nWidth=320\nHeight=240\n", "+W320 +H240\n", "\r\nWidth=320\r\nHeight=240\r\n" })
+                BOOST_TEST_CONTEXT(content)
+                {
+                    Parsed p = Parsed::IniFile(signature + content);
+                    BOOST_CHECK(p.Ok());
+                    BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 320);
+                    BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Height), 240);
+                }
+            BOOST_CHECK_EQUAL(Parsed::IniFile(signature + "[small]\nWidth=160\n[large]\nWidth=320\n", "test.ini[small]").Int(kPOVAttrib_Width), 160);
+            BOOST_CHECK(Parsed::IniFile(signature).Ok());
+
+            // it is one only at the start, and only if it is whole; and a file name may begin with the same byte
+            BOOST_CHECK(!Parsed::IniFile("Width=320\n" + signature + "Height=240\n").Ok());
+            BOOST_CHECK(!Parsed::IniFile("\xEF\xBBWidth=320\n").Ok());
+            BOOST_CHECK(Parsed::IniFile("\xEFx.pov\n").Has(kPOVAttrib_InputFile));
+        }
+
         BOOST_AUTO_TEST_CASE( Values )
         {
             BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=\"a b.pov\"\n").String(kPOVAttrib_InputFile), "a b.pov");
