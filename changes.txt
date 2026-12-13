@@ -683,6 +683,12 @@ Miscellaneous:
   - On Unix, `--benchmark` lower-cased the library paths given with `+L`, so a
     path with capitals was not found.
 
+  - `input_file_name` turned each non-ASCII byte of the scene file's name into
+    a space (two spaces for an accented letter in a UTF-8 name), or in scenes
+    before v3.5 into a character of its own. It now holds the name's
+    characters as given; on Unix a name whose bytes are valid UTF-8 is read as
+    UTF-8.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

@@ -176,7 +176,7 @@ private:
 
 }
 
-Outcome Parse(const std::string& scene, Files files, const std::function<void(pov::Scene&, void *)>& then)
+Outcome Parse(const std::string& scene, Files files, const std::function<void(pov::Scene&, void *)>& then, const std::function<void(POVMS_Object&)>& more)
 {
     static const bool ready = (pov::Initialize_Noise(), pov::InitializePatternGenerators(), true);
     (void)ready;
@@ -198,6 +198,8 @@ Outcome Parse(const std::string& scene, Files files, const std::function<void(po
         {
             POVMS_Object options;
             options.SetUCS2String(kPOVAttrib_InputFile, ASCIItoUCS2String("scene.pov").c_str());
+            if (more)
+                more(options);
             pov::Scene parsing(address, address, 1);
             parsing.StartParser(options);
             while (parsing.IsParsing() && !parsing.Failed())

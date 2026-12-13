@@ -42,6 +42,11 @@
 #include "tests.h"
 #include "parsing.h"
 
+#include "base/stringutilities.h"
+
+#include "povms/povmscpp.h"
+#include "povms/povmsid.h"
+
 // this must be the last file included
 #include "base/povdebug.h"
 
@@ -118,6 +123,49 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 "#declare Map = function { pigment { image_map { function 4, 3 { pigment { rgb 0.5 } } " + more + " } } }\n#macro At(X, Y) #local C = Map(X, Y, 0); F(C.gray) #end ";
             BOOST_TEST_CONTEXT(more)
                 BOOST_CHECK_EQUAL(Debug(map + "At(0.5, 0.5) At(No, 0.5) At(0.5, No) At(No, No)"), "0.50 0.50 0.50 0.50");
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( DeclaredText )
+    {
+        // The front end gives the scene's own name to the scene as text. That is taken as it is, unlike a string in the scene or one of `Declare`.
+        const pov_base::UCS2String name = { 'a', '\\', 'n', 0xE9, 0x20AC, '.' };
+        const Outcome outcome = Parse(kVersion + kPrint + "N(strlen(input_file_name)) #for (I, 1, strlen(input_file_name)) N(asc(substr(input_file_name, I, 1))) #end\n"
+                                      "S(Plain) N(strlen(Plain))" + kObject, Files(), nullptr, [&](POVMS_Object& options)
+        {
+            POVMS_List declares;
+            POVMS_Object text(kPOVMSType_WildCard), literal(kPOVMSType_WildCard);
+            text.SetString(kPOVAttrib_Identifier, "input_file_name");
+            text.SetUCS2String(kPOVAttrib_Value, name.c_str());
+            declares.Append(text);
+            literal.SetString(kPOVAttrib_Identifier, "Plain");
+            literal.SetString(kPOVAttrib_Value, "a\\\\b");
+            declares.Append(literal);
+            options.Set(kPOVAttrib_Declare, declares);
+        });
+        BOOST_CHECK_EQUAL(outcome.error, "");
+        BOOST_CHECK_EQUAL(outcome.debug.substr(0, outcome.debug.find('\n')), "6 97 92 110 233 8364 46 a\\b 3 ");
+
+        // A value that the user gives to that name with `Declare` goes first, and is the only one: `#undef` leaves no other.
+        for (const bool number : { false, true })
+        {
+            const Outcome own = Parse(kVersion + "#debug " + (number ? "str(input_file_name, 0, 0)" : "input_file_name") + "\n#undef input_file_name\n"
+                                      "#debug concat(\" \", str(defined(input_file_name), 0, 0), \"\\n\")\n" + kObject, Files(), nullptr, [&](POVMS_Object& options)
+            {
+                POVMS_List declares;
+                POVMS_Object users(kPOVMSType_WildCard), text(kPOVMSType_WildCard);
+                users.SetString(kPOVAttrib_Identifier, "input_file_name");
+                if (number)
+                    users.SetFloat(kPOVAttrib_Value, 3.0f);
+                else
+                    users.SetString(kPOVAttrib_Value, "mine");
+                declares.Append(users);
+                text.SetString(kPOVAttrib_Identifier, "input_file_name");
+                text.SetUCS2String(kPOVAttrib_Value, name.c_str());
+                declares.Append(text);
+                options.Set(kPOVAttrib_Declare, declares);
+            });
+            BOOST_CHECK_EQUAL(own.error + own.debug.substr(0, own.debug.find('\n')), number ? "3 0" : "mine 0");
         }
     }
 

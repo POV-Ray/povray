@@ -161,6 +161,10 @@ void Scene::StartParser(POVMS_Object& parseOptions)
                     sceneData->declaredStrings.insert(make_pair(ident, d.TryGetString(kPOVAttrib_Value, "")));
                     break;
 
+                case kPOVMSType_UCS2String:
+                    sceneData->declaredText.insert(make_pair(ident, d.GetUCS2String(kPOVAttrib_Value)));
+                    break;
+
                 case kPOVMSType_Float:
                     // POVMS carries floating-point values in single precision only. A number set via the
                     // `Declare` option also carries its text, from which we restore the full

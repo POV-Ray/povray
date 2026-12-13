@@ -369,6 +369,28 @@ BOOST_AUTO_TEST_SUITE( Options )
         }
     }
 
+    BOOST_AUTO_TEST_CASE( FileNamesAsText )
+    {
+        // changes.txt: "`input_file_name` ... now holds the name's characters as given; on Unix a name whose bytes are valid UTF-8 is read as UTF-8."
+        const auto bytes = [](const char *name) { return ASCIItoUCS2String(name); }; // one character for each
+        const UCS2String accent = { 'x', 0xE9, '.', 'p', 'o', 'v' }, euro = { 'x', 0x20AC, '.', 'p', 'o', 'v' };
+        struct { UCS2String name, text; } names[] = {
+            { bytes("a \\b.pov"),               bytes("a \\b.pov") },
+            { accent,                           accent },               // no UTF-8
+            { bytes("\xC3\xA9\xE9.pov"),        bytes("\xC3\xA9\xE9.pov") }, // nor is this as a whole
+            { euro,                             euro },
+#if POV_OPTION_FILE_NAMES_UTF8
+            { bytes("x\xC3\xA9.pov"),           bytes("x\xC3\xA9.pov") }, // the characters are known already
+#else
+            { bytes("x\xC3\xA9.pov"),           accent },
+            { bytes("x\xE2\x82\xAC.pov"),       euro },
+#endif
+        };
+        for (const auto& name : names)
+            BOOST_TEST_CONTEXT("name " << (&name - names))
+                BOOST_CHECK(RecordingOptions::FileNameToText(name.name) == name.text);
+    }
+
     // A name written to an INI file is read again as the same name.
     BOOST_AUTO_TEST_CASE( FileNamesWritten )
     {
