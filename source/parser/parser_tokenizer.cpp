@@ -2520,12 +2520,22 @@ void Parser::Parse_Fopen(void)
     UCS2String fileName;
     UCS2String ign;
     SYM_ENTRY *Entry;
+    SourceInfo directiveSource;
 
     New = new DATA_FILE;
 
     // Safeguard against accidental nesting of other file access directives inside the `#fopen`
     // directive (or the user forgetting portions of the directive).
     New->busyParsing = true;
+
+    // Take note of where this directive is, for the error message in case it turns out to lack its
+    // access mode (see `FileBusyError()`). The copy holds the file name, as the file may be closed
+    // by then, the directive being the last thing in an include file.
+    if (HaveCurrentMessageContext())
+    {
+        directiveSource = SourceInfo(CurrentMessageContext());
+        New->fopenSource = &directiveSource;
+    }
 
     GET(IDENTIFIER_TOKEN)
     Entry = mSymbolStack.GetGlobalTable()->Add_Symbol (CurrentTokenText(), FILE_ID_TOKEN);
@@ -2573,6 +2583,23 @@ void Parser::Parse_Fopen(void)
     END_EXPECT
 
     New->busyParsing = false;
+    New->fopenSource = nullptr;
+}
+
+/// Reports the use of a data file by a directive inside another directive that is still using that file.
+///
+/// If the outer directive is the file's `#fopen`, it cannot have come to its access mode yet, and the
+/// likely cause is that it has none: a directive that uses the file follows the file name. This is
+/// reported as such, at the `#fopen` directive. Any other case is reported as a nesting of directives.
+///
+/// @param[in]  file    The file, which must be marked as busy.
+///
+void Parser::FileBusyError(const DATA_FILE *file)
+{
+    if (file->fopenSource != nullptr)
+        Error(*(file->fopenSource), "Missing 'read', 'write' or 'append' after the file name of this '#fopen' directive.");
+
+    Error ("Can't nest directives accessing the same file.");
 }
 
 void Parser::Parse_Fclose(void)
@@ -2583,7 +2610,7 @@ void Parser::Parse_Fclose(void)
         CASE(FILE_ID_TOKEN)
             Data = CurrentTokenDataPtr<DATA_FILE*>();
             if (Data->busyParsing)
-                Error ("Can't nest directives accessing the same file.");
+                FileBusyError(Data);
             // NB no need to set Data->busyParsing, as we're not reading any tokens where the
             // tokenizer might stumble upon nested file access directives
             Got_EOF=false;
@@ -2613,7 +2640,7 @@ void Parser::Parse_Read()
     GET(FILE_ID_TOKEN)
     User_File = CurrentTokenDataPtr<DATA_FILE*>();
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     File_Id = POV_STRDUP(CurrentTokenText().c_str());
     if (User_File->inTokenizer == nullptr)
         Error("Cannot read from file %s because the file is open for writing only.", UCS2toSysString(UCS2String(User_File->Out_File->name())).c_str());
@@ -2827,7 +2854,7 @@ void Parser::Parse_Write(void)
 
     User_File = CurrentTokenDataPtr<DATA_FILE*>();
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     if (User_File->Out_File == nullptr)
         Error("Cannot write to file %s because the file is open for reading only.", UCS2toSysString(User_File->inTokenizer->GetInputStreamName()).c_str());
 

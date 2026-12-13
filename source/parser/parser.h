@@ -357,6 +357,7 @@ class Parser final
             std::shared_ptr<RawTokenizer>           inTokenizer;
             RawToken                                inToken;
             std::shared_ptr<pov_base::OTextStream>  Out_File;
+            const SourceInfo* fopenSource; ///< Location of the file's `#fopen` while that directive is being parsed, else `nullptr`.
             bool inUngetToken   : 1;
             bool busyParsing    : 1; ///< `true` if parsing a statement related to the file, `false` otherwise.
 
@@ -378,7 +379,7 @@ class Parser final
                     inUngetToken = true;
             }
 
-            DATA_FILE() : inUngetToken(false), busyParsing(false) {}
+            DATA_FILE() : fopenSource(nullptr), inUngetToken(false), busyParsing(false) {}
             virtual DATA_FILE* Clone() const override { POV_PARSER_PANIC(); return nullptr; }
         };
 
@@ -866,6 +867,7 @@ class Parser final
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
 
         void Parse_Fopen(void);
+        void FileBusyError(const DATA_FILE *file);
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);

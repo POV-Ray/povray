@@ -96,6 +96,18 @@ BOOST_AUTO_TEST_SUITE( Parser )
             BOOST_CHECK_EQUAL(Debug(std::string("sphere { 0, 1 normal { ") + normal + " no_bump_scale } scale 2 } #debug \"parsed\""), "parsed");
     }
 
+    BOOST_AUTO_TEST_CASE( FopenWithoutMode )
+    {
+        // changes.txt: "A `#fopen` directive without `read`, `write` or `append`, followed by a directive that uses the file ... is now reported as a
+        // missing access mode, at the `#fopen` directive."
+        const Files files = { { "data.txt", "1, 2" } };
+        for (const char *next : { "#read (D, V)", "#write (D, 1)", "#fclose D" })
+            BOOST_TEST_CONTEXT(next)
+                CheckError(std::string("#fopen D \"data.txt\" ") + next, "Missing 'read', 'write' or 'append' after the file name of this '#fopen' directive.", files);
+        // where there is a mode, it is what the message has always said
+        CheckError("#fopen D \"data.txt\" read #read (D, #read (D, V) W)", "Can't nest directives accessing the same file.", files);
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
