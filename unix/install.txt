@@ -156,6 +156,19 @@ recommanded to generate a fully-featured POV-Ray executable.
   version combinations may be affected as well. To work around this issue, use
   the configure option "CXXFLAGS=-fno-fast-math".
 
+- "-ffast-math" without "-fno-finite-math-only", or "-Ofast", lets the
+  compiler assume that no value is ever infinite. POV-Ray used infinity to tell
+  whether a camera keyword had been given, so builds made that way with GCC 13
+  or later, or with recent versions of Clang, failed to parse any camera
+  without "angle". The configure script now adds "-fno-finite-math-only" after
+  "-ffast-math" (and so after any flags given in CXXFLAGS) unless
+  "--disable-optimiz" is used, the camera no longer depends on it, and
+  "make check" renders a camera without "angle" and fails if the picture shows
+  nothing but the background. Other parts of POV-Ray still compare values with
+  infinity, so do not remove "-fno-finite-math-only", and do not add
+  "-ffinite-math-only", "-ffast-math" or "-Ofast" to CXXFLAGS together with
+  "--disable-optimiz".
+
 - When configured with "--disable-optimiz", linkage may fail in some cases,
   reporting undefined references related to "boost::gregorian::greg_month". To
   work around this issue, use the configure option "LDFLAGS=-lboost_date_time".
