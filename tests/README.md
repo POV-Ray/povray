@@ -25,7 +25,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_bounds.cpp` | the bounding boxes of planes and polynomials that are clipped, transformed or part of an intersection: nothing that can be seen lies outside of them |
 | `tests_lemon.cpp` | where rays meet a `lemon` (`core/shape/lemon.cpp`), from near and far, from inside and from its surface |
 | `tests_camera.cpp` | the rays of a `mesh_camera` (`core/render/tracepixel.cpp`): which face each of them starts from |
-| `tests_streams.cpp` | the names `stdout`, `stderr` and `stdin` for output files (`base/fileinputoutput.h`) |
+| `tests_streams.cpp` | the names `stdout`, `stderr` and `stdin` for output files (`base/fileinputoutput.h`); the width at which text is wrapped (`base/textstreambuffer.h`) |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `tests_metadata.cpp` | what an output file says besides the picture (`base/image/metadata.h`): software, version, date, platform and compiler; and that `Output_Metadata=off` leaves all of it out |
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |

@@ -442,6 +442,15 @@ New Features
     left them alone, as in `+L~/include`. The folders in `povray.conf` can be
     given with them too, but not with environment variables.
 
+  - The width at which console output is wrapped, 80 columns until now, can be
+    set with the environment variable `POVRAY_CONSOLE_COLUMNS`, and that of
+    the text stream files (such as `+GD<file>`) with
+    `POVRAY_TEXTSTREAM_COLUMNS`; each takes a number from 80 to 999 (a smaller
+    number gives 80, a larger one 999). If only `POVRAY_TEXTSTREAM_COLUMNS` is
+    set, it applies to the console as well. The variables are taken from
+    William F. Pokorny's fork of POV-Ray. POV-Ray for Windows wraps its
+    message window itself and is not affected, except for text stream files.
+
 Performance Improvements
 ------------------------
 

@@ -33,7 +33,9 @@
 ///
 //******************************************************************************
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 // configbase.h must always be the first POV file included; tests.h must follow suite.
@@ -41,6 +43,7 @@
 #include "tests.h"
 
 #include "base/fileinputoutput.h"
+#include "base/textstreambuffer.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -58,6 +61,53 @@ class Output : public pov_base::OStream
         {}
 
         FILE *Stream() const { return f; }
+};
+
+
+/// Keeps the length of the longest line that it is given.
+class LongestLine : public pov_base::TextStreamBuffer
+{
+    public:
+
+        unsigned int length;
+
+        explicit LongestLine(unsigned int width) : TextStreamBuffer(8192, width), length(0) {}
+
+    protected:
+
+        virtual void lineoutput(const char *, unsigned int chars) override { length = std::max(length, chars); }
+};
+
+/// Sets a variable of the environment. The destructor gives it its old value.
+class Variable
+{
+    public:
+
+        Variable(const char *n, const char *value) :
+            name(n), had(std::getenv(n) != nullptr), old(had ? std::getenv(n) : "")
+        {
+            Set(value);
+        }
+
+        ~Variable() { Set(had ? old.c_str() : nullptr); }
+
+    private:
+
+        std::string name;
+        bool had;
+        std::string old;
+
+        void Set(const char *value)
+        {
+#ifdef _WIN32
+            _putenv_s(name.c_str(), (value != nullptr) ? value : "");
+#else
+            if (value != nullptr)
+                setenv(name.c_str(), value, 1);
+            else
+                unsetenv(name.c_str());
+#endif
+        }
 };
 
 }
@@ -94,6 +144,26 @@ BOOST_AUTO_TEST_SUITE( StandardStreams )
             BOOST_CHECK_EQUAL(std::fflush(stream), 0);
             BOOST_CHECK_EQUAL(std::ferror(stream), 0);
         }
+    }
+
+    BOOST_AUTO_TEST_CASE( WidthOfText )
+    {
+        // changes.txt: "The width at which console output is wrapped, 80 columns until now, can be set with the environment variable `POVRAY_CONSOLE_COLUMNS`,
+        // and that of the text stream files ... with `POVRAY_TEXTSTREAM_COLUMNS`; each takes a number from 80 to 999 (a smaller number gives 80, a larger one
+        // 999). If only `POVRAY_TEXTSTREAM_COLUMNS` is set, it applies to the console as well."
+        struct { const char *variable; unsigned int width, expected; } table[] = {
+            { nullptr, 80, 80 }, { "100", 80, 100 }, { "999", 80, 999 }, { "20", 80, 80 }, { "-5", 80, 80 }, { "5000", 80, 999 }, { "wide", 80, 80 }, { "", 80, 80 },
+            { nullptr, 132, 132 }, { "100", 132, 132 }, // the console has a width of its own
+        };
+        for (const auto& row : table)
+            BOOST_TEST_CONTEXT((row.variable != nullptr ? row.variable : "no variable") << ", " << row.width)
+            {
+                const Variable variable("POVRAY_TEXTSTREAM_COLUMNS", row.variable);
+                LongestLine text(row.width);
+                text.print((std::string(3000, 'x') + "\n").c_str());
+                text.flush();
+                BOOST_CHECK_EQUAL(text.length, row.expected);
+            }
     }
 
 BOOST_AUTO_TEST_SUITE_END()
