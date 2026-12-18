@@ -766,6 +766,12 @@ Miscellaneous:
     characters as given; on Unix a name whose bytes are valid UTF-8 is read as
     UTF-8.
 
+  - A `poly` or `polynomial` of order 35, the highest order accepted, read
+    past the end of an internal table of binomial coefficients: coefficients
+    were stored in the wrong place, and intersections were computed from
+    whatever followed the table, so such objects rendered wrongly or not at
+    all, differently on different platforms.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 
