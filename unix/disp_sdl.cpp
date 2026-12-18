@@ -114,10 +114,7 @@ namespace pov_frontend
             int width = GetWidth();
             int height = GetHeight();
             // allocate a new pixel counters, dropping influence of previous picture
-            m_PxCount.clear(); // not useful, vector was created empty, just to be sure
-            m_PxCount.reserve(width*height); // we need that, and the loop!
-            for(vector<unsigned char>::iterator iter = m_PxCount.begin(); iter != m_PxCount.end(); iter++)
-                (*iter) = 0;
+            m_PxCount.assign(width*height, 0);
         }
 
         return true;
@@ -218,10 +215,7 @@ namespace pov_frontend
                 return;
             }
 
-            m_PxCount.clear();
-            m_PxCount.reserve(width*height);
-            for(vector<unsigned char>::iterator iter = m_PxCount.begin(); iter != m_PxCount.end(); iter++)
-                (*iter) = 0;
+            m_PxCount.assign(width*height, 0);
 
             m_update_rect.x = 0;
             m_update_rect.y = 0;
