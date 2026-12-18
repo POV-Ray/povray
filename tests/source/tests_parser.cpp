@@ -212,6 +212,22 @@ BOOST_AUTO_TEST_SUITE( Parser )
         BOOST_CHECK_EQUAL(Debug("camera { location -5*z angle 179 look_at 0 } #debug \"parsed\""), "parsed");
     }
 
+    BOOST_AUTO_TEST_CASE( HighestOrderOfPolynomials )
+    {
+        // changes.txt: "A `poly` or `polynomial` of order 35, the highest order accepted, read past the end of an internal table of binomial coefficients ..."
+        // Each of these is a plane where one coordinate is 1 (and another one where it is -1 if the power is even). The ray starts between the two: there, all terms
+        // of its equation have the same sign, so that nothing is lost by rounding. From outside, that would be too much for the highest orders.
+        const std::string at = kPrint + "#macro At(P, D) N(inside(P, 0*x)) N(inside(P, 1.5*D)) F(vdot(trace(P, 0.2*D, D), D)) #end\n";
+        for (const char *order : { "2", "3", "7", "34", "35" })
+            for (int axis = 0; axis < 3; ++axis)
+                for (const std::string& power : { std::string(order), std::string("2") })
+                {
+                    const std::string term = (axis == 0) ? power + ",0,0" : (axis == 1) ? "0," + power + ",0" : "0,0," + power;
+                    BOOST_TEST_CONTEXT("order " << order << ", term xyz(" << term << ")")
+                        BOOST_CHECK_EQUAL(Debug(at + "At(polynomial { " + order + ", xyz(" + term + "): 1, xyz(0,0,0): -1 }, " + "xyz"[axis] + ")"), "1 0 1.00");
+                }
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
