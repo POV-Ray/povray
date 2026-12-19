@@ -195,7 +195,7 @@ UCS2String ImageProcessing::WriteImage(POVMS_Object& ropts, POVMSInt frame, int 
 
         std::unique_ptr<OStream> imagefile(NewOStream(filename.c_str(), filetype, false)); // TODO - check file permissions somehow without macro [ttrf]
         if (imagefile == nullptr)
-            throw POV_EXCEPTION_CODE(kCannotOpenFileErr);
+            throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open file '") + UCS2toASCIIString(filename) + "' for output.");
 
         Image::Write(imagetype, imagefile.get(), image.get(), wopts);
 
