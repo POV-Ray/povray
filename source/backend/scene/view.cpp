@@ -52,6 +52,7 @@
 #endif
 
 // POV-Ray header files (base module)
+#include "base/fileinputoutput.h"
 #include "base/path.h"
 #include "base/timer.h"
 
@@ -750,7 +751,12 @@ void View::StartRender(POVMS_Object& renderOptions)
         if(loadRadiosityCache)
             loadRadiosityCache = viewData.radiosityCache.Load(radiosityFile);
         if(saveRadiosityCache)
-            viewData.radiosityCache.InitAutosave(radiosityFile, loadRadiosityCache); // if we loaded the file, add to existing data
+        {
+            // if we loaded the file, add to existing data
+            if (!viewData.radiosityCache.InitAutosave(radiosityFile, loadRadiosityCache) &&
+                viewData.GetSceneData()->radiositySettings.radiosityEnabled && viewData.qualityFlags.radiosity)
+                throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open radiosity cache file '") + UCS2toASCIIString(radiosityFile()) + "' for output.");
+        }
     }
 
     viewData.GetSceneData()->radiositySettings.vainPretrace = renderOptions.TryGetBool(kPOVAttrib_RadiosityVainPretrace, true);
@@ -768,6 +774,16 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     if(viewData.GetSceneData()->photonSettings.adcBailout < 0)
         viewData.GetSceneData()->photonSettings.adcBailout = viewData.GetSceneData()->parsedAdcBailout;
+
+    // A photon map that is to be saved after the photon pass must be writable: find out now, before any
+    // photon is shot. The test leaves an existing map intact (should the render not get as far as saving).
+    if (viewData.GetSceneData()->photonSettings.photonsEnabled &&
+        !viewData.GetSceneData()->photonSettings.fileName.empty() && !viewData.GetSceneData()->photonSettings.loadFile)
+    {
+        Path photonFile(viewData.GetSceneData()->photonSettings.fileName);
+        if (!CheckIfFileWritable(photonFile, POV_File_Data_Photons))
+            throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open photon map file '") + viewData.GetSceneData()->photonSettings.fileName + "' for output.");
+    }
 
 
     // TODO FIXME - end of todo fixme stuff above
