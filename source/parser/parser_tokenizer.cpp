@@ -150,6 +150,10 @@ void Parser::pre_init_tokenizer ()
 
     mTokensSinceLastProgressReport = 0;
     mTokenCount = 0;
+    mHeaderTokenCount = 0;
+    mReadingHeader = false;
+    mSceneVersionSet = false;
+    mHeaderVersionSet = false;
 
     // make sure these are `nullptr` otherwise cleanup() will crash if we terminate early
     Default_Texture = nullptr;
@@ -263,7 +267,17 @@ void Parser::Get_Token ()
                 }
             }
             GoToBookmark(maIncludeStack.back().returnToBookmark); // TODO handle errors
+            if (maIncludeStack.back().havePendingRawToken)
+                // The bookmark lies behind a token the including file had read ahead; deliver that one first.
+                UngetRawToken(maIncludeStack.back().pendingRawToken);
             maIncludeStack.pop_back();
+
+            if (mReadingHeader && maIncludeStack.empty())
+            {
+                // End of the `Include_Header` file; the main scene file proper starts here.
+                mReadingHeader = false;
+                mHeaderTokenCount = mTokenCount;
+            }
 
             continue;
         }
@@ -1390,6 +1404,7 @@ void Parser::Parse_Directive()
                         case MACRO_ID_TOKEN:
                             mToken.Unget_Token = false;
                             mToken.ungetRaw = true;
+                            --mTokenCount; // It is read again from raw, and counted then.
                             break;
                         default:
                             break;
@@ -1435,6 +1450,7 @@ void Parser::Parse_Directive()
                 {
                     mToken.Unget_Token = false;
                     mToken.ungetRaw = true;
+                    --mTokenCount; // It is read again from raw, and counted then.
                 }
             }
         END_CASE
@@ -1677,9 +1693,17 @@ void Parser::Parse_Breakpoint()
 
 void Parser::Parse_Version()
 {
-    // TODO FIXME - this won't work as expected if `Include_Header` INI option is used.
-    if (!sceneData->languageVersionSet && (mTokenCount > 1))
+    // The `Include_Header` file is read before the main scene file, so neither its tokens nor any `#version`
+    // directive in it count towards the main scene file's first `#version` being late. Once that file has set the
+    // version, a `#version` in a file the scene includes does not count either, as with the `Version` option.
+    // (A macro's body counts as part of the file the macro is invoked from.)
+    bool ignore = mReadingHeader || (mHeaderVersionSet && !maIncludeStack.empty());
+    if (!ignore && !mSceneVersionSet && (mTokenCount - mHeaderTokenCount > 1))
         sceneData->languageVersionLate = true;
+    if (!ignore)
+        mSceneVersionSet = true;
+    if (mReadingHeader)
+        mHeaderVersionSet = true;
     POV_EXPERIMENTAL_ASSERT(IsOkToDeclare());
     SetOkToDeclare(false);
     bool wasParsingVersionDirective = parsingVersionDirective;
@@ -1704,11 +1728,6 @@ void Parser::Parse_Version()
                 "Use '#version 3.8' instead.");
     }
 
-#if 0   // We've decided to disable this error in v3.8.0, as there is still some unaccounted-for
-        // scenario involving the `Include_Header=...` INI setting that might lead us here even
-        // though the main scene file is at no fault whatsoever. Note that we'll still be issuing
-        // a warning later anyway.
-
     if ((sceneData->languageVersionLate) && (sceneData->languageVersion >= 380))
     {
         // As of POV-Ray v3.7, all scene files are supposed to begin with a `#version` directive.
@@ -1716,7 +1735,8 @@ void Parser::Parse_Version()
         // file claims to be compatible with POV-Ray v3.8 anywhere further down the road.
         // (We need to be more lax with include files though, as they may just as well be
         // standard include files that happen to have been updated since the scene was
-        // originally designed.)
+        // originally designed.) The `Include_Header` file is not part of the main scene file
+        // here: neither its tokens nor a `#version` in it make the scene's own `#version` late.
 
         if (maIncludeStack.empty())
             Error("As of POV-Ray v3.7, the '#version' directive must be the first non-comment "
@@ -1724,7 +1744,6 @@ void Parser::Parse_Version()
                   "adapt to whatever POV-Ray version is actually used, start your scene with "
                   "'#version version;'.");
     }
-#endif
 
     // Initialize various defaults depending on language version specified.
     InitDefaults(sceneData->languageVersion);
@@ -2983,6 +3002,16 @@ void Parser::IncludeHeader(const UCS2String& formalFileName, bool fromBuiltinFil
         return;
 
     maIncludeStack.emplace_back(mTokenizer.GetHotBookmark(), int(Cond_Stack.size()), int(maBraceStack.size()));
+
+    // A raw token already read ahead belongs to the including file: the file signature check leaves one at the
+    // very start of the main scene file, before the `Include_Header` file is read. Set it aside until the return,
+    // so that it is neither delivered as the included file's first token nor mistaken for that file's signature.
+    if (mHavePendingRawToken)
+    {
+        maIncludeStack.back().pendingRawToken = mPendingRawToken;
+        maIncludeStack.back().havePendingRawToken = true;
+        mHavePendingRawToken = false;
+    }
 
     shared_ptr<IStream> is = Locate_File (formalFileName.c_str(),POV_File_Text_INC,actualFileName,true,fromBuiltinFile);
     if (is == nullptr)

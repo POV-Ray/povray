@@ -682,15 +682,21 @@ class Parser final
 
         POV_LONG    mTokenCount;
         int         mTokensSinceLastProgressReport;
+        POV_LONG    mHeaderTokenCount;  ///< Number of tokens read up to the end of the `Include_Header` file.
+        bool        mReadingHeader;     ///< Whether the `Include_Header` file (or a file it includes) is being read.
+        bool        mSceneVersionSet;   ///< Whether the version was set by option or by a `#version` counted as the scene's own.
+        bool        mHeaderVersionSet;  ///< Whether a `#version` was read in the `Include_Header` file (or a file it includes).
 
         struct IncludeStackEntry final
         {
             RawTokenizer::HotBookmark   returnToBookmark;
             int                         condStackSize;
             int                         braceStackSize;
+            bool                        havePendingRawToken;    ///< Whether the including file had a raw token read ahead.
+            RawToken                    pendingRawToken;        ///< That token, to be delivered first after the return.
 
             IncludeStackEntry(const RawTokenizer::HotBookmark& rtb, int css, int bss) :
-                returnToBookmark(rtb), condStackSize(css), braceStackSize(bss)
+                returnToBookmark(rtb), condStackSize(css), braceStackSize(bss), havePendingRawToken(false)
             {}
         };
         std::vector<IncludeStackEntry> maIncludeStack;
