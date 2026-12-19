@@ -47,8 +47,12 @@
 
 // System header files
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
 
 // POV-Ray header files (base module)
+#include "base/filesystem.h"
 #include "base/path.h"
 #include "base/platformbase.h"
 #include "base/povassert.h"
@@ -235,17 +239,12 @@ OStream::OStream(const UCS2String& name, unsigned int Flags) : IOBase(name), f(n
     }
     else if(pov_stricmp(UCS2toSysString(name).c_str(), "stdout") == 0)
     {
-        if((Flags & append) != 0)
-            f = nullptr;
-        else
-            f = stdout;
+        // appending to standard output (or standard error) is the same as writing to it
+        f = stdout;
     }
     else if(pov_stricmp(UCS2toSysString(name).c_str(), "stderr") == 0)
     {
-        if((Flags & append) != 0)
-            f = nullptr;
-        else
-            f = stdout;
+        f = stdout;
     }
     else
     {
@@ -339,7 +338,14 @@ IStream *NewIStream(const Path& p, unsigned int stype)
         throw POV_EXCEPTION(kCannotOpenFileErr, str);
     }
 
-    return new IFileStream(p().c_str());
+    // Callers test the pointer, not the stream's state, so a file that could not be opened yields no stream.
+    IStream *stream = new IFileStream(p().c_str());
+    if (!*stream)
+    {
+        delete stream;
+        stream = nullptr;
+    }
+    return stream;
 }
 
 OStream *NewOStream(const Path& p, unsigned int stype, bool sappend)
@@ -357,7 +363,14 @@ OStream *NewOStream(const Path& p, unsigned int stype, bool sappend)
         throw POV_EXCEPTION(kCannotOpenFileErr, str);
     }
 
-    return new OStream(p().c_str(), Flags);
+    // Callers test the pointer, not the stream's state, so a file that could not be opened yields no stream.
+    OStream *stream = new OStream(p().c_str(), Flags);
+    if (!*stream)
+    {
+        delete stream;
+        stream = nullptr;
+    }
+    return stream;
 }
 
 UCS2String GetFileExtension(const Path& p)
@@ -400,6 +413,55 @@ bool CheckIfFileExists(const Path& p)
 
     fclose(tempf);
 
+    return true;
+}
+
+bool CheckIfFileWritable(const Path& p, unsigned int stype)
+{
+    if (!PlatformBase::GetInstance().AllowLocalFileAccess(p(), stype, true))
+    {
+        std::string str ("IO Restrictions prohibit write access to '") ;
+        str += UCS2toSysString(p());
+        str += "'";
+        throw POV_EXCEPTION(kCannotOpenFileErr, str);
+    }
+
+    // Look at what is there (following symbolic links), without needing read access.
+    std::string name(UCS2toSysString(p()));
+    struct stat info;
+    bool found = (stat(name.c_str(), &info) == 0);
+
+    // Leave alone anything that is neither a file nor a directory: opening a pipe, a FIFO or a device only to
+    // close it again can disturb it (the reader of a FIFO takes the close for the end of its input).
+    if (found && ((info.st_mode & S_IFMT) != S_IFREG) && ((info.st_mode & S_IFMT) != S_IFDIR))
+        return true;
+
+    // An existing file is opened for appending, which needs only write permission and never truncates it.
+    FILE *tempf;
+    if (found)
+    {
+        tempf = PlatformBase::GetInstance().OpenLocalFile(p(), "ab");
+        if (tempf == nullptr)
+            return false;
+        fclose(tempf);
+        return true;
+    }
+
+    // Leave a dangling symbolic link alone too: creating its target here would leave an empty file behind should
+    // the render stop early, and the link could then be taken for an existing output file and removed.
+#ifdef _WIN32
+    if (_access(name.c_str(), 0) == 0) // does not follow links
+#else
+    if (lstat(name.c_str(), &info) == 0)
+#endif
+        return true;
+
+    // A name not in use is created exclusively, so that nothing can be lost by removing it again.
+    tempf = PlatformBase::GetInstance().OpenLocalFile(p(), "wbx");
+    if (tempf == nullptr)
+        return false;
+    fclose(tempf);
+    (void)Filesystem::DeleteFile(p());
     return true;
 }
 

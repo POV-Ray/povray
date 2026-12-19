@@ -747,6 +747,15 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StartRender(ViewId
             }
         }
 
+        // The image file is written only when the render has finished, so make sure now that it can be.
+        // The test leaves an existing image intact.
+        if ((to_stdout == false) && (filename.empty() == false) && obj.TryGetBool(kPOVAttrib_OutputToFile, true) &&
+            (CheckIfFileWritable(filename.c_str(), POV_File_Unknown) == false))
+        {
+            vhi->second.data.imageBackup.reset();
+            throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open file '") + fn + "' for output.");
+        }
+
         // Logic: if the continue attempt above failed, or was not attempted, we attempt
         //        to create a render state ('backup') file, but only if output to file
         //        is on and is not to stdout.
