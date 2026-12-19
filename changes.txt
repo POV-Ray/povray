@@ -123,6 +123,13 @@ Changed Behaviour
     library path is not ASCII, and `Create_Ini` writes names such that they
     read back the same. File names written in a scene file, e.g. by
     `#include`, are not affected.
+  - A `#version` of 3.8 or later that is not the first statement of the main
+    scene file is an error again. The error had been disabled because a scene
+    that started correctly with `#version` could draw it when `Include_Header`
+    was used, which no longer happens. This includes a scene that includes a
+    file, or chooses its version in an `#if`, ahead of its `#version 3.8`;
+    start such a scene with `#version version;`. A late `#version` in an
+    include file, or one below 3.8, still draws only a warning.
   - An output file that cannot be written is now reported, naming the file,
     and is found before the work that is to produce it. `#fopen` with `write`
     or `append`, `Create_Ini` and a console stream file (`+GA`, `+GD`, `+GF`,
@@ -293,6 +300,14 @@ Miscellaneous:
   - An INI file named on the command line, by `Include_Ini` or as a bare word
     in an INI file was looked for only in the current directory and the first
     library path; it is now looked for in each library path.
+  - With `Include_Header`, a scene that started correctly with `#version` drew
+    the warning about other declarations preceding the first `#version`, and
+    a `#version` in the header file could hide a late one in the scene. The
+    header file is now left out of that test. If it sets the version, a
+    `#version` in a file the scene includes is not taken for the scene's own,
+    as when the version is set with the `Version` option.
+  - A late `#version` could go unreported when it came at certain multiples
+    of 2,501 tokens into the scene.
   - A render with `Radiosity_From_File` whose cache file did not exist
     crashed; it now renders without the cache.
   - `#fopen` with `append` on "stdout" or "stderr" discarded the output; it

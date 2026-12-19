@@ -173,6 +173,10 @@ void Parser::pre_init_tokenizer ()
     line_count = 10;
     token_count = 0;
     Current_Token_Count = 0;
+    mHeaderTokenCount = 0;
+    mReadingHeader = false;
+    mSceneVersionSet = false;
+    mHeaderVersionSet = false;
     Include_File_Index = 0;
     Echo_Indx=0;
 
@@ -386,6 +390,13 @@ void Parser::Get_Token ()
             Input_File = &Include_Files[--Include_File_Index];
             if (Token.FileHandle == nullptr)
                 Token.FileHandle = Input_File->In_File;
+
+            if (mReadingHeader && (Include_File_Index == 0))
+            {
+                // End of the `Include_Header` file; the main scene file proper starts here.
+                mReadingHeader = false;
+                mHeaderTokenCount = Current_Token_Count;
+            }
 
             continue;
         }
@@ -2452,6 +2463,7 @@ void Parser::Parse_Directive(int After_Hash)
                         case HASH_TOKEN:
                             Token.Unget_Token=false;
                             Parsing_Directive = true;
+                            --Current_Token_Count; // Counted when read ahead, but the `#` of a directive is not counted.
                             break;
 
                         case MACRO_ID_TOKEN:
@@ -2508,8 +2520,18 @@ void Parser::Parse_Directive(int After_Hash)
                 {
                     case VERSION_TOKEN:
                         {
-                            if (sceneData->languageVersionSet == false && token_count > 1)
+                            // The `Include_Header` file is read before the main scene file, so neither its tokens nor any
+                            // `#version` directive in it count towards the main scene file's first `#version` being late.
+                            // Once that file has set the version, a `#version` in a file the scene includes does not
+                            // count either, as with the `Version` option. (A macro's body counts as part of the file
+                            // the macro is invoked from.)
+                            bool ignore = mReadingHeader || (mHeaderVersionSet && (Include_File_Index > 0));
+                            if (!ignore && !mSceneVersionSet && (Current_Token_Count - mHeaderTokenCount > 1))
                                 sceneData->languageVersionLate = true;
+                            if (!ignore)
+                                mSceneVersionSet = true;
+                            if (mReadingHeader)
+                                mHeaderVersionSet = true;
                             Ok_To_Declare = false;
                             bool wasParsingVersionDirective = parsingVersionDirective;
                             parsingVersionDirective = true;
@@ -2537,11 +2559,6 @@ void Parser::Parse_Directive(int After_Hash)
                                         "Use '#version 3.8' instead.");
                             }
 
-#if 0                       // We've decided to disable this error in v3.8.0, as there is still some unaccounted-for
-                            // scenario involving the `Include_Header=...` INI setting that might lead us here even
-                            // though the main scene file is at no fault whatsoever. Note that we'll still be issuing
-                            // a warning later anyway.
-
                             if ((sceneData->languageVersionLate) && (sceneData->languageVersion >= 380))
                             {
                                 // As of POV-Ray v3.7, all scene files are supposed to begin with a `#version` directive.
@@ -2549,7 +2566,8 @@ void Parser::Parse_Directive(int After_Hash)
                                 // file claims to be compatible with POV-Ray v3.8 anywhere further down the road.
                                 // (We need to be more lax with include files though, as they may just as well be
                                 // standard include files that happen to have been updated since the scene was
-                                // originally designed.)
+                                // originally designed.) The `Include_Header` file is not part of the main scene file
+                                // here: neither its tokens nor a `#version` in it make the scene's own `#version` late.
 
                                 if (Include_File_Index == 0)
                                     Error("As of POV-Ray v3.7, the '#version' directive must be the first non-comment "
@@ -2557,7 +2575,6 @@ void Parser::Parse_Directive(int After_Hash)
                                           "adapt to whatever POV-Ray version is actually used, start your scene with "
                                           "'#version version;'.");
                             }
-#endif
 
                             // Initialize various defaults depending on language version specified.
                             InitDefaults(sceneData->languageVersion);
@@ -2603,6 +2620,7 @@ void Parser::Parse_Directive(int After_Hash)
                             {
                                 Token.Unget_Token=false;
                                 Parsing_Directive = true;
+                                --Current_Token_Count; // Counted when read ahead, but the `#` of a directive is not counted.
                             }
                             else
                             {
