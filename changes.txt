@@ -100,6 +100,25 @@ Changed Behaviour
     fails the render only after the photons have been shot. The file format is
     unchanged, but an empty file now fails to load, and a file holding surface
     photons only (an older format) now loads.
+  - An output file that cannot be written is now reported, naming the file,
+    and is found before the work that is to produce it. `#fopen` with `write`
+    or `append`, `Create_Ini` and a console stream file (`+GA`, `+GD`, `+GF`,
+    `+GR`, `+GS`, `+GW` and their INI settings) that could not be opened were
+    silently not written; they now stop with an error. The image output file
+    of each frame is tested at the start of that frame instead of when the
+    render has finished, so a render is no longer lost to an output path that
+    cannot be written. On Unix, with `+CC` (the default), a read-only
+    existing image is now refused instead of being deleted and replaced. When
+    radiosity is in effect, a radiosity cache file (`Radiosity_To_File`) that
+    cannot be written now stops the render at the start instead of being
+    silently not saved, and a photon map `save_file` that cannot be written
+    stops the render before any photon is shot instead of drawing a warning
+    after the photon pass. These tests never truncate or remove an existing
+    file, and leave pipes, FIFOs and devices alone; with `+CC`, though, the
+    render state file handling still opens and removes an existing output
+    file, so a FIFO as the output file needs `-CC`.
+  - `file_exists()` now returns false for a file that is found but cannot be
+    opened, as documented.
 
 
 New Features
@@ -245,6 +264,14 @@ Miscellaneous:
     `./scene.pov`, `./scene.pov` as `/scene.pov`, and on Unix
     `/home/user/scene.pov` as the relative `home/user/scene.pov`. Such a word
     is now read whole, as it is on the command line.
+  - A render with `Radiosity_From_File` whose cache file did not exist
+    crashed; it now renders without the cache.
+  - `#fopen` with `append` on "stdout" or "stderr" discarded the output; it
+    now goes to standard output, as with `write`.
+  - A file named `stdout` or `stderr` given to `#include` or to `#fopen` for
+    reading was read as empty; it is now reported as not opened.
+  - The error for an image output file that could not be opened did not name
+    the file.
 
 
 Other Noteworthy

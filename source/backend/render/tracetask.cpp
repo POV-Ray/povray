@@ -345,7 +345,8 @@ void TraceTask::Finish()
                 for (int x = 0 ; x < width ; x++)
                     img->SetGrayValue(x, y, (gBSPIntersectionTimes[y][x] - gMinVal) * scale);
             OStream *imagefile(NewOStream("bspprofile.png", 0, false));
-            Image::Write(Image::PNG, imagefile, img, opts);
+            if (imagefile != nullptr)
+                Image::Write(Image::PNG, imagefile, img, opts);
             delete imagefile;
             delete img;
 
@@ -354,7 +355,8 @@ void TraceTask::Finish()
             for (int y = 0 ; y < height ; y++)
                 for (int x = 0 ; x < width ; x++)
                     img->SetGrayValue(x, y, (gBVHIntersectionTimes[y][x] - gMinVal) * scale);
-            Image::Write(Image::PNG, imagefile, img, opts);
+            if (imagefile != nullptr)
+                Image::Write(Image::PNG, imagefile, img, opts);
             delete imagefile;
             delete img;
 
@@ -363,7 +365,8 @@ void TraceTask::Finish()
             for (int y = 0 ; y < height ; y++)
                 for (int x = 0 ; x < width ; x++)
                     img->SetGrayValue(x, y, 0.5f + ((((gBSPIntersectionTimes[y][x] - gMinVal) - (gBVHIntersectionTimes[y][x] - gMinVal)) * scale) / 2));
-            Image::Write(Image::PNG, imagefile, img, opts);
+            if (imagefile != nullptr)
+                Image::Write(Image::PNG, imagefile, img, opts);
             delete imagefile;
             delete img;
 
@@ -384,7 +387,8 @@ void TraceTask::Finish()
                     img->SetRGBTValue(x, y, col);
                 }
             }
-            Image::Write(Image::PNG, imagefile, img, opts);
+            if (imagefile != nullptr)
+                Image::Write(Image::PNG, imagefile, img, opts);
             delete imagefile;
             delete img;
         }
