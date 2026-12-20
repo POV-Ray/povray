@@ -63,15 +63,33 @@ class BSPTree
         {
                 friend class BSPTree;
             public:
-                inline Mailbox(unsigned int range) : objects((range >> 5) + 1), count(0) { }
-                inline void clear() { count = 0; memset(&objects[0], 0, objects.size() * sizeof(unsigned int)); } // using memset here as std::fill may not be fast with every standard libaray [trf]
+                /// A new mailbox is empty: all bits zero, no word listed as touched.
+                inline Mailbox(unsigned int range) : objects((range >> 5) + 1), dirty((range >> 5) + 1), dirtyCount(0), count(0) { }
+
+                /// Empty the mailbox by zeroing only the words that were touched since the last clear, so that the
+                /// cost is at most the number of objects inserted since then, and does not grow with the scene.
+                inline void clear()
+                {
+                    for(unsigned int k = 0; k < dirtyCount; k++)
+                        objects[dirty[k]] = 0;
+                    dirtyCount = 0;
+                    count = 0;
+                }
+
                 inline unsigned int size() const { return count; }
 
                 inline bool insert(unsigned int i)
                 {
-                    if((objects[i >> 5] & (1 << (i & 31))) == 0)
+                    unsigned int& word = objects[i >> 5];
+                    unsigned int bit = 1u << (i & 31);
+
+                    if((word & bit) == 0)
                     {
-                        objects[i >> 5] |= (1 << (i & 31));
+                        // A word is listed only when it goes from zero to non-zero, so each word is listed at most
+                        // once between two clears and dirty can never need more entries than objects has words.
+                        if(word == 0)
+                            dirty[dirtyCount++] = i >> 5;
+                        word |= bit;
                         count++;
                         return true;
                     }
@@ -80,6 +98,12 @@ class BSPTree
             private:
                 /// bit marking object (by index) in mailbox
                 vector<unsigned int> objects;
+                /// indices of the words of objects that are not zero, in the order they were first touched; as many
+                /// entries as objects has words, so it is never resized (a copy of a mailbox copies all three members
+                /// below and so keeps this invariant)
+                vector<unsigned int> dirty;
+                /// number of valid entries in dirty
+                unsigned int dirtyCount;
                 /// number of objects in mailbox
                 unsigned int count;
 
