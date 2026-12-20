@@ -58,12 +58,16 @@ const int BUNCHING_FACTOR = 4;
 const int INITIAL_PRIORITY_QUEUE_SIZE = 256;
 const int BBQ_FIRST_ELEMENT = 1;
 
+/// The areas that the hierarchy's build weighs its splits by are kept in single precision: there are two for
+/// every object while it is built, and they only rank the splits.
+typedef SNGL BBoxAreaScalar;
+
 BBOX_TREE *create_bbox_node(int size);
 
 int find_axis(BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t last);
 void calc_bbox(BoundingBox *BBox, BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t last);
-void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxScalar *areas);
-bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxScalar **areaCache);
+void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxAreaScalar *areas);
+bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxAreaScalar **areaCache);
 
 BBoxPriorityQueue::BBoxPriorityQueue()
 {
@@ -263,7 +267,7 @@ void Build_BBox_Tree(BBOX_TREE **Root, size_t numOfFiniteObjects, BBOX_TREE **&F
         low = 0;
         high = numOfFiniteObjects;
 
-        BBoxScalar *areaCache = new BBoxScalar[numOfFiniteObjects*2];
+        BBoxAreaScalar *areaCache = new BBoxAreaScalar[numOfFiniteObjects*2];
 
         while (sort_and_split(Root, Finite, &numOfFiniteObjects, low, high, maxfinitecount, &areaCache))
         {
@@ -772,7 +776,7 @@ void calc_bbox(BoundingBox *BBox, BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t
     Make_BBox_from_min_max(*BBox, bmin, bmax);
 }
 
-void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxScalar *areas)
+void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxAreaScalar *areas)
 {
     ptrdiff_t i, imin, dir;
     BBoxScalar tmin, tmax;
@@ -815,11 +819,11 @@ void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxScalar *
 
         len = bmax - bmin;
 
-        areas[i - imin] = len[X] * (len[Y] + len[Z]) + len[Y] * len[Z];
+        areas[i - imin] = BBoxAreaScalar(len[X] * (len[Y] + len[Z]) + len[Y] * len[Z]);
     }
 }
 
-bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxScalar **areaCache)
+bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxAreaScalar **areaCache)
 {
     ptrdiff_t i, best_loc = -1;
     ptrdiff_t size = last - first;
@@ -830,7 +834,7 @@ bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteOb
     // Don't bother to do any further examinations if the BUNCHING_FACTOR is reached.
     if (size > BUNCHING_FACTOR)
     {
-        BBoxScalar *area_left, *area_right;
+        BBoxAreaScalar *area_left, *area_right;
         BBoxScalar best_index, new_index;
 
         int Axis = find_axis(Finite, first, last);
@@ -897,7 +901,7 @@ bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteOb
             // TODO MESSAGE      Debug_Info("Reallocing Finite to %d\n", maxfinitecount);
             Finite = reinterpret_cast<BBOX_TREE **>(POV_REALLOC(Finite, maxfinitecount * sizeof(BBOX_TREE *), "bounding boxes"));
             delete[] *areaCache;
-            *areaCache = new BBoxScalar[maxfinitecount];
+            *areaCache = new BBoxAreaScalar[maxfinitecount];
         }
 
         Finite[*numOfFiniteObjects] = cd;
