@@ -519,8 +519,11 @@ namespace vfePlatform
   /////////////////////////////////////////////////////////////////////////
   /////////////////////////////////////////////////////////////////////////
 
-  WinShelloutProcessing::WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height): ShelloutProcessing(opts, scene, width, height)
+  WinShelloutProcessing::WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height, vfeSession *session): ShelloutProcessing(opts, scene, width, height)
   {
+    m_Session = session;
+    m_Event = lastShelloutEvent;
+    m_InProcessEvent = false;
     m_ProcessRunning = m_ProcessLetGo = false;
     m_ProcessId = m_LastError = m_ExitCode = 0;
     m_ProcessHandle = m_ThreadHandle = nullptr;
@@ -620,6 +623,7 @@ namespace vfePlatform
     {
       m_ProcessRunning = false;
       m_LastError = ERROR_INVALID_NAME;
+      ReportStartFailure();
       return false;
     }
 
@@ -655,8 +659,63 @@ namespace vfePlatform
       }
     }
     else
+    {
       m_LastError = GetLastError();
+      ReportStartFailure();
+    }
     return m_ProcessRunning || m_ProcessLetGo;
+  }
+
+  bool WinShelloutProcessing::ProcessEvent(shelloutEvent event)
+  {
+    // the core handles a pre-frame event as the pre-scene one until pre-scene has been seen
+    m_Event = HadPreScene() ? event : preScene;
+    m_InProcessEvent = true;
+    try
+    {
+      bool result = ShelloutProcessing::ProcessEvent(event);
+      m_InProcessEvent = false;
+      return result;
+    }
+    catch (...)
+    {
+      m_InProcessEvent = false;
+      throw;
+    }
+  }
+
+  // a program that could not be started is told to the user once, as a warning, whatever
+  // the return action does with the failure (the core keeps CollectCommand's text to itself).
+  // this runs on the thread that started the program, the session's worker thread.
+  void WinShelloutProcessing::ReportStartFailure(void)
+  {
+    if (m_Session == nullptr)
+      return;
+
+    // outside ProcessEvent, a program is started only by the core itself when a return action
+    // asks for the user-abort shell-out (the core sets exit code 2 first) or the fatal-error
+    // one (exit code 1)
+    shelloutEvent event = m_InProcessEvent ? m_Event : (exitCode == 2 ? userAbort : fatalError);
+
+    char *buffer = nullptr;
+    string reason;
+    if (FormatMessage (FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       nullptr,
+                       m_LastError,
+                       MAKELANGID (LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                       reinterpret_cast<char *>(&buffer),
+                       0,
+                       nullptr) != 0 && buffer != nullptr)
+    {
+      reason = buffer;
+      LocalFree (buffer);
+    }
+    boost::trim_right (reason);
+    if (reason.empty())
+      reason = "error " + std::to_string (m_LastError);
+    if (reason.back() != '.')
+      reason += '.';
+    m_Session->AppendWarningMessage ("Could not run the " + GetPhaseName (event) + " shell-out '" + m_Command + "': " + reason);
   }
 
   bool WinShelloutProcessing::CommandRunning(void)

@@ -48,11 +48,16 @@ namespace vfePlatform
   class WinShelloutProcessing: public pov_frontend::ShelloutProcessing
   {
   public:
-    WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height);
+    // session: where a program that could not be started is reported (may be null)
+    WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height, vfeSession *session = nullptr);
     virtual ~WinShelloutProcessing();
 
     virtual int ProcessID(void);
     virtual bool ShelloutsSupported(void) { return true; }
+
+    // notes which event is being handled, so that a program that cannot be started is
+    // reported with its phase
+    virtual bool ProcessEvent(shelloutEvent event);
 
   protected:
     virtual bool ExecuteCommand(const string& cmd, const string& params);
@@ -74,6 +79,14 @@ namespace vfePlatform
     unsigned long m_ExitCode;
     unsigned long m_LastError;
     unsigned long m_ProcessId;
+
+    // the session, and the event ProcessEvent is handling (m_InProcessEvent true while it does)
+    vfeSession *m_Session;
+    shelloutEvent m_Event;
+    bool m_InProcessEvent;
+
+    // the warning that the program of the current command could not be started
+    void ReportStartFailure(void);
 
   private:
     WinShelloutProcessing();
@@ -100,7 +113,7 @@ namespace vfePlatform
       virtual bool TestAccessAllowed(const Path& file, bool isWrite) const;
       virtual bool ListDirectory(const UCS2String& dir, vector<UCS2String>& names) const;
       virtual bool ImageOutputToStdoutSupported(void) const { return m_OptimizeForConsoleOutput; }
-      virtual ShelloutProcessing *CreateShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height) { return new WinShelloutProcessing(opts, scene, width, height); }
+      virtual ShelloutProcessing *CreateShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height) { return new WinShelloutProcessing(opts, scene, width, height, this); }
 
       virtual void Clear(bool Notify = true);
 
