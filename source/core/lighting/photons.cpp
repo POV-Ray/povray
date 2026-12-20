@@ -1478,23 +1478,22 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     // its rings of photons would reach out to that radius and the photon pass would never end, and its photon count
     // estimate would swamp every other target's. Where the caller gives the bounds of the scene's finite objects,
     // use the part of the target's box within them.
+    // (The corners are stored values, already rounded outwards, so taking the larger minimum and the smaller maximum
+    // needs no further rounding.)
     if ((finiteSceneBounds != nullptr) && Test_Flag(target, INFINITE_FLAG))
     {
-        BBoxVector3d lo, hi;
         for (int i = 0; i < 3; i ++)
         {
-            lo[i] = max(box.lowerLeft[i], finiteSceneBounds->lowerLeft[i]);
-            hi[i] = min(box.lowerLeft[i] + box.size[i], finiteSceneBounds->lowerLeft[i] + finiteSceneBounds->size[i]);
-            if (hi[i] < lo[i])
-                hi[i] = lo[i];
+            box.pmin[i] = max(box.pmin[i], finiteSceneBounds->pmin[i]);
+            box.pmax[i] = min(box.pmax[i], finiteSceneBounds->pmax[i]);
+            if (box.pmax[i] < box.pmin[i])
+                box.pmax[i] = box.pmin[i];
         }
-        box.lowerLeft = lo;
-        box.size = hi - lo;
     }
 
     // find bounding sphere based on bounding box
-    Vector3d v = Vector3d(box.size) / 2.0;
-    ctr = Vector3d(box.lowerLeft) + v;
+    Vector3d v = (Vector3d(box.pmax) - Vector3d(box.pmin)) / 2.0;
+    ctr = Vector3d(box.pmin) + v;
     rad = v.length();
 
     // find direction from object to bounding sphere
@@ -2665,32 +2664,24 @@ int LightTargetCombo::computeMergedFlags()
 bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bounds)
 {
     bool found = false;
-    BBoxVector3d lo, hi;
     for (vector<ObjectPtr>::const_iterator i = objects.begin(); i != objects.end(); i ++)
     {
-        if (Test_Flag(*i, INFINITE_FLAG) || ((*i)->Type & LIGHT_SOURCE_OBJECT))
+        if (Test_Flag(*i, INFINITE_FLAG) || ((*i)->Type & LIGHT_SOURCE_OBJECT) || (*i)->BBox.isEmpty())
             continue;
-        BBoxVector3d l = (*i)->BBox.lowerLeft;
-        BBoxVector3d h = l + (*i)->BBox.size;
         if (!found)
         {
-            lo = l;
-            hi = h;
+            bounds = (*i)->BBox;
             found = true;
         }
         else
         {
+            // (stored corners, already rounded outwards: their minimum and maximum need no further rounding)
             for (int k = 0; k < 3; k ++)
             {
-                lo[k] = min(lo[k], l[k]);
-                hi[k] = max(hi[k], h[k]);
+                bounds.pmin[k] = min(bounds.pmin[k], (*i)->BBox.pmin[k]);
+                bounds.pmax[k] = max(bounds.pmax[k], (*i)->BBox.pmax[k]);
             }
         }
-    }
-    if (found)
-    {
-        bounds.lowerLeft = lo;
-        bounds.size = hi - lo;
     }
     return found;
 }
