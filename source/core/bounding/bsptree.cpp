@@ -371,10 +371,14 @@ const size_t BSP_DIVIDE_CHUNK = 65536;
 // The functions that score split planes and share out the budget are compiled once, so that every
 // node is weighed by the same machine code, whichever job weighs it: with floating-point
 // optimisations, one expression compiled at two places can round differently, and move a node.
+// With GCC they are also compiled without the floating-point optimisations of -ffast-math, so that
+// the tree is the one that strict arithmetic builds (as with MSVC, where POV-Ray is compiled with
+// /fp:precise) and no longer depends on how the compiler happened to arrange the cost expression.
+// Not done for clang, which does not take the attribute.
 #if defined(_MSC_VER)
     #define BSP_NOINLINE __declspec(noinline)
 #elif defined(__GNUC__) && !defined(__clang__)
-    #define BSP_NOINLINE __attribute__((noinline, noclone))
+    #define BSP_NOINLINE __attribute__((noinline, noclone, optimize("no-fast-math", "fp-contract=off")))
 #elif defined(__GNUC__)
     #define BSP_NOINLINE __attribute__((noinline))
 #else
