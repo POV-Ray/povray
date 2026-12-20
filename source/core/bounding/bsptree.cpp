@@ -36,6 +36,7 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "core/bounding/bsptree.h"
 
+#include <cmath>
 #include <vector>
 #include <list>
 
@@ -69,6 +70,14 @@ namespace pov
 #define MISS_CHANCE         0.2f
 #define BSP_TOLERANCE       0.00001f
 
+// Unless the user sets a maximum depth, the tree gets no deeper than
+// AUTO_DEPTH_BASE + AUTO_DEPTH_FACTOR * log2(number of objects).
+#define AUTO_DEPTH_BASE     2.0f
+#define AUTO_DEPTH_FACTOR   1.2f
+
+// The tree holds no more than this many references to objects per object.
+#define MAX_OBJECT_REFS     32.0f
+
 const unsigned int NODE_PROGRESS_INTERVAL = 1000;
 
 // we allow the values to be set by users to promote experimentation with tree
@@ -84,12 +93,13 @@ const unsigned int NODE_PROGRESS_INTERVAL = 1000;
 //
 // NB all these values are declared const in the class definition
 BSPTree::BSPTree(unsigned int md, float oic, float bac, float cac, float mc) :
-    maxDepth((md == 0) || (md > MAX_BSP_TREE_LEVEL) ? MAX_BSP_TREE_LEVEL : md),
+    maxDepth(md > MAX_BSP_TREE_LEVEL ? MAX_BSP_TREE_LEVEL : md),
     objectIsectCost(oic == 0.0f ? OBJECT_ISECT_COST : oic),
     baseAccessCost(bac == 0.0f ? BASE_ACCESS_COST : bac),
     childAccessCost(cac == 0.0f ? CHILD_ACCESS_COST : cac),
     missChance(mc == 0.0f ? MISS_CHANCE + 1.0f : mc + 1.0f)
 {
+    depthLimit = (maxDepth == 0 ? MAX_BSP_TREE_LEVEL : maxDepth);
 }
 
 BSPTree::~BSPTree()
@@ -389,17 +399,17 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
 
     for(unsigned int axis = 0; axis < 3; axis++)
     {
-        float cmin = bbox.pmin[axis];
-        float cmax = bbox.pmax[axis];
-
         for(unsigned int i = 0; i < objects.size(); i++)
         {
-            float smin = objects.GetMin(axis, i) - BSP_TOLERANCE;
-            float smax = objects.GetMax(axis, i) + BSP_TOLERANCE;
+            float omin = objects.GetMin(axis, i);
+            float omax = objects.GetMax(axis, i);
 
-            // (if they are equal for our purpose we consider it outside)
-            if((smin >= cmax) || (smax <= cmin))
-                continue;
+            // Far from the origin single precision cannot hold the tolerance. There the
+            // next representable number is taken instead, so that every object reaches
+            // beyond its own bounds and none is thinner than nothing. Every object then
+            // overlaps the cell of the root node, and of each node it is put into.
+            float smin = min(omin - BSP_TOLERANCE, nextafterf(omin, float(-BOUND_HUGE)));
+            float smax = max(omax + BSP_TOLERANCE, nextafterf(omax, float(BOUND_HUGE)));
 
             splits[axis].push_back(Split(Split::Min, i, smin));
             splits[axis].push_back(Split(Split::Max, i, smax));
@@ -411,7 +421,19 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
         splitend[axis] = splits[axis].size();
     }
 
-    BuildRecursive(progress, 0, 0, (unsigned int) indices.size(), splitbegin, splitend, bbox, maxDepth);
+    // Unless the user sets a maximum depth, let it follow the number of objects. A tree that
+    // divides its objects evenly needs log2(objects) levels; the factor leaves room for the
+    // uneven divisions a good tree makes, and for cutting off empty space.
+    depthLimit = maxDepth;
+    if(depthLimit == 0)
+    {
+        float levels = AUTO_DEPTH_BASE + AUTO_DEPTH_FACTOR * (log(float(max(objects.size(), 1u))) / log(2.0f));
+
+        depthLimit = min((unsigned int) MAX_BSP_TREE_LEVEL, (unsigned int) ceil(levels));
+    }
+
+    BuildRecursive(progress, 0, 0, (unsigned int) indices.size(), splitbegin, splitend, bbox, depthLimit,
+                   double(MAX_OBJECT_REFS) * double(indices.size()));
 #endif
 
 #if BSP_WRITETREE
@@ -475,15 +497,21 @@ void BSPTree::clear()
 //
 // The node's objects are indices[indexbegin..indexend), in ascending order. For each axis,
 // splits[axis][splitbegin[axis]..splitend[axis]) holds the splits (the minimum and the maximum
-// side) of exactly those of the node's objects that overlap the node's cell along that axis,
-// sorted. An object that only touches the cell along an axis has no splits on that axis, but it
-// stays in the node unless that axis becomes the split axis.
+// side) of the node's objects, sorted. Every object of the node overlaps the node's cell on all
+// three axes: the splits are padded, and an object is only put into a child it reaches into.
+//
+// budget is the number of references to objects the subtree may hold. Splitting a node puts
+// the objects that cross the plane into both children; a plane is only a candidate if the node
+// can afford that, and the children share the node's budget in proportion to their objects.
+// Together with the depth limit this bounds the tree where objects overlap heavily: there the
+// cost function alone keeps finding a split worth making, down to cells that no ray is likely
+// to visit, and the tree outgrows the scene by orders of magnitude.
 //
 // The node's ranges are consumed: the left child's lists are formed in place and the right
 // child's lists are pushed onto the ends of the vectors, which thus work as stacks.
-void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel)
+void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel, double budget)
 {
-    maxTreeDepth = max(maxTreeDepth, maxDepth - maxlevel);
+    maxTreeDepth = max(maxTreeDepth, depthLimit - maxlevel);
 
     if((nodes.size() - lastProgressNodeCounter) > NODE_PROGRESS_INTERVAL)
     {
@@ -493,7 +521,7 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
 
 #if BSP_WRITETREE
     if (gFile != nullptr)
-        fprintf(gFile, "%*s", (maxDepth - maxlevel) * 2, "");
+        fprintf(gFile, "%*s", (depthLimit - maxlevel) * 2, "");
 #endif
 
     unsigned int cnt = indexend - indexbegin; // number of objects
@@ -511,7 +539,7 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
         nodes[inode].index = 0;
 
         emptyNodeCounter++;
-        treeDepthCounter += (maxDepth - maxlevel);
+        treeDepthCounter += (depthLimit - maxlevel);
         return;
     }
 
@@ -525,7 +553,7 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
             maxTreeDepthNodes++;
             objectsAtMaxDepthCounter += cnt;
         }
-        treeDepthCounter += (maxDepth - maxlevel);
+        treeDepthCounter += (depthLimit - maxlevel);
         return;
     }
 
@@ -583,24 +611,15 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
             size_t i = splitbegin[axis];
             size_t e = splitend[axis];
 
-            // Objects that only touch the cell have no splits here, so all splits up to the near
-            // side of the cell are minimum sides of objects that reach into the cell.
+            // Every object of the node overlaps the cell, so all splits up to the near side of
+            // the cell are minimum sides: these objects are in the cell from its near side on.
+            // NB each is counted once. The previous implementation counted an object that began
+            // before the cell twice, which made every split look dearer than it is and so held
+            // the tree back; the limits on depth and on references now do that deliberately.
             for(; (i < e) && (s[i].plane <= bmin); i++)
             {
                 pab++;
                 pb--;
-
-                if(s[i].plane < bmin)
-                {
-                    // definitely intersects a, may not intersect b
-                    // if it does intersect b then as it also intersects a, we need to add
-                    // one to the common count (pab) and decrement the right-only count (pb).
-                    // NB as the object has been counted as entering above already, this counts it
-                    // twice; that is what the previous implementation did, and it is kept here
-                    // to build the same tree.
-                    pab++;
-                    pb--;
-                }
             }
 
             // the splits inside the cell; none beyond the far side of the cell can be a candidate
@@ -622,7 +641,8 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
                 // NB cph has been pre-divided by 2 and missChance has had 1.0 added to it.
                 float cost = constcost + (objectIsectCost * (pab + (cph  * ((missChance * pa) + (missChance * pb))) + (cah * pa) + (cbh * pb)));
 
-                if(cost < bestcost)
+                // the node must be able to afford the objects that go into both children
+                if((cost < bestcost) && ((double(cnt) + double(pab)) <= budget))
                 {
                     bestcost = cost;
                     bestsplit = i;
@@ -642,7 +662,7 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
     {
         SetObjectNode(inode, indexbegin, indexend);
 
-        treeDepthCounter += (maxDepth - maxlevel);
+        treeDepthCounter += (depthLimit - maxlevel);
     }
     else // better split found, so create child nodes
     {
@@ -667,31 +687,26 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
             bestsplit++;
 
         // Find the side of each object from where its splits are: the splits before the mid-point
-        // belong to the left child, the others to the right child. An object without splits on
-        // this axis only touches the cell and ends up in neither child.
-        for(unsigned int i = indexbegin; i < indexend; i++)
-            sides[indices[i]] = 0;
-
+        // belong to the left child, the others to the right child.
+        //
+        // The mid-point goes between the maximum sides and the minimum sides at the split plane
+        // (in sorted order the maximum sides come first). An object that ends at the plane thus
+        // goes into the left child only and one that starts there into the right child only,
+        // whichever of them the best split happened to be found at.
         {
             const Split *s = splits[bestaxis].data();
 
-            // An object whose minimum side is at the split plane only touches the left child's
-            // cell, and one whose maximum side is there only touches the right child's cell.
-            // If it gets into that child at all, it must not take its splits on this axis along.
+            while((bestsplit < splitend[bestaxis]) && (s[bestsplit].plane == bestplane) && (s[bestsplit].se == Split::Max))
+                bestsplit++;
+            while((bestsplit > splitbegin[bestaxis]) && (s[bestsplit - 1].plane == bestplane) && (s[bestsplit - 1].se == Split::Min))
+                bestsplit--;
+
+            for(unsigned int i = indexbegin; i < indexend; i++)
+                sides[indices[i]] = 0;
             for(size_t i = splitbegin[bestaxis]; i < bestsplit; i++)
-            {
-                if(s[i].plane == bestplane)
-                    sides[s[i].index] |= (s[i].se == Split::Min ? (InLeft | NoLeftSplits) : (InLeft | NoRightSplits));
-                else
-                    sides[s[i].index] |= InLeft;
-            }
+                sides[s[i].index] |= InLeft;
             for(size_t i = bestsplit, e = splitend[bestaxis]; i < e; i++)
-            {
-                if(s[i].plane == bestplane)
-                    sides[s[i].index] |= (s[i].se == Split::Min ? (InRight | NoLeftSplits) : (InRight | NoRightSplits));
-                else
-                    sides[s[i].index] |= InRight;
-            }
+                sides[s[i].index] |= InRight;
         }
 
 #if BSP_WRITETREE
@@ -737,10 +752,6 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
                 Split s = sp[i];
                 unsigned int side = sides[s.index];
 
-                // (if they are equal for our purpose we consider it outside)
-                if(axis == bestaxis)
-                    side &= ~(side >> 2);
-
                 if((side & InRight) != 0)
                     sp.push_back(s);
                 if((side & InLeft) != 0)
@@ -750,16 +761,22 @@ void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsig
             rightsplitend[axis] = sp.size();
         }
 
+        // the children share the budget in proportion to their objects
+        double leftcount = double(leftend - indexbegin);
+        double rightcount = double(rightend - rightbegin);
+        double leftbudget = budget * (leftcount / (leftcount + rightcount));
+        double rightbudget = budget - leftbudget;
+
         // split left cell
         ptemp = cell.pmax[bestaxis];
         cell.pmax[bestaxis] = bestplane;
-        BuildRecursive(progress, ichild, indexbegin, leftend, splitbegin, leftsplitend, cell, maxlevel - 1);
+        BuildRecursive(progress, ichild, indexbegin, leftend, splitbegin, leftsplitend, cell, maxlevel - 1, leftbudget);
         cell.pmax[bestaxis] = ptemp;
 
         // split right cell
         ptemp = cell.pmin[bestaxis];
         cell.pmin[bestaxis] = bestplane;
-        BuildRecursive(progress, ichild + 1, rightbegin, rightend, rightsplitbegin, rightsplitend, cell, maxlevel - 1);
+        BuildRecursive(progress, ichild + 1, rightbegin, rightend, rightsplitbegin, rightsplitend, cell, maxlevel - 1, rightbudget);
         cell.pmin[bestaxis] = ptemp;
 
         // the efficiency of this code depends on the assumption that resize() does not

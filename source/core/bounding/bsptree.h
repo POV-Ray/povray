@@ -217,10 +217,8 @@ class BSPTree
         /// which child nodes an object goes into (per-object flags, only used while building tree)
         enum ChildSides
         {
-            InLeft        = 1, ///< object is in the left child
-            InRight       = 2, ///< object is in the right child
-            NoLeftSplits  = 4, ///< object only touches the left child's cell along the split axis
-            NoRightSplits = 8  ///< object only touches the right child's cell along the split axis
+            InLeft  = 1, ///< object is in the left child
+            InRight = 2  ///< object is in the right child
         };
 
         struct TraceStack
@@ -238,11 +236,13 @@ class BSPTree
         vector<Split> splits[3];
         /// child sides per object (only used while building tree)
         vector<unsigned char> sides;
+        /// max depth the tree is built with (<= MAX_BSP_TREE_LEVEL)
+        unsigned int depthLimit;
         /// lower left corner of bounding box
         Vector3d bmin;
         /// upper right corner of bounding box
         Vector3d bmax;
-        /// user-defined max depth (<= MAX_BSP_TREE_LEVEL)
+        /// user-defined max depth (<= MAX_BSP_TREE_LEVEL), or 0 to let it follow the number of objects
         const unsigned int maxDepth;
         /// user-defined object intersection cost
         const float objectIsectCost;
@@ -273,7 +273,7 @@ class BSPTree
         /// object index list (only used while building tree)
         vector<unsigned int> indices;
 
-        void BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel);
+        void BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel, double budget);
         void SetObjectNode(unsigned int inode, unsigned int indexbegin, unsigned int indexend);
 
         void ReadRecursive(const Progress& progress, FILE *infile, unsigned int inode, unsigned int level, unsigned int maxIndex);
