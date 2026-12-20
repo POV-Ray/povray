@@ -37,6 +37,7 @@
 
 #include <limits>
 #include <system_error>
+#include <vector>
 
 #include <windows.h>
 #include <winioctl.h>
@@ -613,9 +614,27 @@ namespace vfePlatform
     // while the program runs (POV-Ray 3.6 stopped waiting in that case; this does not).
     bool letGo = pov_frontend::NoShelloutWait();
 
-    shared_ptr<char> buf(new char[params.size() + 1]);
-    strcpy(buf.get(), params.c_str());
-    if ((m_ProcessRunning = CreateProcess(cmd.c_str(), buf.get(), nullptr, nullptr, false, 0, nullptr, nullptr, &startupInfo, &procInfo)))
+    // a double quote cannot be part of a file name on Windows, and would break the quoting
+    // below: such a command is reported as one that could not be started
+    if (cmd.find('"') != string::npos)
+    {
+      m_ProcessRunning = false;
+      m_LastError = ERROR_INVALID_NAME;
+      return false;
+    }
+
+    // the whole line is the command line and there is no application name, as up to POV-Ray
+    // 3.6: the program receives the parameters as its arguments (argv[1] on), and a program
+    // named without a folder or an extension is searched for, with .exe added, as Windows
+    // does for any command line. ExtractCommand has taken any quotes off the program; it is
+    // always put back in double quotes, so a path with spaces works. the parameters are
+    // passed as written.
+    string line = "\"" + cmd + "\"";
+    if (!params.empty())
+      line += " " + params;
+    std::vector<char> buf(line.begin(), line.end());
+    buf.push_back('\0');
+    if ((m_ProcessRunning = CreateProcess(nullptr, buf.data(), nullptr, nullptr, false, 0, nullptr, nullptr, &startupInfo, &procInfo)))
     {
       if (letGo)
       {
