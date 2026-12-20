@@ -276,9 +276,10 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
     // allocate memory that is going to be needed for building
     indices.reserve(objects.size() * 4); // can't tell what we need, but we'll start with object count * 4
     indices.resize(objects.size());
-    splits[X].resize(objects.size() * 2);
-    splits[Y].resize(objects.size() * 2);
-    splits[Z].resize(objects.size() * 2);
+    sides.resize(objects.size());
+    splits[X].reserve(objects.size() * 4); // two per object at the root, and about as many again further down
+    splits[Y].reserve(objects.size() * 4);
+    splits[Z].reserve(objects.size() * 4);
 
 #if BSP_WRITEBOUNDS || BSP_READNODES || BSP_WRITETREE
     string tempstr = UCS2toASCIIString(inputFile);
@@ -381,7 +382,36 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
     ReadRecursive(progress, infile, 0, 0, objects.size() - 1);
     fclose(infile);
 #else
-    BuildRecursive(progress, objects, 0, 0, (unsigned int) indices.size(), bbox, maxDepth);
+    // Create the splits of all objects and sort them, once. BuildRecursive hands every child node
+    // the splits of its objects in the same order, so no node ever needs to sort again.
+    size_t splitbegin[3];
+    size_t splitend[3];
+
+    for(unsigned int axis = 0; axis < 3; axis++)
+    {
+        float cmin = bbox.pmin[axis];
+        float cmax = bbox.pmax[axis];
+
+        for(unsigned int i = 0; i < objects.size(); i++)
+        {
+            float smin = objects.GetMin(axis, i) - BSP_TOLERANCE;
+            float smax = objects.GetMax(axis, i) + BSP_TOLERANCE;
+
+            // (if they are equal for our purpose we consider it outside)
+            if((smin >= cmax) || (smax <= cmin))
+                continue;
+
+            splits[axis].push_back(Split(Split::Min, i, smin));
+            splits[axis].push_back(Split(Split::Max, i, smax));
+        }
+
+        sort(splits[axis].begin(), splits[axis].end());
+
+        splitbegin[axis] = 0;
+        splitend[axis] = splits[axis].size();
+    }
+
+    BuildRecursive(progress, 0, 0, (unsigned int) indices.size(), splitbegin, splitend, bbox, maxDepth);
 #endif
 
 #if BSP_WRITETREE
@@ -393,9 +423,11 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
 #endif
 
     // memory was only needed for building
-    splits[X].clear();
-    splits[Y].clear();
-    splits[Z].clear();
+    // (swap rather than clear, as clear does not release the allocation)
+    vector<Split>().swap(splits[X]);
+    vector<Split>().swap(splits[Y]);
+    vector<Split>().swap(splits[Z]);
+    vector<unsigned char>().swap(sides);
 
     progress((unsigned int) nodes.size());
 
@@ -430,7 +462,7 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
     tmpnodes.swap(nodes);
     nodes = tmpnodes;
 
-    indices.clear();
+    vector<unsigned int>().swap(indices);
 }
 
 void BSPTree::clear()
@@ -439,7 +471,17 @@ void BSPTree::clear()
     lists.clear();
 }
 
-void BSPTree::BuildRecursive(const Progress& progress, const Objects& objects, unsigned int inode, unsigned int indexbegin, unsigned int indexend, MinMaxBoundingBox& cell, unsigned int maxlevel)
+// Build the subtree of a node.
+//
+// The node's objects are indices[indexbegin..indexend), in ascending order. For each axis,
+// splits[axis][splitbegin[axis]..splitend[axis]) holds the splits (the minimum and the maximum
+// side) of exactly those of the node's objects that overlap the node's cell along that axis,
+// sorted. An object that only touches the cell along an axis has no splits on that axis, but it
+// stays in the node unless that axis becomes the split axis.
+//
+// The node's ranges are consumed: the left child's lists are formed in place and the right
+// child's lists are pushed onto the ends of the vectors, which thus work as stacks.
+void BSPTree::BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel)
 {
     maxTreeDepth = max(maxTreeDepth, maxDepth - maxlevel);
 
@@ -487,9 +529,8 @@ void BSPTree::BuildRecursive(const Progress& progress, const Objects& objects, u
         return;
     }
 
-    unsigned int bestscnt = 0;
     unsigned int bestaxis = Node::NoAxis;
-    unsigned int bestsplit = 0;
+    size_t bestsplit = 0;
 
     // baseAccessCost is TK1 in Eric's article
     // objectIsectCost is TP in Eric's article
@@ -538,60 +579,57 @@ void BSPTree::BuildRecursive(const Progress& progress, const Objects& objects, u
             // doing it multiple times in the below loop.
             cph *= 0.5;
 
-            unsigned int scnt = 0;
-            for(unsigned int i = indexbegin; i < indexend; i++)
+            const Split *s = splits[axis].data();
+            size_t i = splitbegin[axis];
+            size_t e = splitend[axis];
+
+            // Objects that only touch the cell have no splits here, so all splits up to the near
+            // side of the cell are minimum sides of objects that reach into the cell.
+            for(; (i < e) && (s[i].plane <= bmin); i++)
             {
-                float smin = objects.GetMin(axis, indices[i]) - BSP_TOLERANCE;
-                float smax = objects.GetMax(axis, indices[i]) + BSP_TOLERANCE;
+                pab++;
+                pb--;
 
-                // (if they are equal for our purpose we consider it outside)
-                if((smin >= bmax) || (smax <= bmin))
-                    continue ;
-
-                if(smin < bmin)
+                if(s[i].plane < bmin)
                 {
                     // definitely intersects a, may not intersect b
                     // if it does intersect b then as it also intersects a, we need to add
                     // one to the common count (pab) and decrement the right-only count (pb).
+                    // NB as the object has been counted as entering above already, this counts it
+                    // twice; that is what the previous implementation did, and it is kept here
+                    // to build the same tree.
                     pab++;
                     pb--;
                 }
-                splits[axis][scnt++] = Split(Split::Min, indices[i], smin);
-                splits[axis][scnt++] = Split(Split::Max, indices[i], smax);
             }
 
-            sort(splits[axis].begin(), splits[axis].begin() + scnt);
-
-            for(unsigned int i = 0; i < scnt; i++)
+            // the splits inside the cell; none beyond the far side of the cell can be a candidate
+            for(; (i < e) && (s[i].plane < bmax); i++)
             {
-                float plane = splits[axis][i].plane;
+                float plane = s[i].plane;
 
-                if(splits[axis][i].se == Split::Max) // leaving object
+                if(s[i].se == Split::Max) // leaving object
                 {
                     pa++;
                     pab--;
                 }
 
-                if((plane > bmin) && (plane < bmax))
+                float r = (plane - cell.pmin[axis]) * relmul; // range 0.0 (close boundary) to 1.0 (far boundary)
+                float cah = r * chmul;                        // chance of 'a' hit
+                float cbh = (1.0f - r) * chmul;               // chance of 'b' hit
+
+                // cost function as presented in Ray Tracing News Vol. 17 No. 1 by Eric Haines [trf]
+                // NB cph has been pre-divided by 2 and missChance has had 1.0 added to it.
+                float cost = constcost + (objectIsectCost * (pab + (cph  * ((missChance * pa) + (missChance * pb))) + (cah * pa) + (cbh * pb)));
+
+                if(cost < bestcost)
                 {
-                    float r = (plane - cell.pmin[axis]) * relmul; // range 0.0 (close boundary) to 1.0 (far boundary)
-                    float cah = r * chmul;                        // chance of 'a' hit
-                    float cbh = (1.0f - r) * chmul;               // chance of 'b' hit
-
-                    // cost function as presented in Ray Tracing News Vol. 17 No. 1 by Eric Haines [trf]
-                    // NB cph has been pre-divided by 2 and missChance has had 1.0 added to it.
-                    float cost = constcost + (objectIsectCost * (pab + (cph  * ((missChance * pa) + (missChance * pb))) + (cah * pa) + (cbh * pb)));
-
-                    if(cost < bestcost)
-                    {
-                        bestcost = cost;
-                        bestsplit = i;
-                        bestaxis = axis;
-                        bestscnt = scnt;
-                    }
+                    bestcost = cost;
+                    bestsplit = i;
+                    bestaxis = axis;
                 }
 
-                if(splits[axis][i].se == Split::Min) // entering object
+                if(s[i].se == Split::Min) // entering object
                 {
                     pab++;
                     pb--;
@@ -628,10 +666,33 @@ void BSPTree::BuildRecursive(const Progress& progress, const Objects& objects, u
         if(splits[bestaxis][bestsplit].se == Split::Max)
             bestsplit++;
 
-        // reorder indices to find objects completely in one child
-        Split::CompareIndex ci;
-        sort(splits[bestaxis].begin(), splits[bestaxis].begin() + bestsplit, ci);
-        sort(splits[bestaxis].begin() + bestsplit, splits[bestaxis].begin() + bestscnt, ci);
+        // Find the side of each object from where its splits are: the splits before the mid-point
+        // belong to the left child, the others to the right child. An object without splits on
+        // this axis only touches the cell and ends up in neither child.
+        for(unsigned int i = indexbegin; i < indexend; i++)
+            sides[indices[i]] = 0;
+
+        {
+            const Split *s = splits[bestaxis].data();
+
+            // An object whose minimum side is at the split plane only touches the left child's
+            // cell, and one whose maximum side is there only touches the right child's cell.
+            // If it gets into that child at all, it must not take its splits on this axis along.
+            for(size_t i = splitbegin[bestaxis]; i < bestsplit; i++)
+            {
+                if(s[i].plane == bestplane)
+                    sides[s[i].index] |= (s[i].se == Split::Min ? (InLeft | NoLeftSplits) : (InLeft | NoRightSplits));
+                else
+                    sides[s[i].index] |= InLeft;
+            }
+            for(size_t i = bestsplit, e = splitend[bestaxis]; i < e; i++)
+            {
+                if(s[i].plane == bestplane)
+                    sides[s[i].index] |= (s[i].se == Split::Min ? (InRight | NoLeftSplits) : (InRight | NoRightSplits));
+                else
+                    sides[s[i].index] |= InRight;
+            }
+        }
 
 #if BSP_WRITETREE
         if (gFile != nullptr)
@@ -643,39 +704,70 @@ void BSPTree::BuildRecursive(const Progress& progress, const Objects& objects, u
         }
 #endif
 
-        unsigned int begin = (unsigned int) indices.size();
-        for (vector<Split>::iterator it = splits[bestaxis].begin(), en = it + bestsplit; it != en; )
+        // Divide the objects: the left child's list replaces this node's list in place, the right
+        // child's list goes onto the end. Both stay in ascending order.
+        // NB push_back may move the vector, so no pointers or iterators are kept here.
+        unsigned int leftend = indexbegin;
+        unsigned int rightbegin = (unsigned int) indices.size();
+        for(unsigned int i = indexbegin; i < indexend; i++)
         {
-            unsigned int index = it++->index;
-            indices.push_back(index);
-            if((it != en) && (it->index == index)) // keep only once if completely in child
-                it++;
+            unsigned int index = indices[i];
+            unsigned int side = sides[index];
+
+            if((side & InRight) != 0)
+                indices.push_back(index);
+            if((side & InLeft) != 0)
+                indices[leftend++] = index;
         }
-        unsigned int middle = (unsigned int) indices.size();
-        for (vector<Split>::iterator it = splits[bestaxis].begin() + bestsplit, en = splits[bestaxis].begin() + bestscnt; it != en; )
+        unsigned int rightend = (unsigned int) indices.size();
+
+        // Divide the splits of each axis the same way. A list that is filtered stays sorted.
+        size_t leftsplitend[3];
+        size_t rightsplitbegin[3];
+        size_t rightsplitend[3];
+
+        for(unsigned int axis = 0; axis < 3; axis++)
         {
-            unsigned int index = it++->index;
-            indices.push_back(index);
-            if((it != en) && (it->index == index)) // keep only once if completely in child
-                it++;
+            vector<Split>& sp = splits[axis];
+            size_t lend = splitbegin[axis];
+
+            rightsplitbegin[axis] = sp.size();
+            for(size_t i = splitbegin[axis], e = splitend[axis]; i < e; i++)
+            {
+                Split s = sp[i];
+                unsigned int side = sides[s.index];
+
+                // (if they are equal for our purpose we consider it outside)
+                if(axis == bestaxis)
+                    side &= ~(side >> 2);
+
+                if((side & InRight) != 0)
+                    sp.push_back(s);
+                if((side & InLeft) != 0)
+                    sp[lend++] = s;
+            }
+            leftsplitend[axis] = lend;
+            rightsplitend[axis] = sp.size();
         }
-        unsigned int end = (unsigned int) indices.size();
 
         // split left cell
         ptemp = cell.pmax[bestaxis];
         cell.pmax[bestaxis] = bestplane;
-        BuildRecursive(progress, objects, ichild, begin, middle, cell, maxlevel - 1);
+        BuildRecursive(progress, ichild, indexbegin, leftend, splitbegin, leftsplitend, cell, maxlevel - 1);
         cell.pmax[bestaxis] = ptemp;
 
         // split right cell
         ptemp = cell.pmin[bestaxis];
         cell.pmin[bestaxis] = bestplane;
-        BuildRecursive(progress, objects, ichild + 1, middle, end, cell, maxlevel - 1);
+        BuildRecursive(progress, ichild + 1, rightbegin, rightend, rightsplitbegin, rightsplitend, cell, maxlevel - 1);
         cell.pmin[bestaxis] = ptemp;
 
         // the efficiency of this code depends on the assumption that resize() does not
         // de-allocate memory when truncating a vector.
-        indices.resize(begin);
+        indices.resize(rightbegin);
+        splits[X].resize(rightsplitbegin[X]);
+        splits[Y].resize(rightsplitbegin[Y]);
+        splits[Z].resize(rightsplitbegin[Z]);
     }
 }
 

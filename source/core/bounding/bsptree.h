@@ -199,12 +199,28 @@ class BSPTree
             inline Split() : se(Min), index(0), plane(0.0f) { }
             inline Split(Side s, unsigned int i, float p) : se(s), index(i), plane(p) { }
 
-            inline bool operator<(const Split& r) const { return (plane < r.plane); }
-
-            struct CompareIndex
+            /// Total order: by plane, then object ends before object starts, then by object index.
+            ///
+            /// At equal planes the ends come first so that the cost function sees the split that
+            /// separates an object ending at a plane from one starting at it. As the order is total,
+            /// the sorted sequence, and with it the tree, does not depend on the sort algorithm.
+            inline bool operator<(const Split& r) const
             {
-                inline bool operator()(const Split& left, const Split& right) const { return (left.index < right.index); }
-            };
+                if(plane != r.plane)
+                    return (plane < r.plane);
+                if(se != r.se)
+                    return (se > r.se);
+                return (index < r.index);
+            }
+        };
+
+        /// which child nodes an object goes into (per-object flags, only used while building tree)
+        enum ChildSides
+        {
+            InLeft        = 1, ///< object is in the left child
+            InRight       = 2, ///< object is in the right child
+            NoLeftSplits  = 4, ///< object only touches the left child's cell along the split axis
+            NoRightSplits = 8  ///< object only touches the right child's cell along the split axis
         };
 
         struct TraceStack
@@ -218,8 +234,10 @@ class BSPTree
         vector<Node> nodes;
         /// array of all object pointer lists
         vector<unsigned int> lists;
-        /// splits, only used while building tree
+        /// splits per axis, kept sorted and used as a stack (only used while building tree)
         vector<Split> splits[3];
+        /// child sides per object (only used while building tree)
+        vector<unsigned char> sides;
         /// lower left corner of bounding box
         Vector3d bmin;
         /// upper right corner of bounding box
@@ -255,7 +273,7 @@ class BSPTree
         /// object index list (only used while building tree)
         vector<unsigned int> indices;
 
-        void BuildRecursive(const Progress& progress, const Objects& objects, unsigned int inode, unsigned int indexbegin, unsigned int indexend, MinMaxBoundingBox& cell, unsigned int maxlevel);
+        void BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel);
         void SetObjectNode(unsigned int inode, unsigned int indexbegin, unsigned int indexend);
 
         void ReadRecursive(const Progress& progress, FILE *infile, unsigned int inode, unsigned int level, unsigned int maxIndex);
