@@ -616,8 +616,8 @@ class BSPTree::Build::SortJob : public Job
                 // next representable number is taken instead, so that every object reaches
                 // beyond its own bounds and none is thinner than nothing. Every object then
                 // overlaps the cell of the root node, and of each node it is put into.
-                float smin = min(omin - BSP_TOLERANCE, nextafterf(omin, float(-BOUND_HUGE)));
-                float smax = max(omax + BSP_TOLERANCE, nextafterf(omax, float(BOUND_HUGE)));
+                float smin = min(omin - BSP_TOLERANCE, nextafterf(omin, -std::numeric_limits<float>::max()));
+                float smax = max(omax + BSP_TOLERANCE, nextafterf(omax, std::numeric_limits<float>::max()));
 
                 splits[size_t(i) * 2] = Split(Split::Min, i, smin);
                 splits[size_t(i) * 2 + 1] = Split(Split::Max, i, smax);
