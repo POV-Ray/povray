@@ -46,7 +46,7 @@
 #include "base/pov_err.h"
 
 #include "core/render/ray.h"
-#include "core/shape/box.h"
+#include "core/scene/object.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -83,6 +83,14 @@ namespace pov
 
 const unsigned int NODE_PROGRESS_INTERVAL = 1000;
 
+// Pad a bound outwards. Far from the origin single precision cannot hold the tolerance, so
+// there the next representable number is taken instead (the next towards the largest number
+// there is, whatever the size of the bound): every padded bound lies strictly beyond the bound
+// it pads. The splits of the objects and the box around the whole tree are padded alike, so
+// that the root box is the union of the objects' padded boxes.
+static inline float PadDown(float v) { return min(v - BSP_TOLERANCE, nextafterf(v, -std::numeric_limits<float>::max())); }
+static inline float PadUp(float v)   { return max(v + BSP_TOLERANCE, nextafterf(v, std::numeric_limits<float>::max())); }
+
 // we allow the values to be set by users to promote experimentation with tree
 // building. at a later date we may remove this facility since using compile-time
 // constants is more efficient.
@@ -113,18 +121,46 @@ BSPTree::~BSPTree()
 static FILE *gFile = nullptr;
 #endif
 
-bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist)
+// The traversal misses no object whose padded box the ray passes through at a depth from mindist to
+// maxdist: every distance along the ray, at the root box and at each split, is computed by the same
+// expression (bound - origin) * inverse direction, in double, and the loop compares and stores those
+// very numbers. That expression is monotone in the bound, so a ray parameter on one side of a plane
+// stays on that side of every padded bound beyond it; its error, about 3e-16 times the distance, is
+// far below the padding (see the review's trav/DESIGN.md). Do not rewrite it as plane * inverse -
+// origin * inverse, and do not store the distances in float: either breaks the argument.
+bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist, double mindist)
 {
     TraceStack tstack[MAX_BSP_TREE_LEVEL];
     Vector3d rayorigin(ray.GetOrigin());
     Vector3d raydir(ray.GetDirection());
-    Vector3d invraydir(Vector3d(1.0) / raydir);
-    double rentry, rexit;
-    int ignore1, ignore2;
+    Vector3d invraydir(Vector3d(1.0) / raydir); // +/- infinity for a zero component, as intended
+    double rentry = mindist; // never negative: the loop relies on it
+    double rexit = maxdist;  // no hit beyond maxdist can be accepted
     unsigned int tstackpos = 0;
 
-    if (Box::Intersect(ray, nullptr, bmin, bmax, &rentry, &rexit, &ignore1, &ignore2) == false)
-        return false; // no objects hit
+    // clip the ray to the padded box around all objects, with the expression the splits use
+    for(unsigned int axis = 0; axis < 3; axis++)
+    {
+        if(raydir[axis] != 0.0)
+        {
+            double t0 = (bmin[axis] - rayorigin[axis]) * invraydir[axis];
+            double t1 = (bmax[axis] - rayorigin[axis]) * invraydir[axis];
+
+            if(invraydir[axis] < 0.0)
+                std::swap(t0, t1);
+
+            // plain comparisons rather than min and max, so that a NaN changes nothing
+            if(t0 > rentry)
+                rentry = t0;
+            if(t1 < rexit)
+                rexit = t1;
+        }
+        else if((rayorigin[axis] < bmin[axis]) || (rayorigin[axis] > bmax[axis]))
+            return false; // parallel to this axis and outside the box: no objects hit
+    }
+
+    if(!(rentry <= rexit))
+        return false; // misses the box, or leaves it before mindist: no objects hit
 
     unsigned int inode = 0;
 
@@ -134,33 +170,42 @@ bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox
         if(nodes[inode].type == Node::Split)
         {
             unsigned int axis = nodes[inode].data;
-            unsigned int ileft = nodes[inode].index;
-            unsigned int iright = ileft + 1;
-            float plane = nodes[inode].plane;
-            float rdist = (plane - rayorigin[axis]) * invraydir[axis];
+            unsigned int inear = nodes[inode].index; // the left child, below the plane
+            unsigned int ifar = inear + 1;           // the right child, above it
+            double d = double(nodes[inode].plane) - rayorigin[axis];
 
-            // decide which child to descend into
-            if((rayorigin[axis] > plane) || ((rdist == 0.0f) && (raydir[axis] < 0)))
-                std::swap(ileft, iright);
+            if(d == 0.0)
+            {
+                // The origin is in the plane: at every depth beyond it the ray is on the side it moves
+                // to. A ray that stays in the plane is inside the padded box of an object only if that
+                // box reaches across the plane, and such an object is in both children.
+                inode = (raydir[axis] > 0.0 ? ifar : inear);
+                continue;
+            }
+
+            // not NaN, as d is not zero; one subtraction, then one multiplication
+            double rdist = d * invraydir[axis];
+
+            // the near child is the one on the side of the origin
+            if(d < 0.0)
+                std::swap(inear, ifar);
 
             // determine which child is next
-            if((rdist < 0.0f) || (rdist > rexit))
-                inode = ileft;
-            else if(rdist < rentry)
-                inode = iright;
-            // if both children are intersected, remember one and continue with the other
-            else
+            if(rdist < rentry)
+                inode = (rdist < 0.0 ? inear : ifar); // plane behind the origin: never crossed; else crossed before entry
+            else if(rdist <= rexit)
             {
-                // remember right child
-                tstack[tstackpos].inode = iright;
+                // both children are intersected: remember the far one and continue with the near one
+                tstack[tstackpos].inode = ifar;
                 tstack[tstackpos].rentry = rdist;
                 tstack[tstackpos].rexit = rexit;
                 tstackpos++;
 
-                // continue with left child
-                inode = ileft;
+                inode = inear;
                 rexit = rdist;
             }
+            else
+                inode = inear; // plane beyond the exit
         }
         else
         {
@@ -612,12 +657,11 @@ class BSPTree::Build::SortJob : public Job
                 float omin = bounds[size_t(i) * 6 + axis];
                 float omax = bounds[size_t(i) * 6 + 3 + axis];
 
-                // Far from the origin single precision cannot hold the tolerance. There the
-                // next representable number is taken instead, so that every object reaches
-                // beyond its own bounds and none is thinner than nothing. Every object then
-                // overlaps the cell of the root node, and of each node it is put into.
-                float smin = min(omin - BSP_TOLERANCE, nextafterf(omin, -std::numeric_limits<float>::max()));
-                float smax = max(omax + BSP_TOLERANCE, nextafterf(omax, std::numeric_limits<float>::max()));
+                // Padded so that every object reaches beyond its own bounds and none is thinner
+                // than nothing. Every object then overlaps the cell of the root node, and of each
+                // node it is put into.
+                float smin = PadDown(omin);
+                float smax = PadUp(omax);
 
                 splits[size_t(i) * 2] = Split(Split::Min, i, smin);
                 splits[size_t(i) * 2 + 1] = Split(Split::Max, i, smax);
@@ -1327,9 +1371,11 @@ void BSPTree::build(const Progress& progress, Executor& executor, const Objects&
     }
 #endif
 
-    // remember bounding box for intersection testing
-    bmin = Vector3d(bbox.pmin[X], bbox.pmin[Y], bbox.pmin[Z]);
-    bmax = Vector3d(bbox.pmax[X], bbox.pmax[Y], bbox.pmax[Z]);
+    // remember the box for intersection testing, padded as the splits are; the padding is monotone,
+    // so the padded box around all objects is the box around all padded objects (the build itself
+    // keeps the unpadded box as the cell of the root node)
+    bmin = Vector3d(PadDown(bbox.pmin[X]), PadDown(bbox.pmin[Y]), PadDown(bbox.pmin[Z]));
+    bmax = Vector3d(PadUp(bbox.pmax[X]), PadUp(bbox.pmax[Y]), PadUp(bbox.pmax[Z]));
 
 #if BSP_WRITETREE
     // NB with more than one thread, the lines of different subtrees are interleaved
