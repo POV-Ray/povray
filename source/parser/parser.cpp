@@ -8226,12 +8226,12 @@ ObjectPtr Parser::Parse_Object_Mods (ObjectPtr Object)
         {
             if(!Test_Flag((*Sib), INVERTED_FLAG))
             {
-                Min[X] = max(Min[X], (DBL)((*Sib)->BBox.lowerLeft[X]));
-                Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.lowerLeft[Y]));
-                Min[Z] = max(Min[Z], (DBL)((*Sib)->BBox.lowerLeft[Z]));
-                Max[X] = min(Max[X], (DBL)((*Sib)->BBox.lowerLeft[X] + (*Sib)->BBox.size[X]));
-                Max[Y] = min(Max[Y], (DBL)((*Sib)->BBox.lowerLeft[Y] + (*Sib)->BBox.size[Y]));
-                Max[Z] = min(Max[Z], (DBL)((*Sib)->BBox.lowerLeft[Z] + (*Sib)->BBox.size[Z]));
+                Min[X] = max(Min[X], (DBL)((*Sib)->BBox.pmin[X]));
+                Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.pmin[Y]));
+                Min[Z] = max(Min[Z], (DBL)((*Sib)->BBox.pmin[Z]));
+                Max[X] = min(Max[X], (DBL)((*Sib)->BBox.pmax[X]));
+                Max[Y] = min(Max[Y], (DBL)((*Sib)->BBox.pmax[Y]));
+                Max[Z] = min(Max[Z], (DBL)((*Sib)->BBox.pmax[Z]));
             }
         }
 
@@ -8266,12 +8266,12 @@ ObjectPtr Parser::Parse_Object_Mods (ObjectPtr Object)
         {
             if(!Test_Flag((*Sib), INVERTED_FLAG))
             {
-                Min[X] = max(Min[X], (DBL)((*Sib)->BBox.lowerLeft[X]));
-                Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.lowerLeft[Y]));
-                Min[Z] = max(Min[Z], (DBL)((*Sib)->BBox.lowerLeft[Z]));
-                Max[X] = min(Max[X], (DBL)((*Sib)->BBox.lowerLeft[X] + (*Sib)->BBox.size[X]));
-                Max[Y] = min(Max[Y], (DBL)((*Sib)->BBox.lowerLeft[Y] + (*Sib)->BBox.size[Y]));
-                Max[Z] = min(Max[Z], (DBL)((*Sib)->BBox.lowerLeft[Z] + (*Sib)->BBox.size[Z]));
+                Min[X] = max(Min[X], (DBL)((*Sib)->BBox.pmin[X]));
+                Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.pmin[Y]));
+                Min[Z] = max(Min[Z], (DBL)((*Sib)->BBox.pmin[Z]));
+                Max[X] = min(Max[X], (DBL)((*Sib)->BBox.pmax[X]));
+                Max[Y] = min(Max[Y], (DBL)((*Sib)->BBox.pmax[Y]));
+                Max[Z] = min(Max[Z], (DBL)((*Sib)->BBox.pmax[Z]));
             }
         }
 

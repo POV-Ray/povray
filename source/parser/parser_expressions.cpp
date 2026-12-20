@@ -1241,7 +1241,7 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                         CASE (OBJECT_ID_TOKEN)
                             Object = reinterpret_cast<ObjectPtr>(Token.Data);
                             if ( Object )
-                                Vect = Vector3d(Object->BBox.lowerLeft);
+                                Vect = Vector3d(Object->BBox.pmin);
                         END_CASE
 
                         OTHERWISE
@@ -1259,7 +1259,7 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                         CASE (OBJECT_ID_TOKEN)
                             Object = reinterpret_cast<ObjectPtr>(Token.Data);
                             if ( Object )
-                                Vect = Vector3d(Object->BBox.lowerLeft+Object->BBox.size);
+                                Vect = Vector3d(Object->BBox.pmax);
                         END_CASE
 
                         // JN2007: Image map dimensions:

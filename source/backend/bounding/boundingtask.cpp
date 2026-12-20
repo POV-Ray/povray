@@ -101,12 +101,12 @@ class SceneObjects : public BSPTree::Objects
 
         virtual float GetMin(unsigned int axis, unsigned int i) const
         {
-            return finite[i]->BBox.lowerLeft[axis];
+            return finite[i]->BBox.pmin[axis];
         }
 
         virtual float GetMax(unsigned int axis, unsigned int i) const
         {
-            return (finite[i]->BBox.lowerLeft[axis] + finite[i]->BBox.size[axis]);
+            return finite[i]->BBox.pmax[axis];
         }
 };
 

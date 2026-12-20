@@ -817,22 +817,10 @@ void Polygon::Compute_BBox()
 
     Make_BBox_from_min_max(BBox, Min, Max);
 
-    if (fabs(BBox.size[X]) < SMALL_TOLERANCE)
+    for (int axis = X; axis <= Z; axis++)
     {
-        BBox.lowerLeft[X] -= SMALL_TOLERANCE;
-        BBox.size[X]    += 2.0 * SMALL_TOLERANCE;
-    }
-
-    if (fabs(BBox.size[Y]) < SMALL_TOLERANCE)
-    {
-        BBox.lowerLeft[Y] -= SMALL_TOLERANCE;
-        BBox.size[Y]    += 2.0 * SMALL_TOLERANCE;
-    }
-
-    if (fabs(BBox.size[Z]) < SMALL_TOLERANCE)
-    {
-        BBox.lowerLeft[Z] -= SMALL_TOLERANCE;
-        BBox.size[Z]    += 2.0 * SMALL_TOLERANCE;
+        if (fabs(DBL(BBox.pmax[axis]) - DBL(BBox.pmin[axis])) < SMALL_TOLERANCE)
+            Store_BBox_Axis(BBox, axis, DBL(BBox.pmin[axis]) - SMALL_TOLERANCE, DBL(BBox.pmax[axis]) + SMALL_TOLERANCE);
     }
 }
 
