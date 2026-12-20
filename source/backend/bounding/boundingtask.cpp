@@ -39,12 +39,15 @@
 #include "backend/bounding/boundingtask.h"
 
 // Standard C++ header files
+#include <deque>
+#include <exception>
 #include <set>
 
 // Boost header files
 #include <boost/bind.hpp>
 #if POV_MULTITHREADED
 #include <boost/thread.hpp>
+#include <boost/thread/condition.hpp>
 #endif
 
 // POV-Ray header files (core module)
@@ -65,6 +68,9 @@
 
 namespace pov
 {
+
+// The BSP tree build uses no more than one thread per this many finite objects.
+const unsigned int BSP_OBJECTS_PER_THREAD = 2048;
 
 class SceneObjects : public BSPTree::Objects
 {
@@ -145,10 +151,424 @@ class BSPProgress : public BSPTree::Progress
         BSPProgress();
 };
 
-BoundingTask::BoundingTask(shared_ptr<BackendSceneData> sd, unsigned int bt, size_t seed) :
+/// Runs the jobs of the BSP tree build in the calling thread, one after the other.
+class BSPSerialBuild : public BSPTree::Executor
+{
+    public:
+        BSPSerialBuild() : nodes(0), aborted(false) { }
+
+        virtual unsigned int Threads() const { return 1; }
+
+        virtual void Spawn(BSPTree::Job *job)
+        {
+            if(aborted == false)
+                spawned.push_back(job);
+        }
+
+        virtual void RunAll(unsigned int thread, BSPTree::Job **jobs, unsigned int count)
+        {
+            for(unsigned int i = 0; (i < count) && (aborted == false); i++)
+                Execute(jobs[i], thread);
+        }
+
+        virtual void WaitAll(const BSPTree::Progress& progress)
+        {
+            while(spawned.empty() == false)
+            {
+                BSPTree::Job *job = spawned.back();
+
+                spawned.pop_back();
+                Execute(job, 0);
+                if(aborted == false)
+                    progress(nodes);
+            }
+
+            if(exception)
+            {
+                std::exception_ptr e(exception);
+
+                exception = nullptr;
+                std::rethrow_exception(e);
+            }
+        }
+
+        virtual bool Aborted() const { return aborted; }
+
+        virtual void AddNodes(unsigned int count) { nodes += count; }
+
+    private:
+        vector<BSPTree::Job *> spawned;
+        unsigned int nodes;
+        bool aborted;
+        std::exception_ptr exception;
+
+        void Execute(BSPTree::Job *job, unsigned int thread)
+        {
+            try
+            {
+                job->Run(thread);
+            }
+            catch(...)
+            {
+                if(!exception)
+                    exception = std::current_exception();
+                aborted = true;
+                spawned.clear();
+            }
+        }
+};
+
+/// Runs the jobs of the BSP tree build on a pool of threads, the calling thread (thread 0) included.
+///
+/// Jobs handed to RunAll are urgent: a thread waiting for them is in the middle of a job. Every
+/// thread looking for work takes urgent jobs first, then spawned jobs (newest first, which keeps
+/// the build depth first and its memory small). A thread waiting in RunAll runs only urgent jobs,
+/// as the job it is in the middle of may be using that thread's scratch memory.
+///
+/// A job that throws aborts the build: the first exception is kept, the queued jobs are dropped,
+/// and WaitAll rethrows it once no job is running. So does an exception from the progress call on
+/// thread 0 (that is how a stop request arrives).
+class BoundingTask::BSPBuildPool : public BSPTree::Executor
+{
+    public:
+        BSPBuildPool(BoundingTask& t, unsigned int threads);
+        virtual ~BSPBuildPool();
+
+        virtual unsigned int Threads() const { return threadCount; }
+        virtual void Spawn(BSPTree::Job *job);
+        virtual void RunAll(unsigned int thread, BSPTree::Job **jobs, unsigned int count);
+        virtual void WaitAll(const BSPTree::Progress& progress);
+        virtual bool Aborted() const;
+        virtual void AddNodes(unsigned int count);
+
+    private:
+        struct Group
+        {
+            unsigned int remaining;
+        };
+
+        struct UrgentJob
+        {
+            BSPTree::Job *job;
+            Group *group;
+        };
+
+        BoundingTask& task;
+        unsigned int threadCount;
+        vector<boost::thread *> workers;
+        mutable boost::mutex mutex;
+        /// workers and thread 0 wait here for jobs (and thread 0 for the end of the build)
+        boost::condition workCondition;
+        /// threads in RunAll wait here for their jobs to finish
+        boost::condition groupCondition;
+        std::deque<UrgentJob> urgent;
+        vector<BSPTree::Job *> spawned;
+        /// number of spawned jobs being run
+        unsigned int running;
+        unsigned int nodes;
+        bool aborted;
+        bool shutdown;
+        std::exception_ptr exception;
+
+        void WorkerThread(unsigned int thread);
+        void Execute(BSPTree::Job *job, unsigned int thread);
+        void Finished(Group *group);
+        void Abort();
+
+        BSPBuildPool();
+        BSPBuildPool(const BSPBuildPool&);
+        BSPBuildPool& operator=(const BSPBuildPool&);
+};
+
+BoundingTask::BSPBuildPool::BSPBuildPool(BoundingTask& t, unsigned int threads) :
+    task(t),
+    threadCount(threads),
+    running(0),
+    nodes(0),
+    aborted(false),
+    shutdown(false)
+{
+    // the threads are created and set up as task threads are; the calling thread is thread 0
+    try
+    {
+        for(unsigned int i = 1; i < threadCount; i++)
+            workers.push_back(Task::NewBoostThread(boost::bind(&BSPBuildPool::WorkerThread, this, i), POV_THREAD_STACK_SIZE));
+    }
+    catch(...)
+    {
+        {
+            boost::mutex::scoped_lock lock(mutex);
+            shutdown = true;
+            workCondition.notify_all();
+        }
+        for(vector<boost::thread *>::iterator i(workers.begin()); i != workers.end(); i++)
+        {
+            (*i)->join();
+            delete *i;
+        }
+        throw;
+    }
+}
+
+BoundingTask::BSPBuildPool::~BSPBuildPool()
+{
+    {
+        boost::mutex::scoped_lock lock(mutex);
+        shutdown = true;
+        urgent.clear();
+        spawned.clear();
+        workCondition.notify_all();
+    }
+    for(vector<boost::thread *>::iterator i(workers.begin()); i != workers.end(); i++)
+    {
+        (*i)->join();
+        delete *i;
+    }
+}
+
+void BoundingTask::BSPBuildPool::WorkerThread(unsigned int thread)
+{
+    task.Initialize();
+
+    boost::mutex::scoped_lock lock(mutex);
+
+    while(shutdown == false)
+    {
+        if(urgent.empty() == false)
+        {
+            UrgentJob u = urgent.front();
+
+            urgent.pop_front();
+            lock.unlock();
+            Execute(u.job, thread);
+            lock.lock();
+            Finished(u.group);
+        }
+        else if(spawned.empty() == false)
+        {
+            BSPTree::Job *job = spawned.back();
+
+            spawned.pop_back();
+            running++;
+            lock.unlock();
+            Execute(job, thread);
+            lock.lock();
+            running--;
+            if((running == 0) && spawned.empty())
+                workCondition.notify_all(); // the build is done: wake thread 0
+        }
+        else
+            workCondition.wait(lock);
+    }
+
+    lock.unlock();
+
+    task.Cleanup();
+}
+
+void BoundingTask::BSPBuildPool::Spawn(BSPTree::Job *job)
+{
+    boost::mutex::scoped_lock lock(mutex);
+
+    if(aborted == false)
+    {
+        spawned.push_back(job);
+        workCondition.notify_one();
+    }
+}
+
+void BoundingTask::BSPBuildPool::RunAll(unsigned int thread, BSPTree::Job **jobs, unsigned int count)
+{
+    if(count == 0)
+        return;
+
+    Group group;
+
+    group.remaining = count;
+
+    {
+        boost::mutex::scoped_lock lock(mutex);
+
+        if(aborted == true)
+            return;
+        try
+        {
+            for(unsigned int i = 1; i < count; i++)
+            {
+                UrgentJob u = { jobs[i], &group };
+
+                urgent.push_back(u);
+                workCondition.notify_one();
+            }
+        }
+        catch(...)
+        {
+            // Out of memory while queueing. The lock has been held throughout, so no thread has taken
+            // any of this group's jobs yet: aborting drops them from the queue with all the others,
+            // and nothing is left that refers to the group or to the caller's jobs. None of them has
+            // run; the caller finds the build aborted, as when it was aborted before this call.
+            if(!exception)
+                exception = std::current_exception();
+            Abort();
+            return;
+        }
+    }
+
+    Execute(jobs[0], thread);
+
+    boost::mutex::scoped_lock lock(mutex);
+
+    Finished(&group);
+
+    // help with urgent jobs (of any group) until all of this group's have run
+    while(group.remaining > 0)
+    {
+        if(urgent.empty() == false)
+        {
+            UrgentJob u = urgent.front();
+
+            urgent.pop_front();
+            lock.unlock();
+            Execute(u.job, thread);
+            lock.lock();
+            Finished(u.group);
+        }
+        else
+            groupCondition.wait(lock);
+    }
+}
+
+void BoundingTask::BSPBuildPool::WaitAll(const BSPTree::Progress& progress)
+{
+    boost::mutex::scoped_lock lock(mutex);
+
+    try
+    {
+        for(;;)
+        {
+            if(urgent.empty() == false)
+            {
+                UrgentJob u = urgent.front();
+
+                urgent.pop_front();
+                lock.unlock();
+                Execute(u.job, 0);
+                lock.lock();
+                Finished(u.group);
+            }
+            else if(spawned.empty() == false)
+            {
+                BSPTree::Job *job = spawned.back();
+
+                spawned.pop_back();
+                running++;
+                lock.unlock();
+                Execute(job, 0);
+                lock.lock();
+                running--;
+            }
+            else if(running == 0)
+                break;
+            else
+                workCondition.timed_wait(lock, boost::posix_time::milliseconds(100));
+
+            if(aborted == false)
+            {
+                unsigned int n = nodes;
+
+                // NB the progress call is where a stop request throws
+                lock.unlock();
+                progress(n);
+                lock.lock();
+            }
+        }
+    }
+    catch(...)
+    {
+        if(lock.owns_lock() == false)
+            lock.lock();
+        if(!exception)
+            exception = std::current_exception();
+        Abort();
+        while(running > 0)
+            workCondition.timed_wait(lock, boost::posix_time::milliseconds(100));
+    }
+
+    if(exception)
+    {
+        std::exception_ptr e(exception);
+
+        exception = nullptr;
+        lock.unlock();
+        std::rethrow_exception(e);
+    }
+}
+
+bool BoundingTask::BSPBuildPool::Aborted() const
+{
+    boost::mutex::scoped_lock lock(mutex);
+
+    return aborted;
+}
+
+void BoundingTask::BSPBuildPool::AddNodes(unsigned int count)
+{
+    boost::mutex::scoped_lock lock(mutex);
+
+    nodes += count;
+}
+
+// Run a job; what it throws aborts the build.
+void BoundingTask::BSPBuildPool::Execute(BSPTree::Job *job, unsigned int thread)
+{
+    try
+    {
+        job->Run(thread);
+    }
+    catch(...)
+    {
+        boost::mutex::scoped_lock lock(mutex);
+
+        if(!exception)
+            exception = std::current_exception();
+        Abort();
+    }
+}
+
+// With the lock held: count a job of a group as done.
+void BoundingTask::BSPBuildPool::Finished(Group *group)
+{
+    group->remaining--;
+    if(group->remaining == 0)
+        groupCondition.notify_all();
+}
+
+// With the lock held: drop all queued jobs.
+void BoundingTask::BSPBuildPool::Abort()
+{
+    aborted = true;
+    spawned.clear();
+    while(urgent.empty() == false)
+    {
+        Finished(urgent.front().group);
+        urgent.pop_front();
+    }
+    workCondition.notify_all();
+}
+
+static void BuildBSPTree(BackendSceneData& sd, const BSPTree::Progress& progress, BSPTree::Executor& executor, const BSPTree::Objects& objects)
+{
+    sd.tree->build(progress, executor, objects,
+                   sd.nodes, sd.splitNodes, sd.objectNodes, sd.emptyNodes,
+                   sd.maxObjects, sd.averageObjects, sd.maxDepth, sd.averageDepth,
+                   sd.aborts, sd.averageAborts, sd.averageAbortObjects, sd.inputFile);
+}
+
+BoundingTask::BoundingTask(shared_ptr<BackendSceneData> sd, unsigned int bt, unsigned int threads, size_t seed) :
     SceneTask(new TraceThreadData(dynamic_pointer_cast<SceneData>(sd), seed), boost::bind(&BoundingTask::SendFatalError, this, _1), "Bounding", sd),
     sceneData(sd),
-    boundingThreshold(bt)
+    boundingThreshold(bt),
+    buildThreads(threads)
 {
 }
 
@@ -186,10 +606,21 @@ void BoundingTask::Run()
             sceneData->numberOfFiniteObjects = objects.finite.size();
             sceneData->numberOfInfiniteObjects = objects.infinite.size() - objects.numLights;
             sceneData->tree = new BSPTree(sceneData->bspMaxDepth, sceneData->bspObjectIsectCost, sceneData->bspBaseAccessCost, sceneData->bspChildAccessCost, sceneData->bspMissChance);
-            sceneData->tree->build(progress, objects,
-                                   sceneData->nodes, sceneData->splitNodes, sceneData->objectNodes, sceneData->emptyNodes,
-                                   sceneData->maxObjects, sceneData->averageObjects, sceneData->maxDepth, sceneData->averageDepth,
-                                   sceneData->aborts, sceneData->averageAborts, sceneData->averageAbortObjects, sceneData->inputFile);
+
+            // The tree is built by as many threads as render, but a thread costs time to start, so
+            // a small scene gets fewer. The tree is the same whatever the number of threads.
+            unsigned int threads = min(buildThreads, max(1u, (unsigned int)(objects.finite.size() / BSP_OBJECTS_PER_THREAD)));
+
+            if(threads > 1)
+            {
+                BSPBuildPool pool(*this, threads); // its threads end before it goes out of scope
+                BuildBSPTree(*sceneData, progress, pool, objects);
+            }
+            else
+            {
+                BSPSerialBuild serial;
+                BuildBSPTree(*sceneData, progress, serial, objects);
+            }
             break;
         }
         case 1:

@@ -127,13 +127,54 @@ class BSPTree
                 virtual void operator()(unsigned int nodes) const = 0;
         };
 
+        /// A piece of work of the tree build, handed to an @ref Executor.
+        class Job
+        {
+            public:
+                Job() { }
+                virtual ~Job() { }
+
+                /// Do the work. thread is 0 .. Executor::Threads() - 1, and no other thread running
+                /// a job at the same time has the same number, so a job may use scratch memory kept
+                /// per thread.
+                virtual void Run(unsigned int thread) = 0;
+        };
+
+        /// What runs the jobs of the tree build (one thread or many).
+        ///
+        /// The tree does not depend on the executor: the build is divided into the same jobs,
+        /// whatever the number of threads, and each job does the same work wherever it runs.
+        /// Threads, and anything that synchronises them, live in the executor.
+        class Executor
+        {
+            public:
+                Executor() { }
+                virtual ~Executor() { }
+
+                /// Number of threads that run jobs, the one calling @ref build() included (at least 1).
+                virtual unsigned int Threads() const = 0;
+                /// Hand over a job to be run once, by any thread, before @ref WaitAll() returns.
+                /// The job may spawn more jobs.
+                virtual void Spawn(Job *job) = 0;
+                /// Run these jobs, each once, and return when all of them have run. The calling
+                /// thread (thread number thread) takes part; it may be running a job itself.
+                virtual void RunAll(unsigned int thread, Job **jobs, unsigned int count) = 0;
+                /// Thread 0 only: run spawned jobs too, and return when none is left or running.
+                /// Calls progress from time to time. Rethrows the first exception a job threw.
+                virtual void WaitAll(const Progress& progress) = 0;
+                /// True once a job has thrown, or the build is being stopped: jobs should then return soon.
+                virtual bool Aborted() const = 0;
+                /// Add to the number of nodes built so far (shown as progress).
+                virtual void AddNodes(unsigned int count) = 0;
+        };
+
         BSPTree(unsigned int md = 0, float oic = 0.0f, float bac = 0.0f, float cac = 0.0f, float mc = 0.0f);
         virtual ~BSPTree();
 
         bool operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist);
         bool operator()(const Vector3d& origin, Inside& inside, Mailbox& mailbox, bool earlyExit = false);
 
-        void build(const Progress& progress, const Objects& objects,
+        void build(const Progress& progress, Executor& executor, const Objects& objects,
                    unsigned int& nodes, unsigned int& splitNodes, unsigned int& objectNodes, unsigned int& emptyNodes,
                    unsigned int& maxObjects, float& averageObjects, unsigned int& maxDepth, float& averageDepth,
                    unsigned int& aborts, float& averageAborts, float& averageAbortObjects, const UCS2String& inputFile);
@@ -196,7 +237,8 @@ class BSPTree
             // four bytes (required)
             float plane;
 
-            inline Split() : se(Min), index(0), plane(0.0f) { }
+            /// NB left uninitialised: the arrays of splits are written by the jobs that fill them.
+            inline Split() { }
             inline Split(Side s, unsigned int i, float p) : se(s), index(i), plane(p) { }
 
             /// Total order: by plane, then object ends before object starts, then by object index.
@@ -228,14 +270,16 @@ class BSPTree
             float rexit;
         };
 
+        /// nodes, object lists and counters of a part of the tree (only used while building tree)
+        struct Subtree;
+        /// the tree build: its jobs and the functions they share (only used while building tree)
+        class Build;
+        friend class Build;
+
         /// array of all nodes
         vector<Node> nodes;
         /// array of all object pointer lists
         vector<unsigned int> lists;
-        /// splits per axis, kept sorted and used as a stack (only used while building tree)
-        vector<Split> splits[3];
-        /// child sides per object (only used while building tree)
-        vector<unsigned char> sides;
         /// max depth the tree is built with (<= MAX_BSP_TREE_LEVEL)
         unsigned int depthLimit;
         /// lower left corner of bounding box
@@ -254,29 +298,8 @@ class BSPTree
         const float missChance;
         /// last node progress counter
         unsigned int lastProgressNodeCounter;
-        /// maximum objects in node
-        unsigned int maxObjectsInNode;
-        /// maximum tree depth
-        unsigned int maxTreeDepth;
-        /// maximum tree depth nodes
-        unsigned int maxTreeDepthNodes;
-        /// empty node counter
-        unsigned int emptyNodeCounter;
-        /// object node counter
-        unsigned int objectNodeCounter;
-        /// objects in tree counter
-        POV_LONG objectsInTreeCounter;
-        /// objects at maximum depth counter
-        POV_LONG objectsAtMaxDepthCounter;
-        /// tree depth counter
-        POV_LONG treeDepthCounter;
-        /// object index list (only used while building tree)
-        vector<unsigned int> indices;
 
-        void BuildRecursive(const Progress& progress, unsigned int inode, unsigned int indexbegin, unsigned int indexend, const size_t *splitbegin, const size_t *splitend, MinMaxBoundingBox& cell, unsigned int maxlevel, double budget);
-        void SetObjectNode(unsigned int inode, unsigned int indexbegin, unsigned int indexend);
-
-        void ReadRecursive(const Progress& progress, FILE *infile, unsigned int inode, unsigned int level, unsigned int maxIndex);
+        void ReadRecursive(const Progress& progress, FILE *infile, Subtree& tree, unsigned int inode, unsigned int level, unsigned int maxIndex);
         char *GetLine(char *str, int len, FILE *infile);
         void ValidateBounds(FILE *infile, const Objects& objects);
 };
