@@ -174,6 +174,24 @@ Changed Behaviour
   - `file_exists()` now returns false for a file that is found but cannot be
     opened, as documented.
 
+  - Bounding boxes are now stored with their corners rounded outwards, so
+    that a stored box always contains the box of its object (see the fixes
+    below). `min_extent()` and `max_extent()` return the stored corners: for a
+    coordinate that single precision cannot hold exactly, they may now return
+    a value one single-precision step lower and higher, respectively, than
+    before.
+
+    Scenes with photons may differ by a few pixel values, as photons are
+    aimed at a sphere around the bounding box of each target. A scene whose
+    result depends on the order in which coincident surfaces are tested may
+    render differently, with either bounding method.
+
+  - BSP bounding (`+BM2`) builds its tree by a changed rule, so the trees,
+    their statistics and the render times differ from earlier versions. Each
+    object is now counted once when a split is weighed. Unless `BSP_MaxDepth`
+    is set, the tree is no deeper than 2 + 1.2 log2(N) levels for N objects,
+    and it holds at most 32 references per object.
+
 
 New Features
 ------------
@@ -258,6 +276,16 @@ New Features
     them instead of writing the two files to the temporary directory and
     removing them afterwards, and no longer says that it needs POV-Ray to be
     installed.
+
+
+Performance Improvements
+------------------------
+
+  - BSP bounding (`+BM2`): the tree is built several times faster, and on as
+    many threads as the render uses (`+WT`); it is the same tree whatever the
+    number of threads. During the render, the record of the objects that a
+    ray has been tested against is no longer cleared in full for every ray,
+    which took about half of the render time in scenes of a million objects.
 
 
 Fixed or Mitigated Bugs
@@ -393,6 +421,20 @@ Miscellaneous:
     POV-Ray: the command ran on and the render completed. A command now
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
+
+  - A stored bounding box could end short of its object by a rounding step.
+    With the default bounding method, a nearer object could then be skipped
+    in favour of one behind it, and with either method an object reaching
+    across the origin from far away could be missed near its upper side.
+
+  - BSP bounding (`+BM2`) did not draw flat axis-aligned objects, such as
+    triangles, that lie at a coordinate of 256 or more.
+
+  - BSP bounding could miss objects along a ray: where the ray crossed a
+    split plane of the tree within single-precision rounding of the point at
+    which it entered that part of the tree, at the edge of the box around all
+    objects (also for a ray nearly parallel to an axis), and for a ray that
+    starts in a split plane and runs parallel to it.
 
 
 Other Noteworthy
