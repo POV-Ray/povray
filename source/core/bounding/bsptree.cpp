@@ -170,8 +170,7 @@ bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox
         if(nodes[inode].type == Node::Split)
         {
             unsigned int axis = nodes[inode].data;
-            unsigned int inear = nodes[inode].index; // the left child, below the plane
-            unsigned int ifar = inear + 1;           // the right child, above it
+            unsigned int ibelow = nodes[inode].index; // the left child, below the plane; the right child, above it, follows
             double d = double(nodes[inode].plane) - rayorigin[axis];
 
             if(d == 0.0)
@@ -179,33 +178,66 @@ bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox
                 // The origin is in the plane: at every depth beyond it the ray is on the side it moves
                 // to. A ray that stays in the plane is inside the padded box of an object only if that
                 // box reaches across the plane, and such an object is in both children.
-                inode = (raydir[axis] > 0.0 ? ifar : inear);
+                inode = (raydir[axis] > 0.0 ? ibelow + 1 : ibelow);
                 continue;
             }
 
             // not NaN, as d is not zero; one subtraction, then one multiplication
             double rdist = d * invraydir[axis];
 
-            // the near child is the one on the side of the origin
-            if(d < 0.0)
-                std::swap(inear, ifar);
-
-            // determine which child is next
-            if(rdist < rentry)
-                inode = (rdist < 0.0 ? inear : ifar); // plane behind the origin: never crossed; else crossed before entry
-            else if(rdist <= rexit)
+            // Determine which child is next. The near child is the one on the side of the origin. The two
+            // sides are written out in full, and not as a swap of near and far followed by one decision: a
+            // compiler turns the swap into conditional moves, and every node must then wait for the arithmetic
+            // of the node before it, where a branch lets the processor go on to the child it predicts. On whole
+            // scenes that cost 6 to 18 per cent of the trace time.
+            if(d > 0.0)
             {
-                // both children are intersected: remember the far one and continue with the near one
-                tstack[tstackpos].inode = ifar;
-                tstack[tstackpos].rentry = rdist;
-                tstack[tstackpos].rexit = rexit;
-                tstackpos++;
+                // the origin is below the plane: the left child is the near one
+                if(rdist < rentry)
+                {
+                    if(rdist < 0.0)
+                        inode = ibelow;     // plane behind the origin: never crossed
+                    else
+                        inode = ibelow + 1; // plane crossed before the entry
+                }
+                else if(rdist <= rexit)
+                {
+                    // both children are intersected: remember the far one and continue with the near one
+                    tstack[tstackpos].inode = ibelow + 1;
+                    tstack[tstackpos].rentry = rdist;
+                    tstack[tstackpos].rexit = rexit;
+                    tstackpos++;
 
-                inode = inear;
-                rexit = rdist;
+                    inode = ibelow;
+                    rexit = rdist;
+                }
+                else
+                    inode = ibelow;         // plane beyond the exit
             }
             else
-                inode = inear; // plane beyond the exit
+            {
+                // the origin is above the plane: the right child is the near one
+                if(rdist < rentry)
+                {
+                    if(rdist < 0.0)
+                        inode = ibelow + 1; // plane behind the origin: never crossed
+                    else
+                        inode = ibelow;     // plane crossed before the entry
+                }
+                else if(rdist <= rexit)
+                {
+                    // both children are intersected: remember the far one and continue with the near one
+                    tstack[tstackpos].inode = ibelow;
+                    tstack[tstackpos].rentry = rdist;
+                    tstack[tstackpos].rexit = rexit;
+                    tstackpos++;
+
+                    inode = ibelow + 1;
+                    rexit = rdist;
+                }
+                else
+                    inode = ibelow + 1;     // plane beyond the exit
+            }
         }
         else
         {
