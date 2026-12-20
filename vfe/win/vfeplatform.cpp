@@ -49,6 +49,7 @@ namespace pov_frontend
 {
   bool MinimizeShellouts(void);
   bool ShelloutsPermitted(void);
+  bool NoShelloutWait(void);
 }
 
 namespace vfePlatform
@@ -519,7 +520,7 @@ namespace vfePlatform
 
   WinShelloutProcessing::WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height): ShelloutProcessing(opts, scene, width, height)
   {
-    m_ProcessRunning = false;
+    m_ProcessRunning = m_ProcessLetGo = false;
     m_ProcessId = m_LastError = m_ExitCode = 0;
     m_ProcessHandle = m_ThreadHandle = nullptr;
 
@@ -598,6 +599,7 @@ namespace vfePlatform
     m_Command = cmd;
     m_Params = params;
     m_LastError = m_ExitCode = 0;
+    m_ProcessLetGo = false;
     memset(&procInfo, 0, sizeof(procInfo));
     memset(&startupInfo, 0, sizeof(startupInfo));
     startupInfo.cb = sizeof (startupInfo);
@@ -606,17 +608,36 @@ namespace vfePlatform
     startupInfo.dwFlags = pov_frontend::MinimizeShellouts() ? STARTF_USESHOWWINDOW : 0;
     startupInfo.wShowWindow = SW_SHOWMINNOACTIVE;
 
+    // No Shellout Wait is read here, as the program is started, for the same reason. a
+    // program started while it was off is waited for to its end, even if it is turned on
+    // while the program runs (POV-Ray 3.6 stopped waiting in that case; this does not).
+    bool letGo = pov_frontend::NoShelloutWait();
+
     shared_ptr<char> buf(new char[params.size() + 1]);
     strcpy(buf.get(), params.c_str());
     if ((m_ProcessRunning = CreateProcess(cmd.c_str(), buf.get(), nullptr, nullptr, false, 0, nullptr, nullptr, &startupInfo, &procInfo)))
     {
-      m_ProcessHandle = procInfo.hProcess;
-      m_ThreadHandle = procInfo.hThread;
-      m_ProcessId = procInfo.dwProcessId;
+      if (letGo)
+      {
+        // the program is left to run on its own: its handles are closed now, so it is
+        // never waited for, killed or collected later (not by a stop, the end of the
+        // render, the next shell-out, the destructor or POV-Ray's exit). to the core it
+        // is a command that ran and returned 0, which CollectCommand reports once.
+        CloseHandle (procInfo.hProcess);
+        CloseHandle (procInfo.hThread);
+        m_ProcessRunning = false;
+        m_ProcessLetGo = true;
+      }
+      else
+      {
+        m_ProcessHandle = procInfo.hProcess;
+        m_ThreadHandle = procInfo.hThread;
+        m_ProcessId = procInfo.dwProcessId;
+      }
     }
     else
       m_LastError = GetLastError();
-    return m_ProcessRunning;
+    return m_ProcessRunning || m_ProcessLetGo;
   }
 
   bool WinShelloutProcessing::CommandRunning(void)
@@ -635,6 +656,7 @@ namespace vfePlatform
 
   bool WinShelloutProcessing::KillCommand(int timeout, bool force)
   {
+    // a program let go (No Shellout Wait) does not count as running here, so it is never killed
     if (!WinShelloutProcessing::CommandRunning())
       return true;
     TerminateProcess(m_ProcessHandle, 1);
@@ -644,7 +666,16 @@ namespace vfePlatform
   int WinShelloutProcessing::CollectCommand(void)
   {
     if (m_ProcessRunning == false)
+    {
+      // a program that was started and let go (No Shellout Wait) is collected once as a
+      // command that returned 0, with no output; after that, as before, nothing is running
+      if (m_ProcessLetGo)
+      {
+        m_ProcessLetGo = false;
+        return 0;
+      }
       return -2;
+    }
     if (WinShelloutProcessing::CommandRunning())
       return -1;
     GetExitCodeProcess(m_ProcessHandle, &m_ExitCode);

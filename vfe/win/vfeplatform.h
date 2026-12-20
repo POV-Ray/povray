@@ -64,6 +64,9 @@ namespace vfePlatform
     virtual bool ExtractCommand(const string& src, string& command, string& parameters) const;
 
     bool m_ProcessRunning;
+    // true when the last command was started with No Shellout Wait on: its handles were
+    // closed at once, and CollectCommand reports it once as a command that returned 0
+    bool m_ProcessLetGo;
     string m_Command;
     string m_Params;
     void *m_ProcessHandle;
