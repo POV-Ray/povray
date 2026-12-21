@@ -41,32 +41,40 @@ Changed Behaviour
     literals in a scene file (as they have been since v3.7), so `\t` silently
     becomes a tab and `\n` a line feed. Escape handling itself is unchanged;
     use doubled backslashes or forward slashes to get the intended name.
+
   - An unquoted value set via `Declare` that is not entirely a number, such as
     `Declare=Fast=on` or `Declare=Size=2*3`, now draws a warning. `Declare`
     takes a number or a string in double quotes; any other text has always
     been silently read as the number it starts with, or as 0 if it starts
     with none (so `on`, `off`, `true` and `false` all gave 0). The value used
     is unchanged.
+
   - A `Declare` without a value is now reported. This includes a string written
     without the single quotes the documentation calls for, i.e.
     `Declare=Name="text"` instead of `Declare='Name="text"'`, which in an INI
     file used to be ignored without any message.
+
   - POV-Ray for Windows: with `/EXIT`, the program now also exits when the
     render could not be started (e.g. due to an invalid option or a missing
     file); previously it stayed open. The process exit code is now 0 if the
     render succeeded and non-zero otherwise (it used to be 0 always), no
     message box is shown for a render that fails to start, and the internal
     editor is not loaded.
+
   - Area light sizes below 1, or too large to be handled, are now reported as
     parse errors. Previously only a size of zero was rejected.
+
   - A malformed float literal, such as `1e` (an exponent without digits), is
     now reported as a parse error on all platforms. Previously it could
     silently take the value of the preceding literal.
+
   - The render block size (`+BS`) is now limited to a value that can be
     handled safely, and renders needing more blocks than can be handled are
     refused at the start.
+
   - On platforms that cannot measure per-thread CPU time, the statistics now
     omit the CPU time instead of reporting a nonsensical value.
+
   - A file named in a scene (e.g. by `#include` or as an image map) with a
     relative name is now also looked for in the directory of the scene file,
     after the current directory and before the library paths. Previously that
@@ -74,12 +82,15 @@ Changed Behaviour
     (e.g. `povray +I/path/to/scene.pov`, or a scene named by `+I` or an INI
     file in POV-Ray for Windows) could not find its own include files and
     images unless they were also on a library path. The current directory is
-    still searched first. As a result, a file present both in the scene's
-    directory and on a library path is now taken from the scene's directory.
-    The scene's directory is taken from the input file name as given; if the
-    scene file itself was found on a library path, that directory is still
-    read relative to the current directory, and may then not be the one the
-    scene is in. The search for the scene file itself is unchanged.
+    still searched first.
+
+    As a result, a file present both in the scene's directory and on a library
+    path is now taken from the scene's directory. The scene's directory is
+    taken from the input file name as given; if the scene file itself was
+    found on a library path, that directory is still read relative to the
+    current directory, and may then not be the one the scene is in. The
+    search for the scene file itself is unchanged.
+
   - Photon map files (`save_file` and `load_file` in the `photons` block of
     `global_settings`) are now subject to the I/O restrictions on all
     platforms, like the other files POV-Ray reads or writes (e.g. `#fopen`
@@ -89,17 +100,20 @@ Changed Behaviour
     directories that permit writing: in POV-Ray for Windows these include the
     scene's own directory but not its subdirectories, and the default
     `povray.conf` permits only `.` (again not its subdirectories) and `/tmp`.
+
     Elsewhere the save is refused and the render fails with "IO Restrictions
     prohibit write access to '<file>'". Where reading is restricted (as with
     the Unix `povray.conf`), loading is likewise limited to the permitted
     directories. A relative name is still taken relative to the current
     directory, which in POV-Ray for Windows is the scene's directory only for a
     scene it renders as its own source file. On Windows, a drive-relative name
-    such as `K:map.ph` is now refused like all other drive-relative paths. As
-    the restrictions are checked only when the file is opened, a refused save
-    fails the render only after the photons have been shot. The file format is
-    unchanged, but an empty file now fails to load, and a file holding surface
-    photons only (an older format) now loads.
+    such as `K:map.ph` is now refused like all other drive-relative paths.
+
+    As the restrictions are checked only when the file is opened, a refused
+    save fails the render only after the photons have been shot. The file
+    format is unchanged, but an empty file now fails to load, and a file
+    holding surface photons only (an older format) now loads.
+
   - A file or directory name given as an option, on the command line or in an
     INI file (such as `+I`, `+O`, `+L`, `+HI`, `+GI`, `Input_File_Name`,
     `Library_Path` or `Include_Ini`), now reaches the file system as the bytes
@@ -108,21 +122,25 @@ Changed Behaviour
     under its Latin-1 byte), and any other non-ASCII byte became a space; the
     bytes are now passed on unchanged, as they already were for names from
     `POVINC`, `HOME` or `povray.conf` (whose permitted paths now also match
-    such names). On Windows a name that is valid UTF-8 as a whole is still
-    decoded as UTF-8, so an INI file saved as UTF-8 works as before; any other
-    name is now taken in the system code page, as typed on the command line or
-    saved in an INI file in that code page, where its non-ASCII characters
-    used to become spaces. A name decoded as UTF-8, such as one in an INI file
-    saved as UTF-8, can still only use ASCII and the characters U+00A0 to
-    U+00FF, and each of these reaches the system as the byte of the same
-    value. That byte stands for the same character in the Windows-1252
-    (Western European) code page, but not necessarily in others, such as the
-    Central European, Cyrillic or East Asian code pages, or with the Windows
-    setting "Use Unicode UTF-8". An INI file named without its extension, or
-    found through a library path, is now also found when its name or the
-    library path is not ASCII, and `Create_Ini` writes names such that they
-    read back the same. File names written in a scene file, e.g. by
-    `#include`, are not affected.
+    such names).
+
+    On Windows a name that is valid UTF-8 as a whole is still decoded as
+    UTF-8, so an INI file saved as UTF-8 works as before; any other name is
+    now taken in the system code page, as typed on the command line or saved
+    in an INI file in that code page, where its non-ASCII characters used to
+    become spaces. A name decoded as UTF-8, such as one in an INI file saved
+    as UTF-8, can still only use ASCII and the characters U+00A0 to U+00FF,
+    and each of these reaches the system as the byte of the same value. That
+    byte stands for the same character in the Windows-1252 (Western European)
+    code page, but not necessarily in others, such as the Central European,
+    Cyrillic or East Asian code pages, or with the Windows setting "Use
+    Unicode UTF-8".
+
+    An INI file named without its extension, or found through a library path,
+    is now also found when its name or the library path is not ASCII, and
+    `Create_Ini` writes names such that they read back the same. File names
+    written in a scene file, e.g. by `#include`, are not affected.
+
   - A `#version` of 3.8 or later that is not the first statement of the main
     scene file is an error again. The error had been disabled because a scene
     that started correctly with `#version` could draw it when `Include_Header`
@@ -130,6 +148,7 @@ Changed Behaviour
     file, or chooses its version in an `#if`, ahead of its `#version 3.8`;
     start such a scene with `#version version;`. A late `#version` in an
     include file, or one below 3.8, still draws only a warning.
+
   - An output file that cannot be written is now reported, naming the file,
     and is found before the work that is to produce it. `#fopen` with `write`
     or `append`, `Create_Ini` and a console stream file (`+GA`, `+GD`, `+GF`,
@@ -137,16 +156,21 @@ Changed Behaviour
     silently not written; they now stop with an error. The image output file
     of each frame is tested at the start of that frame instead of when the
     render has finished, so a render is no longer lost to an output path that
-    cannot be written. On Unix, with `+CC` (the default), a read-only
-    existing image is now refused instead of being deleted and replaced. When
-    radiosity is in effect, a radiosity cache file (`Radiosity_To_File`) that
-    cannot be written now stops the render at the start instead of being
-    silently not saved, and a photon map `save_file` that cannot be written
-    stops the render before any photon is shot instead of drawing a warning
-    after the photon pass. These tests never truncate or remove an existing
-    file, and leave pipes, FIFOs and devices alone; with `+CC`, though, the
-    render state file handling still opens and removes an existing output
-    file, so a FIFO as the output file needs `-CC`.
+    cannot be written.
+
+    On Unix, with `+CC` (the default), a read-only existing image is now
+    refused instead of being deleted and replaced. When radiosity is in
+    effect, a radiosity cache file (`Radiosity_To_File`) that cannot be
+    written now stops the render at the start instead of being silently not
+    saved, and a photon map `save_file` that cannot be written stops the
+    render before any photon is shot instead of drawing a warning after the
+    photon pass.
+
+    These tests never truncate or remove an existing file, and leave pipes,
+    FIFOs and devices alone; with `+CC`, though, the render state file
+    handling still opens and removes an existing output file, so a FIFO as
+    the output file needs `-CC`.
+
   - `file_exists()` now returns false for a file that is found but cannot be
     opened, as documented.
 
@@ -162,50 +186,59 @@ New Features
     written, pixels read) followed by the pixels as 8-bit RGBA, top row first.
     Contributed by Leonardo Zide, who uses it for the live render preview of
     LeoCAD (#344).
+
   - The standard include files are built into the program: the 66 files of the
     `include` directory of the distribution (the `.inc` files, colour maps,
     images and fonts), so that scenes using them render without POV-Ray being
     installed. A file a scene names (by `#include`, as an image, font, height
     field or density file, and so on) is still looked for on disk first, in
     the current directory, the scene's directory and each library path; only
-    if it is not found there is the built-in copy used. Messages name a
-    built-in file as `<builtin>/colors.inc` (with a forward slash on every
-    platform), including errors and warnings inside it, which give the line in
-    the built-in copy. A copy of a standard file in the current directory or
-    the scene's directory replaces the built-in one for that file alone, and a
-    note says so once per render. To avoid silently mixing an installed set
-    with built-in copies, the decision is made once per render (once for a
-    whole animation): if any library path holds a file named as one of the 40
-    standard `.inc` files (exactly; on Windows, whose file system ignores
-    case, in any case), only files on disk are used, and a standard file that
-    is then missing gives the usual error, preceded by a note that the
-    built-in copy was not used because an include directory was found there.
-    Only the `.inc` files count, so a library path holding, say, only images
-    does not prevent the use of the built-in files. Each library path is
-    listed once per render for this; one that can be searched but not listed
-    is looked in for each of the 40 names. A name is first looked for exactly
-    as written; if it is found nowhere and is the bare name of a standard file
-    apart from letter case, such as `Colors.inc` or `COLORS.INC`, it is then
-    looked for in the same way under the standard name, `colors.inc`, on every
-    platform, so that it finds an installed copy, a copy in the current or the
-    scene's directory, or the built-in one, as `colors.inc` would; this also
-    applies to the name after `<builtin>/` below. A scene can ask
-    for a built-in file explicitly with a name such as `#include
-    "<builtin>/colors.inc"`, which is never looked for on disk and also works
-    when the files on disk are in use; this also works for `Include_Header`
-    and `Input_File_Name`. When the files on disk are in use, a standard file
-    that such a built-in file includes by its bare name (as `textures.inc`
-    includes `finish.inc`) is taken from the built-in set too, so that it is
-    never mixed with an older or partial installed set; when the built-in
-    files are in use, the usual order applies, so a copy in the current
-    directory or the scene's directory still comes first. A name with any
-    further directory part after `<builtin>/` names nothing. The I/O
+    if it is not found there is the built-in copy used.
+
+    Messages name a built-in file as `<builtin>/colors.inc` (with a forward
+    slash on every platform), including errors and warnings inside it, which
+    give the line in the built-in copy. A copy of a standard file in the
+    current directory or the scene's directory replaces the built-in one for
+    that file alone, and a note says so once per render.
+
+    To avoid silently mixing an installed set with built-in copies, the
+    decision is made once per render (once for a whole animation): if any
+    library path holds a file named as one of the 40 standard `.inc` files
+    (exactly; on Windows, whose file system ignores case, in any case), only
+    files on disk are used, and a standard file that is then missing gives the
+    usual error, preceded by a note that the built-in copy was not used
+    because an include directory was found there. Only the `.inc` files count,
+    so a library path holding, say, only images does not prevent the use of
+    the built-in files. Each library path is listed once per render for this;
+    one that can be searched but not listed is looked in for each of the 40
+    names.
+
+    A name is first looked for exactly as written; if it is found nowhere and
+    is the bare name of a standard file apart from letter case, such as
+    `Colors.inc` or `COLORS.INC`, it is then looked for in the same way under
+    the standard name, `colors.inc`, on every platform, so that it finds an
+    installed copy, a copy in the current or the scene's directory, or the
+    built-in one, as `colors.inc` would; this also applies to the name after
+    `<builtin>/` below.
+
+    A scene can ask for a built-in file explicitly with a name such as
+    `#include "<builtin>/colors.inc"`, which is never looked for on disk and
+    also works when the files on disk are in use; this also works for
+    `Include_Header` and `Input_File_Name`. When the files on disk are in use,
+    a standard file that such a built-in file includes by its bare name (as
+    `textures.inc` includes `finish.inc`) is taken from the built-in set too,
+    so that it is never mixed with an older or partial installed set; when the
+    built-in files are in use, the usual order applies, so a copy in the
+    current directory or the scene's directory still comes first. A name with
+    any further directory part after `<builtin>/` names nothing. The I/O
     restrictions do not apply to the built-in files.
+
   - The new option `Builtin_Includes` (default `on`) can be set to `off` in an
     INI file or on the command line (`Builtin_Includes=off`) so that the
     built-in standard include files are never used, not even by explicit
     `<builtin>/` names; a standard file that is not found on disk then gives
     the usual error, preceded by a note naming the option.
+
   - The Unix and Windows console builds take a new option
     `--write-includes=DIR` (or `--write-includes DIR`), which writes the
     built-in standard include files to the existing directory `DIR`, exactly
@@ -216,6 +249,7 @@ New Features
     missing or empty `DIR` is an error (`.` is the current directory). Put on
     a library path, such a directory is then used instead of the built-in
     files.
+
   - The standard benchmark scene and its INI file, which are built into the
     program, can be rendered from memory as `<builtin>/benchmark.pov` and
     `<builtin>/benchmark.ini` (e.g. `povray <builtin>/benchmark.ini
@@ -234,6 +268,7 @@ Reported via GitHub:
   - #428 ("Loss of precision where variables declared on command line / ini
     files. [Bug]"; values set via `Declare` now keep full double precision,
     completing the partial fix in v3.8.0-beta.2)
+
   - #460 ("[BUG] Parse error when using povray built by GCC 13, no error with
     GCC 12") and #482 ("[BUG][UNIX]"): Unix builds made with GCC 13 or later,
     or with recent versions of Clang, failed to parse a camera without `angle`
@@ -248,32 +283,44 @@ Miscellaneous:
     portable noise generator. Renders were correct, but slower in scenes making
     heavy use of noise. The CPU type and noise generator chosen are shown under
     "Dynamic optimizations" at startup.
+
   - With `+RS` (render block step) and a large number of render blocks, most
     of the image could be left unrendered on Windows, e.g. a 4K render with
     `+BS4 +RS500000`.
+
   - A string set via `Declare` and ending in a backslash caused a read past
     the end of the string.
+
   - Negative area light sizes could cause writes outside the light's grid.
+
   - On Unix, a directory named like a file named in a scene (e.g. an include
     file) in the current directory or on a library path was taken for that
     file, and the parse could then hang. Directories are now skipped when
     looking for files.
+
   - The `local` and `global` pseudo-dictionaries used an uninitialised value
     when checking for `#local` assignments to non-local dictionary elements.
+
   - Loading a radiosity cache file could use uninitialised values, and lines
     longer than 98 characters (which POV-Ray itself writes) were cut short,
     loading wrong data from valid files.
+
   - Photon shooting passed an uninitialised value for lights other than
     cylinder lights. The results were not affected, but it was undefined
     behaviour.
+
   - Very large `blur_samples` values overflowed the computation of the focal
     blur sampling grid.
+
   - Three parser messages were formatted with mismatched argument types, and
     the text of an internal error could be misused as a format string.
+
   - Fixed the row stride of the default VFE display, which wrote out of bounds
     for images taller than wide. Neither of the official front ends uses it.
+
   - Fixed an overflow in the size of the pixel buffer used by real-time
     raytracing for very large images.
+
   - Windows: a drive-relative path, i.e. a drive letter and colon not followed
     by a separator (such as `K:scene.pov`, `K:inc/file.inc`, or a bare `K:`),
     is not supported, and is now reported as such, naming the path: e.g.
@@ -284,36 +331,47 @@ Miscellaneous:
     `#include` or image file name of that form in a scene waited for a timeout
     before failing with "Operation timed out.". Other invalid paths are now
     reported as "Invalid path '<path>'." instead of "Invalid path.".
+
   - The text of an error that prevents a render from starting is now shown by
     the console builds, which used to print "Unknown error code" instead.
+
   - A file name in a scene that the front end cannot handle now fails at once
     with the reason, instead of after a timeout.
+
   - In an INI file, an unquoted file name or other word not following `=`
     lost its first character if that was punctuation such as `.`, `~` or `\`,
     `/` on Unix, or a non-ASCII byte: e.g. `../scene.pov` was read as
     `./scene.pov`, `./scene.pov` as `/scene.pov`, and on Unix
     `/home/user/scene.pov` as the relative `home/user/scene.pov`. Such a word
     is now read whole, as it is on the command line.
+
   - On the command line, a byte 0xFE or 0xFF in a word without quotes (in
     Latin-1 or Windows-1252, the letters thorn and y with diaeresis) cut the
     word short.
+
   - An INI file named on the command line, by `Include_Ini` or as a bare word
     in an INI file was looked for only in the current directory and the first
     library path; it is now looked for in each library path.
+
   - With `Include_Header`, a scene that started correctly with `#version` drew
     the warning about other declarations preceding the first `#version`, and
     a `#version` in the header file could hide a late one in the scene. The
     header file is now left out of that test. If it sets the version, a
     `#version` in a file the scene includes is not taken for the scene's own,
     as when the version is set with the `Version` option.
+
   - A late `#version` could go unreported when it came at certain multiples
     of 2,501 tokens into the scene.
+
   - A render with `Radiosity_From_File` whose cache file did not exist
     crashed; it now renders without the cache.
+
   - `#fopen` with `append` on "stdout" or "stderr" discarded the output; it
     now goes to standard output, as with `write`.
+
   - A file named `stdout` or `stderr` given to `#include` or to `#fopen` for
     reading was read as empty; it is now reported as not opened.
+
   - The error for an image output file that could not be opened did not name
     the file.
 
@@ -322,7 +380,9 @@ Other Noteworthy
 ----------------
 
   - The Windows source now builds with the Visual Studio 2022 (v143) toolset.
+
   - The Unix source can be configured for Emscripten builds.
+
   - The four fonts used by `text` objects given as `internal 0` to
     `internal 3` are now read from the built-in standard include files, so the
     program no longer holds a second, uncompressed copy of them.
@@ -474,7 +534,7 @@ Reported via the Newsgroups:
     `Foo[A]` not yet initialized causes a hard crash instead of a parse error.
 
 Reported by Coverity static code analysis:
-  
+
   - CID 986462,986463 (Wrapper object use after free)
   - CID 967358-967362 (Uninitialized scalar variable)
   - CID 1372542-1372544 (Result is not floating-point)
