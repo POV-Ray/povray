@@ -387,6 +387,9 @@ Other Noteworthy
     `internal 3` are now read from the built-in standard include files, so the
     program no longer holds a second, uncompressed copy of them.
 
+  - The source now compiles with libc++ 19 and later, as found on FreeBSD 15,
+    and on FreeBSD without a configuration header having to be edited first.
+
 
 Changes between v3.8.0-beta.1 and v3.8.0-beta.2
 ===============================================
