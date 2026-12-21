@@ -375,6 +375,12 @@ Miscellaneous:
   - The error for an image output file that could not be opened did not name
     the file.
 
+  - On Unix, the return action of a shell-out (`Pre_Scene_Return` and the
+    like) did not depend on the command's result: every command counted as
+    failed, so an action such as `F` was taken after each one and its
+    negated form never. The command's exit code is now used, and a command
+    ended by a signal counts as failed.
+
 
 Other Noteworthy
 ----------------
