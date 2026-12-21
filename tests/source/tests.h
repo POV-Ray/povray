@@ -117,8 +117,10 @@ bool KnownDefectEqual(const A& left, const B& right, const char *reason, const c
 
 /// Narrow a UCS-2 string to plain characters, to compare it with a literal in a test.
 /// Characters outside ASCII become `?`.
-template<typename C>
-std::string Narrow(const std::basic_string<C>& s)
+/// Takes a string with any character traits: where the standard library has none for the UCS-2 character type,
+/// the string type has traits of POV-Ray's own.
+template<typename C, typename T, typename A>
+std::string Narrow(const std::basic_string<C, T, A>& s)
 {
     std::string result;
     result.reserve(s.size());
