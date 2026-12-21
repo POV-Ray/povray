@@ -293,6 +293,14 @@ Miscellaneous:
 
   - Negative area light sizes could cause writes outside the light's grid.
 
+  - A shadow could depend on what had been rendered before it: an opaque
+    object within 0.001 units of the shadowed surface, or of the light
+    source, cast its shadow only when the shadow cache happened to hold that
+    object. A pixel could therefore differ with the order of rendering, the
+    number of threads, or when part of the image was rendered alone. Such an
+    object is now never taken as blocking the light, which is how the full
+    shadow test has always treated it.
+
   - On Unix, a directory named like a file named in a scene (e.g. an include
     file) in the current directory or on a library path was taken for that
     file, and the parse could then hang. Directories are now skipped when
