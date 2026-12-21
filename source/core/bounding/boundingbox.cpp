@@ -428,8 +428,9 @@ bool Intersect_BBox_Tree(BBoxPriorityQueue& pqueue, const BBOX_TREE *Root, const
     const BBOX_TREE *Node;
     Intersection New_Intersection;
 
-    // Create the direction vectors for this ray.
-    Rayinfo rayinfo(ray);
+    // Create the direction vectors for this ray. Find_Intersection discards a hit nearer than MIN_ISECT_DEPTH
+    // (except for subsurface rays), so a box that the ray leaves before that depth need not be entered.
+    Rayinfo rayinfo(ray, ray.IsSubsurfaceRay() ? EPSILON : MIN_ISECT_DEPTH);
 
     // Start with an empty priority queue.
     pqueue.Clear();
@@ -481,8 +482,9 @@ bool Intersect_BBox_Tree(BBoxPriorityQueue& pqueue, const BBOX_TREE *Root, const
     const BBOX_TREE *Node;
     Intersection New_Intersection;
 
-    // Create the direction vectors for this ray.
-    Rayinfo rayinfo(ray);
+    // Create the direction vectors for this ray. Find_Intersection discards a hit nearer than MIN_ISECT_DEPTH
+    // (except for subsurface rays), so a box that the ray leaves before that depth need not be entered.
+    Rayinfo rayinfo(ray, ray.IsSubsurfaceRay() ? EPSILON : MIN_ISECT_DEPTH);
 
     // Start with an empty priority queue.
     pqueue.Clear();
@@ -566,9 +568,9 @@ void Check_And_Enqueue(BBoxPriorityQueue& Queue, const BBOX_TREE *Node, const Bo
                 {
                     // Far plane is "upper" plane, near plane is the "lower" one.
                     tmax = (BBox->pmax[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
-                    if(tmax < EPSILON)
-                        // The far plane is (at least almost) behind the observer,
-                        // so the ray is heading away from the box and can't possibly intersect it.
+                    if(tmax < rayinfo->minDepth)
+                        // The far plane is (at least almost) behind the observer, or so near in front of it
+                        // that no hit inside the box could be accepted: the box need not be entered.
                         return;
                     tmin = (BBox->pmin[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
                 }
@@ -576,9 +578,9 @@ void Check_And_Enqueue(BBoxPriorityQueue& Queue, const BBOX_TREE *Node, const Bo
                 {
                     // Far plane is "lower" plane, near plane is the "upper" one.
                     tmax = (BBox->pmin[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
-                    if(tmax < EPSILON)
-                        // The far plane is (at least almost) behind the observer,
-                        // so the ray is heading away from the box and can't possibly intersect it.
+                    if(tmax < rayinfo->minDepth)
+                        // The far plane is (at least almost) behind the observer, or so near in front of it
+                        // that no hit inside the box could be accepted: the box need not be entered.
                         return;
                     tmin = (BBox->pmax[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
                 }

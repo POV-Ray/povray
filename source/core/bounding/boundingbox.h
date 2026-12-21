@@ -225,8 +225,14 @@ class Rayinfo
         BBoxVector3d invDirection;  ///< Per-dimension inverse of the ray's direction.
         VECTORB nonzero;
         VECTORB positive;
+        BBoxScalar minDepth;        ///< Least depth at which a hit can be accepted.
 
-        explicit Rayinfo(const BasicRay& ray)
+        /// @param[in]  ray         The ray.
+        /// @param[in]  mindepth    The least depth at which the caller accepts a hit. A box that the ray
+        ///                         leaves before this depth is not entered, as no hit inside it could be
+        ///                         accepted. The default rejects only boxes at or behind the ray's origin.
+        explicit Rayinfo(const BasicRay& ray, BBoxScalar mindepth = EPSILON) :
+            minDepth(mindepth)
         {
             DBL t;
 
