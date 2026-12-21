@@ -42,6 +42,7 @@
 
 #include "povms/povms.h"
 #include "base/pov_err.h"
+#include "base/types.h"
 
 /// @file
 /// @todo We could place this in a namespace.
@@ -53,7 +54,8 @@ class POVMS_Object;
 class POVMS_Message;
 class POVMS_MessageReceiver;
 
-typedef std::basic_string<POVMSUCS2> POVMSUCS2String;
+// the same type as pov_base::UCS2String (POVMSUCS2 is UCS2 here, see configpovms.h)
+typedef std::basic_string<POVMSUCS2, pov_base::UCS2StringTraits> POVMSUCS2String;
 
 POVMSUCS2String POVMS_ASCIItoUCS2String(const char *s);
 std::string POVMS_UCS2toASCIIString(const POVMSUCS2String& s);
