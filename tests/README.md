@@ -68,7 +68,21 @@ The program accepts Boost.Test's options, for example:
 
 Tests that need files create them under the system's temporary directory and remove them again (see `ScratchTree` in `tests_filelookup.cpp`); they must not depend on files outside the repository or on the current directory they are started from.
 
-Every expectation is taken from running the code, not from reading it: a test records what the code does. Where a planned change will alter the behaviour, the case carries the comment "behaviour under review", so that the change is made as a deliberate edit of the expectation.
+## Where expected values come from
+
+An expected value is what POV-Ray's documented rule says, never what the code returns today. The rule is found, in this order, in the user manual (`doc/html`), in `changes.txt`, or in a comment in the code that states what the code is meant to do. A check whose expectation comes from `changes.txt` or a code comment says so next to it, naming the entry or the function, and the commit where one made the change.
+
+Where the code breaks its own rule and is not corrected yet, the check is marked as a known defect instead of being changed to match:
+
+```cpp
+KNOWN_DEFECT_EQUAL("the value runs on into the next option name, against Parse_INI_String_Smartmode's stated intent",
+                   two.String(kPOVAttrib_InputFile), "a.pov");
+KNOWN_DEFECT("what is wrong, and which rule says otherwise", predicate);
+```
+
+Both are defined in `tests/source/tests.h`, and each covers one check. While the defect exists the check fails as the mark says: it is printed as `KNOWN` with the reason, counted apart (the count is printed at the end of the run), and does not fail the run. Once the code is corrected the marked check passes, and that fails the run with the message "passes, but is marked as a known defect (take the KNOWN_DEFECT mark out)", so that a defect cannot be fixed, or a rule changed, without the mark being taken out. For a table of cases, give the row a reason string (as `PathCase::defect` in `tests_path.cpp` does) and check the row with the mark.
+
+Where no documented rule exists for a behaviour, a test may still pin what the code does, so that a change to it is noticed; such a case carries the comment "pins current behaviour, no documented rule". If the behaviour is later documented, the comment goes and the expectation follows the rule (with a known-defect mark if the code does not). When a deliberate change to POV-Ray changes a pinned or documented behaviour, update the expectation in the same change and cite the `changes.txt` entry that describes it.
 
 ## Platform-specific expectations
 
@@ -82,4 +96,4 @@ Some behaviour differs by platform, for example the path syntax and whether `/` 
 #endif
 ```
 
-Where no POV-Ray macro decides the outcome because it comes from the operating system itself (for example whether `fopen` opens a directory), select by `_WIN32`.
+Where no POV-Ray macro decides the outcome because it comes from the operating system itself (for example how a test creates a directory), select by `_WIN32`.
