@@ -39,6 +39,8 @@
 #include "syspovconfig.h"
 
 // C++ variants of C standard header files
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -56,6 +58,7 @@
 // other library header files
 #include <dirent.h>
 #include <pthread.h>
+#include <spawn.h>
 #ifdef HAVE_SYS_TIME_H
 # include <sys/time.h>
 #endif
@@ -69,6 +72,9 @@
 
 #include "base/filesystem.h"
 #include "syspovfilesystem.h"
+
+// the environment handed on to shell-out commands; POSIX has the program declare it
+extern "C" char **environ;
 
 namespace vfePlatform
 {
@@ -361,6 +367,63 @@ namespace vfePlatform
     // on the requirements for these methods.
     /////////////////////////////////////////////////////////////////////////////
 
+    // Runs a command line through the shell and waits for it. Returns the status waitpid() reports for it,
+    // or -1 with errno set if it could not be started; pid receives the shell's process ID while it runs.
+    //
+    // This is what system() does, without the two things that made a keyboard interrupt vanish while a
+    // command was running:
+    //
+    //  - system() has the calling process ignore SIGINT and SIGQUIT until the command has ended. That suits a
+    //    program which leaves the interrupt to the command. Here a thread of its own waits for these signals
+    //    in order to cancel the render, and a signal that is being ignored when it arrives may be thrown away
+    //    for good (POSIX leaves that open: FreeBSD does so by default, Linux keeps the signal while it is
+    //    blocked).
+    //
+    //  - the command inherits the signal mask of the thread that starts it, and this program keeps the signals
+    //    it handles blocked in every thread. Whether the command gets to see an interrupt then depends on the
+    //    shell: in tests dash started its programs with those signals unblocked, while bash and FreeBSD's
+    //    sh passed the mask on.
+    //
+    // So the command is started with no signal blocked, and nothing is ignored on its account. Signal actions
+    // are passed on as they are: one this program was started with as ignored (as under nohup) stays ignored
+    // in the command.
+    static int RunShellCommand(const std::string& command, unsigned long& pid)
+    {
+        posix_spawnattr_t attr;
+        sigset_t noSignals;
+        pid_t child;
+        int status;
+        char shellName[] = "sh";
+        char shellOption[] = "-c";
+        std::vector<char> commandLine(command.c_str(), command.c_str() + command.size() + 1);
+        char *const argv[] = { shellName, shellOption, &commandLine[0], nullptr };
+
+        int error = posix_spawnattr_init(&attr);
+        if (error == 0)
+        {
+            sigemptyset(&noSignals);
+            error = posix_spawnattr_setsigmask(&attr, &noSignals);
+            if (error == 0)
+                error = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
+            if (error == 0)
+                error = posix_spawn(&child, "/bin/sh", nullptr, &attr, argv, environ);
+            posix_spawnattr_destroy(&attr);
+        }
+        if (error != 0)
+        {
+            errno = error;
+            return -1;
+        }
+
+        pid = static_cast<unsigned long>(child);
+        while (waitpid(child, &status, 0) == -1)
+        {
+            if (errno != EINTR)
+                return -1;
+        }
+        return status;
+    }
+
     UnixShelloutProcessing::UnixShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height): ShelloutProcessing(opts, scene, width, height)
     {
         m_ProcessRunning = false;
@@ -388,7 +451,8 @@ namespace vfePlatform
 
         // TODO: IMPLEMENT (see vfe/win/vfeplatform.cpp for example)
 #else
-        // until we get a UNIX guy to assist, we just use system to do as simple an implementation as possible.
+        // until we get a UNIX guy to assist, this is as simple an implementation as possible: the command is
+        // run through the shell and waited for (see RunShellCommand for how that differs from system()).
         // no background support or output piping is done.
         m_Command = cmd;
         m_Params = params;
@@ -402,7 +466,7 @@ namespace vfePlatform
             throw POV_EXCEPTION(kParamErr, "Background execution of shellout commands not currently supported");
 
         m_ProcessRunning = true;
-        int result = std::system(command.c_str());
+        int result = RunShellCommand(command, m_ProcessId);
         m_ProcessRunning = false;
         m_ResultPending = true;
         if (result == -1)

@@ -300,6 +300,14 @@ Miscellaneous:
     negated form never. The command's exit code is now used, and a command
     ended by a signal counts as failed.
 
+  - On Unix, a shell-out command inherited the signals POV-Ray blocks for
+    its own use, and POV-Ray ignored Ctrl-C for as long as the command ran.
+    Where the shell passes that on (bash, FreeBSD's sh) the command did not
+    see a Ctrl-C, and where an ignored signal is discarded (FreeBSD) nor did
+    POV-Ray: the command ran on and the render completed. A command now
+    starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
+    cancels the render when the command has ended.
+
 Development Related
 -------------------
 
