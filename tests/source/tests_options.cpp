@@ -292,7 +292,8 @@ BOOST_AUTO_TEST_SUITE( Options )
 
         BOOST_AUTO_TEST_CASE( WhereUnquotedValuesEnd )
         {
-            // a switch's parameter ends at a blank, `;`, `#`, a quote, `[`, `]` or `=`
+            // pins current behaviour, no documented rule (this whole case): a switch's parameter
+            // ends at a blank, `;`, `#`, a quote, `[`, `]` or `=`
             Parsed blank("+Ia.pov +W10");
             BOOST_CHECK_EQUAL(blank.String(kPOVAttrib_InputFile), "a.pov");
             BOOST_CHECK_EQUAL(blank.Int(kPOVAttrib_Width), 10);
@@ -327,7 +328,8 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK(!Parsed("+WT4").Has(kPOVAttrib_Width));
             BOOST_CHECK_EQUAL(Parsed("+HIx.inc").String(kPOVAttrib_IncludeHeader), "x.inc");
             BOOST_CHECK_EQUAL(Parsed("+H480").Int(kPOVAttrib_Height), 480);
-            // so a parameter that begins with the letters of a longer switch goes to that switch
+            // pins current behaviour, no documented rule: so a parameter that begins with the
+            // letters of a longer switch goes to that switch
             Parsed hi("+Hi480");
             BOOST_CHECK(!hi.Has(kPOVAttrib_Height));
             BOOST_CHECK_EQUAL(hi.String(kPOVAttrib_IncludeHeader), "480");
@@ -335,7 +337,8 @@ BOOST_AUTO_TEST_SUITE( Options )
 
         BOOST_AUTO_TEST_CASE( SwitchesAndParameters )
         {
-            // behaviour under review: a switch that takes no parameter and is given one is silently ignored
+            // pins current behaviour, no documented rule: a switch that takes no parameter and is given
+            // one is silently ignored
             Parsed v("+Vx");
             BOOST_CHECK(v.Ok());
             BOOST_CHECK(!v.Has(kPOVAttrib_Verbose));
@@ -345,7 +348,8 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK(Parsed("+A").Bool(kPOVAttrib_Antialias));
             BOOST_CHECK_CLOSE(Parsed("+A0.3").Float(kPOVAttrib_AntialiasThreshold), 0.3, 1e-4); // stored as single precision
 
-            // a switch that needs its parameter and has none is ignored without a word...
+            // pins current behaviour, no documented rule: a switch that needs its parameter and has
+            // none is ignored without a word...
             Parsed w("+W");
             BOOST_CHECK(w.Ok());
             BOOST_CHECK(!w.Has(kPOVAttrib_Width));
@@ -385,7 +389,8 @@ BOOST_AUTO_TEST_SUITE( Options )
 #if POV_SLASH_IS_SWITCH_CHARACTER
             BOOST_CHECK_EQUAL(w.Int(kPOVAttrib_Width), 800);
             BOOST_CHECK_EQUAL(ifile.String(kPOVAttrib_InputFile), "file.pov");
-            // behaviour under review: the following are read as switches with a parameter
+            // pins current behaviour, no documented rule: the following are read as switches with a
+            // parameter (the manual describes switches as starting with `+` or `-` only)
             BOOST_CHECK_EQUAL(idir.String(kPOVAttrib_InputFile), "/dir/x.pov");                 // I with "/dir/x.pov"
             BOOST_CHECK(d.Ok());
             BOOST_CHECK(d.Bool(kPOVAttrib_Display));                                            // D with "/x"
@@ -456,14 +461,21 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(spaced.String(kPOVAttrib_InputFile), "My Scenes/a b.pov");
             BOOST_CHECK_EQUAL(spaced.Messages().size(), 1u);
 
-            // The code means to end the value at the blank when the next word is an option name,
-            // but its check drops that word's first character before looking the name up, so it
-            // never matches: the option name becomes part of the value.
+            // The value ends at the blank when the next word is an option name: the comments of
+            // ProcessOptions::Parse_INI_String_Smartmode say it reads that word and, if it is a
+            // known option name, ends the string there; only an unknown word makes the value an
+            // unquoted string with spaces, with the warning. The check drops the word's first
+            // character before looking the name up, so it never matches.
             Parsed two = Parsed::IniFile("Input_File_Name=a.pov Width=320\n");
             BOOST_CHECK(two.Ok());
-            BOOST_CHECK_EQUAL(two.String(kPOVAttrib_InputFile), "a.pov Width=320");
+            KNOWN_DEFECT_EQUAL("the value runs on into the next option name: Parse_INI_String_Smartmode drops the "
+                               "word's first character before the lookup, against its stated intent",
+                               two.String(kPOVAttrib_InputFile), "a.pov");
+            KNOWN_DEFECT_EQUAL("a warning about an unquoted string with spaces is given for a value followed by an "
+                               "option name, against Parse_INI_String_Smartmode's stated intent",
+                               two.Messages().size(), 0u);
+            // the manual: "Only one INI option is permitted per line of text"
             BOOST_CHECK(!two.Has(kPOVAttrib_Width));
-            BOOST_CHECK_EQUAL(two.Messages().size(), 1u);
 
             // A switch after the blank does end the value; the rest of the line is then skipped
             // (one option per line), so the switch has no effect.

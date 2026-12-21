@@ -69,6 +69,9 @@ struct PathCase
     const char *folders;
     const char *file;
     const char *rendered;
+    /// If not null, the product does not follow the rule the row's expectation comes from:
+    /// what is wrong, and which rule says otherwise (see KNOWN_DEFECT in tests.h).
+    const char *defect;
 };
 
 std::string Narrow(const UCS2String& s)
@@ -93,6 +96,15 @@ void CheckParse(const PathCase& c)
     BOOST_TEST_CONTEXT("input \"" << c.input << "\"")
     {
         Path p(c.input);
+        if (c.defect != nullptr)
+        {
+            // one check for the whole row, marked as a known defect
+            std::string expected = std::string(c.volume) + " ; " + c.folders + " ; " + c.file + " ; " + c.rendered;
+            std::string actual = Narrow(p.GetVolume()) + " ; " + JoinFolders(p.GetAllFolders()) + " ; " +
+                                 Narrow(p.GetFile()) + " ; " + Narrow(p());
+            KNOWN_DEFECT_EQUAL(c.defect, actual, expected);
+            return;
+        }
         BOOST_CHECK_EQUAL(Narrow(p.GetVolume()), c.volume);
         BOOST_CHECK_EQUAL(JoinFolders(p.GetAllFolders()), c.folders);
         BOOST_CHECK_EQUAL(Narrow(p.GetFile()), c.file);
@@ -139,14 +151,18 @@ const PathCase kParseCases[] =
     { "/dir/x.pov",                 "\\",           "dir",              "x.pov",        "\\dir\\x.pov" },
     { "/mnt/k/x.pov",               "\\",           "mnt|k",            "x.pov",        "\\mnt\\k\\x.pov" },
 
-    // UNC: recognised only if the second separator is a backslash
+    // UNC. The rule, stated in the parser's own comment (syspovpath.cpp, Path::ParsePathString):
+    // "If the path starts with two identical path separator characters, we presume the string to
+    // be a UNC path". The code compares the second separator with the canonical backslash instead
+    // of with the first, so `//` is missed and `/\` is taken. (Win32 itself takes any two leading
+    // separators as UNC, so the rule as stated may want revisiting for the mixed forms.)
     { "\\\\server\\share\\x.pov",   "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov" },
     { "\\\\server\\",               "\\\\server\\", "",                 "",             "\\\\server\\" },
-    { "/\\server\\share\\x.pov",    "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov" },
-    // behaviour under review: Win32 itself treats the following two as UNC paths.
-    { "//server/share/x.pov",       "\\",           "server|share",     "x.pov",        "\\server\\share\\x.pov" },
+    { "//server/share/x.pov",       "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov",
+      "`//` is not taken as UNC; the parser's comment says two identical leading separators make a UNC path" },
+    { "/\\server\\share\\x.pov",    "\\",           "server|share",     "x.pov",        "\\server\\share\\x.pov",
+      "`/\\` is taken as UNC; the parser's comment says only two identical leading separators make a UNC path" },
     { "\\/server/share/x.pov",      "\\",           "server|share",     "x.pov",        "\\server\\share\\x.pov" },
-    { "//server",                   "\\",           "",                 "server",       "\\server" },
 
     // `.` and `..` are resolved lexically, as far as the folders given allow
     { "a\\.\\b\\x",                 "",             "a|b",              "x",            "a\\b\\x" },
@@ -176,6 +192,7 @@ struct InvalidPathCase
 {
     const char *input;
     const char *message;
+    const char *defect;     ///< as in PathCase
 };
 
 const InvalidPathCase kInvalidPaths[] =
@@ -184,8 +201,11 @@ const InvalidPathCase kInvalidPaths[] =
     { "K:x.pov",        "Drive-relative path 'K:x.pov' is not supported; give the full path, such as 'K:/path/to/x.pov'." },
     { "K:",             "Drive-relative path 'K:' is not supported; give the full path, such as 'K:/path/to/'." },
     { "K:dir\\x.pov",   "Drive-relative path 'K:dir\\x.pov' is not supported; give the full path, such as 'K:\\path\\to\\dir\\x.pov'." },
-    // a UNC server name without a trailing separator
+    // a UNC server name without a trailing separator; the parser's comment: "we don't support bare
+    // UNC share names without trailing separator character"
     { "\\\\server",     "Invalid path '\\\\server'." },
+    { "//server",       "Invalid path '//server'.",
+      "`//server` is taken as the file `server` at the root; by the parser's comment it is a UNC server name without a trailing separator, which is not supported" },
 };
 
 #else // POV_USE_DEFAULT_PATH_PARSER
@@ -258,7 +278,10 @@ BOOST_AUTO_TEST_SUITE( PathClass )
                 {
                     message = e.what();
                 }
-                BOOST_CHECK_EQUAL(message, kInvalidPaths[i].message);
+                if (kInvalidPaths[i].defect != nullptr)
+                    KNOWN_DEFECT_EQUAL(kInvalidPaths[i].defect, message, kInvalidPaths[i].message);
+                else
+                    BOOST_CHECK_EQUAL(message, kInvalidPaths[i].message);
             }
         }
     }
@@ -281,20 +304,26 @@ BOOST_AUTO_TEST_SUITE( PathClass )
         BOOST_CHECK_EQUAL(Rendered(Path(Path("C:\\lib\\"), Path("x.inc"))),          "C:\\lib\\x.inc");
         BOOST_CHECK_EQUAL(Rendered(Path(Path("C:\\lib\\"), Path("sub/x.inc"))),      "C:\\lib\\sub\\x.inc");
         BOOST_CHECK_EQUAL(Rendered(Path(Path("lib\\"), Path("x.inc"))),              "lib\\x.inc");
-        // the first path's file part is dropped, so a directory must end in a separator;
-        // the front end appends one to every library path for this reason
+        // the first path's file part is dropped ("Filename information in the base path is allowed
+        // but ignored", path.h), so a directory must end in a separator; the front end appends one
+        // to every library path for this reason
         BOOST_CHECK_EQUAL(Rendered(Path(Path("C:\\lib"), Path("x.inc"))),            "C:\\x.inc");
-        // the second path's volume is dropped (a TODO in the code)
+        // pins current behaviour, no documented rule: the second path's volume is dropped (path.h
+        // says only that absolute path information in the file name "may cause unexpected results";
+        // a TODO in the code)
         BOOST_CHECK_EQUAL(Rendered(Path(Path("C:\\lib\\"), Path("D:\\x\\y.inc"))),   "C:\\lib\\x\\y.inc");
         BOOST_CHECK_EQUAL(Rendered(Path(Path("C:\\lib\\"), Path("\\x\\y.inc"))),     "C:\\lib\\x\\y.inc");
 #else
         BOOST_CHECK_EQUAL(Rendered(Path(Path("/usr/lib/"), Path("x.inc"))),          "/usr/lib/x.inc");
         BOOST_CHECK_EQUAL(Rendered(Path(Path("/usr/lib/"), Path("sub/x.inc"))),      "/usr/lib/sub/x.inc");
         BOOST_CHECK_EQUAL(Rendered(Path(Path("lib/"), Path("x.inc"))),               "lib/x.inc");
-        // the first path's file part is dropped, so a directory must end in a separator;
-        // the front end appends one to every library path for this reason
+        // the first path's file part is dropped ("Filename information in the base path is allowed
+        // but ignored", path.h), so a directory must end in a separator; the front end appends one
+        // to every library path for this reason
         BOOST_CHECK_EQUAL(Rendered(Path(Path("/usr/lib"), Path("x.inc"))),           "/usr/x.inc");
-        // the second path's volume is dropped (a TODO in the code)
+        // pins current behaviour, no documented rule: the second path's volume is dropped (path.h
+        // says only that absolute path information in the file name "may cause unexpected results";
+        // a TODO in the code)
         BOOST_CHECK_EQUAL(Rendered(Path(Path("/usr/lib/"), Path("/x/y.inc"))),       "/usr/lib/x/y.inc");
 #endif
     }
@@ -306,7 +335,8 @@ BOOST_AUTO_TEST_SUITE( PathClass )
         BOOST_CHECK(Path("C:/dir/x.pov") == Path("C:\\dir\\x.pov"));
         BOOST_CHECK(Path("dir\\\\x.pov") == Path("dir\\x.pov"));
         BOOST_CHECK(Path("a\\..\\x.pov") == Path("x.pov"));
-        // behaviour under review: comparison is case-sensitive, although Windows file names are not
+        // pins current behaviour, no documented rule: comparison is case-sensitive, although Windows
+        // file names are not
         BOOST_CHECK(Path("C:\\dir\\x.pov") != Path("c:\\dir\\x.pov"));
         BOOST_CHECK(Path("C:\\dir\\x.pov") != Path("C:\\DIR\\x.pov"));
         BOOST_CHECK(Path("C:\\dir\\x.pov") != Path("C:\\dir\\X.POV"));

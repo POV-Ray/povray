@@ -55,6 +55,17 @@
 // one instance must exist; the default one opens files with plain fopen and permits everything.
 static pov_base::DefaultPlatformBase gPlatformBase;
 
+// After the run, say how many checks failed as known defects (see KNOWN_DEFECT in tests.h);
+// they do not fail the run, so Boost.Test's own summary does not count them.
+static struct KnownDefectSummary
+{
+    ~KnownDefectSummary()
+    {
+        if (pov_tests::KnownDefectCount() > 0)
+            std::cout << pov_tests::KnownDefectCount() << " check(s) failed as marked known defects (not counted as failures)." << std::endl;
+    }
+} gKnownDefectSummary;
+
 #define BITS(t) (sizeof(t)*CHAR_BIT)
 
 #define POV_CHECK_MESSAGE(c,m) BOOST_CHECK_MESSAGE ( c, m << " POV-Ray will not work properly; fix your configuration.")
