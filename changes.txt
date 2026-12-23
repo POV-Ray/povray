@@ -394,6 +394,20 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - The Unix SDL preview window had several faults. A preview scaled down to
+    fit the screen used counters that were never set up, and the picture was
+    drawn and shown by two threads with no lock between them, which crashed
+    some renders with `+D` where SDL 1.2 is provided by way of SDL 3 (pull
+    requests #526 and #527 by JC Benoist). The window of a finished animation
+    frame could be destroyed while it was still in use, and the picture was
+    not drawn again after the window had been covered. A window that cannot
+    be opened is now reported once, in one line, and the render continues
+    without it.
+
+  - On Unix, an animation rendered with `+P` and without a preview window
+    (`-D`, or a build without SDL) stopped after its first frame and waited
+    for a key that no window could take. It now carries on.
+
 
 Other Noteworthy
 ----------------
