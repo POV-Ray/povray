@@ -39,6 +39,10 @@
 #include "base/configbase.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <cwchar>
+#include <iosfwd>
 #include <limits>
 #include <string>
 #include <vector>
@@ -287,6 +291,93 @@ enum StringEncoding
 };
 
 typedef std::string UTF8String;
+
+/// Character traits for strings of @ref UCS2 characters, for standard libraries that have none.
+///
+/// The C++ standard requires `std::char_traits` only for the character types proper (`char`, `wchar_t`, `char16_t`,
+/// `char32_t`), which @ref UCS2 is not. Most standard libraries provide it for other types all the same; libc++ ceased
+/// to do so with version 19. This is what @ref UCS2StringTraits stands for there.
+///
+struct UCS2CharTraits
+{
+    typedef UCS2            char_type;
+    typedef int             int_type;
+    typedef std::streamoff  off_type;
+    typedef std::streampos  pos_type;
+    typedef std::mbstate_t  state_type;
+
+    static void assign(char_type& c1, const char_type& c2) noexcept { c1 = c2; }
+    static bool eq(char_type c1, char_type c2) noexcept { return c1 == c2; }
+    static bool lt(char_type c1, char_type c2) noexcept { return c1 < c2; }
+
+    static int compare(const char_type* s1, const char_type* s2, std::size_t n)
+    {
+        for (; n > 0; --n, ++s1, ++s2)
+        {
+            if (lt(*s1, *s2))
+                return -1;
+            if (lt(*s2, *s1))
+                return 1;
+        }
+        return 0;
+    }
+
+    static std::size_t length(const char_type* s)
+    {
+        std::size_t n = 0;
+        while (!eq(s[n], char_type(0)))
+            ++n;
+        return n;
+    }
+
+    static const char_type* find(const char_type* s, std::size_t n, const char_type& c)
+    {
+        for (; n > 0; --n, ++s)
+        {
+            if (eq(*s, c))
+                return s;
+        }
+        return nullptr;
+    }
+
+    static char_type* move(char_type* dest, const char_type* src, std::size_t n)
+    {
+        if (n > 0)
+            std::memmove(dest, src, n * sizeof(char_type));
+        return dest;
+    }
+
+    static char_type* copy(char_type* dest, const char_type* src, std::size_t n)
+    {
+        if (n > 0)
+            std::memcpy(dest, src, n * sizeof(char_type));
+        return dest;
+    }
+
+    static char_type* assign(char_type* s, std::size_t n, char_type c)
+    {
+        for (std::size_t i = 0; i < n; ++i)
+            s[i] = c;
+        return s;
+    }
+
+    static int_type eof() noexcept { return -1; }
+    static int_type not_eof(int_type c) noexcept { return eq_int_type(c, eof()) ? 0 : c; }
+    static char_type to_char_type(int_type c) noexcept { return char_type(c); }
+    static int_type to_int_type(char_type c) noexcept { return int_type(c); }
+    static bool eq_int_type(int_type c1, int_type c2) noexcept { return c1 == c2; }
+};
+
+/// The character traits of strings of @ref UCS2 characters (`UCS2String`, `POVMSUCS2String`).
+///
+/// These are the standard library's own wherever it has them, which leaves those string types what they always were,
+/// and @ref UCS2CharTraits where it has not.
+///
+#if defined(_LIBCPP_VERSION) && (_LIBCPP_VERSION >= 190000)
+typedef UCS2CharTraits UCS2StringTraits;
+#else
+typedef std::char_traits<UCS2> UCS2StringTraits;
+#endif
 
 enum GammaMode
 {

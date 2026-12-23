@@ -38,6 +38,8 @@
 
 #include <cfloat>
 
+#include <memory>
+
 #include <boost/bind.hpp>
 
 #include "core/bounding/bsptree.h"
@@ -749,7 +751,7 @@ void Trace::ComputeLightedTexture(MathColour& resultColour, ColourChannel& resul
     MathColour ambBackCol;
     bool one_colour_found, colour_found;
     bool tir_occured;
-    std::auto_ptr<PhotonGatherer> surfacePhotonGatherer(nullptr); // TODO FIXME - auto_ptr why?  [CLi] why, to auto-destruct it of course! (e.g. in case of exception)
+    std::unique_ptr<PhotonGatherer> surfacePhotonGatherer(nullptr); // a smart pointer, to auto-destruct it (e.g. in case of exception)
 
     double relativeIor;
     ComputeRelativeIOR(ray, isect.Object->interior.get(), relativeIor);
