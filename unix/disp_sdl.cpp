@@ -60,6 +60,15 @@ namespace pov_frontend
         UnixOptionsProcessor::Option_Info("", "", "", false, "", "", "") // has to be last
     };
 
+    /// Says, once per run, why there is no preview window. The render goes on without it.
+    static void NoPreviewWindow(const char *what)
+    {
+        static bool said = false;
+        if (!said)
+            fprintf(stderr, "%s: no preview window: %s (%s). Rendering continues without it.\n", PACKAGE, what, SDL_GetError());
+        said = true;
+    }
+
     bool UnixSDLDisplay::Register(vfeUnixSession *session)
     {
         session->GetUnixOptions()->Register(Options);
@@ -169,7 +178,7 @@ namespace pov_frontend
             // Initialize SDL
             if ( SDL_Init(SDL_INIT_VIDEO) != 0 )
             {
-                fprintf(stderr, "Couldn't initialize SDL: %s.\n", SDL_GetError());
+                NoPreviewWindow("cannot initialise SDL");
                 return;
             }
 
@@ -204,7 +213,7 @@ namespace pov_frontend
             m_screen = SDL_SetVideoMode(width, height, desired_bpp, video_flags);
             if (m_screen == nullptr)
             {
-                fprintf(stderr, "Couldn't set %dx%dx%d video mode: %s\n", width, height, desired_bpp, SDL_GetError());
+                NoPreviewWindow("cannot open a window");
                 return;
             }
 
@@ -212,7 +221,7 @@ namespace pov_frontend
 
             if (temp == nullptr)
             {
-                fprintf(stderr, "Couldn't create render display surface: %s\n", SDL_GetError());
+                NoPreviewWindow("cannot create the picture buffer");
                 return;
             }
 
@@ -221,7 +230,7 @@ namespace pov_frontend
 
             if (m_display == nullptr)
             {
-                fprintf(stderr, "Couldn't convert to optimized surface for repeated blitting: %s\n", SDL_GetError());
+                NoPreviewWindow("cannot convert the picture buffer");
                 return;
             }
 
