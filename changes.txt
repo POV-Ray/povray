@@ -149,6 +149,12 @@ New Features
     written, pixels read) followed by the pixels as 8-bit RGBA, top row first.
     Contributed by Leonardo Zide, who uses it for the live render preview of
     LeoCAD (#344).
+
+  - For front ends built on VFE: a display derived from `vfeDisplay` that
+    writes the shared display buffer of `+SM` is told just before the buffer
+    is unmapped, by a call of the new virtual `SharedBufferUnmapping()`, once
+    for each mapping, on every way a render or a frame of an animation ends.
+
   - The standard include files are built into the program: the 66 files of the
     `include` directory of the distribution (the `.inc` files, colour maps,
     images and fonts), so that scenes using them render without POV-Ray being
