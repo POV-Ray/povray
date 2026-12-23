@@ -601,6 +601,10 @@ namespace pov_frontend
                 case SDL_MOUSEBUTTONDOWN:
                     do_quit = true;
                     break;
+                case SDL_VIDEOEXPOSE:
+                    // the window was uncovered: draw the picture again
+                    UpdateScreen(true);
+                    break;
             }
         }
 
@@ -643,6 +647,10 @@ namespace pov_frontend
                                 SetCaption(true);
                         }
                     }
+                    break;
+                case SDL_VIDEOEXPOSE:
+                    // the window was uncovered: draw the picture again
+                    UpdateScreen(true);
                     break;
                 case SDL_QUIT:
                     do_quit = true;
