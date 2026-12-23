@@ -367,6 +367,7 @@ namespace vfePlatform
     UnixShelloutProcessing::UnixShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height): ShelloutProcessing(opts, scene, width, height)
     {
         m_ProcessRunning = false;
+        m_ResultPending = false;
         m_ProcessId = m_LastError = m_ExitCode = 0;
     }
 
@@ -406,10 +407,17 @@ namespace vfePlatform
         m_ProcessRunning = true;
         int result = std::system(command.c_str());
         m_ProcessRunning = false;
+        m_ResultPending = true;
         if (result == -1)
         {
             m_LastError = errno;
             m_ExitCode = -1;
+        }
+        else if (WIFSIGNALED(result))
+        {
+            // a command ended by a signal has no exit status of its own (WEXITSTATUS would read as 0, a
+            // success): report it the way a shell does, so that it counts as failed
+            m_ExitCode = 128 + WTERMSIG(result);
         }
         else
         {
@@ -443,11 +451,12 @@ namespace vfePlatform
 
     int UnixShelloutProcessing::CollectCommand(void)
     {
-        if (m_ProcessRunning == false)
-            return -2;
         if (UnixShelloutProcessing::CommandRunning())
             return -1;
-        // TODO: IMPLEMENT (see vfe/win/vfeplatform.cpp for example)
+        // ExecuteCommand waits for the command, so it has ended by now: hand its result out, once
+        if (m_ResultPending == false)
+            return -2;
+        m_ResultPending = false;
         return m_ExitCode;
     }
 

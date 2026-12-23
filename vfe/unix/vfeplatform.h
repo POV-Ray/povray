@@ -72,6 +72,7 @@ namespace vfePlatform
             virtual bool CommandPermitted(const string& command, const string& parameters);
 
             bool m_ProcessRunning;
+            bool m_ResultPending;  // a command has ended and its result has not been collected yet
             string m_Command;
             string m_Params;
             unsigned long m_ExitCode;
