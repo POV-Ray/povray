@@ -57,6 +57,7 @@ namespace pov_frontend
 
             virtual const char *Name() const override { return "X11"; }
             virtual bool Connect(std::string& error) override;
+            virtual bool Alive() override;
             virtual bool ScreenSize(unsigned int& width, unsigned int& height) override;
             virtual bool OpenWindow(unsigned int width, unsigned int height, std::string& error) override;
             virtual void Store(const unsigned char *rgba, unsigned int width, unsigned int x, unsigned int y, unsigned int w, unsigned int h) override;

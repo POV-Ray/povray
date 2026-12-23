@@ -42,6 +42,8 @@
 #include "disp_sdl.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 // this must be the last file included
 #include "syspovdebug.h"
@@ -70,6 +72,19 @@ namespace pov_frontend
         if (SDL_Init(SDL_INIT_VIDEO) != 0)
         {
             error = std::string("cannot initialise SDL (") + SDL_GetError() + ")";
+            return false;
+        }
+
+        // Without a screen, SDL (through SDL 2) settles for a driver that draws nowhere. A window
+        // nobody can see would still be waited on for its keys, so that is no preview, unless
+        // the user asked for that driver by name.
+        char driver[32] = "";
+
+        if ((std::getenv("SDL_VIDEODRIVER") == nullptr) && (SDL_VideoDriverName(driver, sizeof(driver)) != nullptr) &&
+            ((std::strcmp(driver, "dummy") == 0) || (std::strcmp(driver, "offscreen") == 0)))
+        {
+            SDL_Quit();
+            error = "SDL finds no screen to open a window on";
             return false;
         }
         m_Connected = true;

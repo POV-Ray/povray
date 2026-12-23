@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 // this must be the last file included
 #include "syspovdebug.h"
@@ -84,13 +85,10 @@ namespace pov_frontend
         fprintf(stderr, "%s: no preview window: %s. Rendering continues without it.\n", PACKAGE, why.c_str());
     }
 
-    bool UnixWindowDisplay::Connect(PreviewBackend *backend, bool scaled)
+    bool UnixWindowDisplay::Connect(PreviewBackend *backend, bool scaled, std::string& error)
     {
-        std::string error;
-
         if (!backend->Connect(error))
         {
-            NoPreview(error);
             delete backend;
             return false;
         }
@@ -151,10 +149,21 @@ namespace pov_frontend
             m_Scaled = true;
             // the same factor both ways, and the smaller of the two so that no pixel lands outside the picture
             m_Scale = std::min(float(m_PictureWidth) / float(w), float(m_PictureHeight) / float(h));
-            m_Count.assign(size_t(m_PictureWidth) * m_PictureHeight, 0);
         }
 
-        m_Picture.assign(size_t(m_PictureWidth) * m_PictureHeight * 4, 0);
+        try
+        {
+            if (m_Scaled)
+                m_Count.assign(size_t(m_PictureWidth) * m_PictureHeight, 0);
+            m_Picture.assign(size_t(m_PictureWidth) * m_PictureHeight * 4, 0);
+        }
+        catch (std::bad_alloc&)
+        {
+            // a picture too large to keep a copy of (scaling off, or no screen size): render without the window
+            std::vector<unsigned char>().swap(m_Picture);
+            std::vector<unsigned short>().swap(m_Count);
+            NoPreview("not enough memory for a picture of this size");
+        }
     }
 
     UnixWindowDisplay::~UnixWindowDisplay()
@@ -383,6 +392,15 @@ namespace pov_frontend
     {
         if (!HasWindow() || !m_Shown)
             return false;
+
+        if (!sBackend->Alive())
+        {
+            // The X server has gone, or the window was destroyed from outside. No key will come
+            // from it any more, so nothing may wait for one: from here on there is no window.
+            sWindowFailed = true;
+            sWindowOpen = false;
+            return false;
+        }
 
         if (!sWindowOpen || (sWindowWidth != m_PictureWidth) || (sWindowHeight != m_PictureHeight))
         {

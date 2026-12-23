@@ -227,8 +227,10 @@ New Features
     button of the window frame by cancelling the render (during the pause at
     the end, by ending the pause). With X11, a render carries on when the
     connection to the X server is lost, and gives up waiting for an X server
-    that does not answer after ten seconds. If no preview window can be
-    opened, one line says why and the render continues without it.
+    that does not answer after twenty seconds. Where no X display is named
+    (`DISPLAY` is not set), the SDL preview is tried instead, which finds the
+    screen of a Wayland desktop that runs no X server. If no preview window
+    can be opened, one line says why and the render continues without it.
 
 Performance Improvements
 ------------------------

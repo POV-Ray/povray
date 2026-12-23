@@ -72,8 +72,10 @@ namespace pov_frontend
 {
     namespace
     {
-        /// How long to wait for the X server to answer the first connection.
-        const int kConnectSeconds = 10;
+        /// How long to wait for the X server to answer the first connection, and after how long
+        /// to say that we are waiting. Starting an X server on demand (XQuartz) can take a while.
+        const int kConnectSeconds = 20;
+        const int kConnectQuietSeconds = 2;
 
         /// Set when the connection to the X server breaks. Xlib reports that through a handler
         /// that gets no context, and there is one connection per process.
@@ -82,7 +84,12 @@ namespace pov_frontend
         int OnXIOError(::Display *)
         {
             if (!gConnectionLost)
+#ifdef HAVE_XSETIOERROREXITHANDLER
                 fprintf(stderr, "\n%s: the connection to the X server is lost, and the preview window with it. Rendering continues.\n", PACKAGE);
+#else
+                // this Xlib (before 1.7.0) ends the program once we return, and offers no way round it
+                fprintf(stderr, "\n%s: the connection to the X server is lost; the X library in use ends the program now.\n", PACKAGE);
+#endif
             gConnectionLost = true;
             return 0;
         }
@@ -97,8 +104,12 @@ namespace pov_frontend
 
         int OnXError(::Display *display, XErrorEvent *event)
         {
+            static int said = 0;
             char text[128] = "";
 
+            // an error that comes with every picture shown would otherwise fill the terminal
+            if (++said > 3)
+                return 0;
             XGetErrorText(display, event->error_code, text, sizeof(text));
             fprintf(stderr, "\n%s: X error in the preview window (%s, request %d); carrying on.\n", PACKAGE, text, int(event->request_code));
             return 0;
@@ -121,7 +132,7 @@ namespace pov_frontend
         /// packets (a firewall, a wrong address) can take minutes to fail, or never do. The
         /// call is therefore made on a helper thread. If the time runs out that thread is left
         /// behind, still waiting; it holds nothing the rest of the program uses.
-        ::Display *OpenDisplay(bool& timedOut)
+        ::Display *OpenDisplay(const char *name, bool& timedOut)
         {
             std::shared_ptr<Opening> state(new Opening);
 
@@ -135,7 +146,12 @@ namespace pov_frontend
             }).detach();
 
             std::unique_lock<std::mutex> lock(state->mutex);
-            timedOut = !state->done.wait_for(lock, std::chrono::seconds(kConnectSeconds), [&state]() { return state->finished; });
+            if (!state->done.wait_for(lock, std::chrono::seconds(kConnectQuietSeconds), [&state]() { return state->finished; }))
+            {
+                fprintf(stderr, "%s: waiting for the X server \"%s\" (for the preview window) ...\n", PACKAGE, name);
+                state->done.wait_for(lock, std::chrono::seconds(kConnectSeconds - kConnectQuietSeconds), [&state]() { return state->finished; });
+            }
+            timedOut = !state->finished;
             return timedOut ? nullptr : state->display;
         }
 
@@ -180,11 +196,14 @@ namespace pov_frontend
         Atom wmProtocols, wmDeleteWindow, netWmName, utf8String;
         int redShift, redBits, greenShift, greenBits, blueShift, blueBits;
         bool direct32;  ///< 32 bits per pixel in our own byte order with 8 bits per colour: pixels are written directly
+        unsigned long opaque;  ///< bits to set in every pixel besides the colours: the alpha of a 32-bit visual
+        bool windowGone;  ///< the window was destroyed from outside
 
         Data() :
             display(nullptr), screen(0), window(0), gc(nullptr), image(nullptr), icon(0), iconMask(0),
             wmProtocols(0), wmDeleteWindow(0), netWmName(0), utf8String(0),
-            redShift(0), redBits(0), greenShift(0), greenBits(0), blueShift(0), blueBits(0), direct32(false)
+            redShift(0), redBits(0), greenShift(0), greenBits(0), blueShift(0), blueBits(0), direct32(false),
+            opaque(0), windowGone(false)
         {}
 
         bool Usable() const { return (display != nullptr) && !gConnectionLost; }
@@ -216,7 +235,7 @@ namespace pov_frontend
             return false;
         }
 
-        m->display = OpenDisplay(timedOut);
+        m->display = OpenDisplay(name, timedOut);
         if (m->display == nullptr)
         {
             if (timedOut)
@@ -238,6 +257,11 @@ namespace pov_frontend
         m->netWmName = XInternAtom(m->display, "_NET_WM_NAME", False);
         m->utf8String = XInternAtom(m->display, "UTF8_STRING", False);
         return true;
+    }
+
+    bool X11PreviewBackend::Alive()
+    {
+        return m->Usable() && !m->windowGone;
     }
 
     bool X11PreviewBackend::ScreenSize(unsigned int& width, unsigned int& height)
@@ -293,6 +317,9 @@ namespace pov_frontend
         MaskLayout(visual->red_mask, m->redShift, m->redBits);
         MaskLayout(visual->green_mask, m->greenShift, m->greenBits);
         MaskLayout(visual->blue_mask, m->blueShift, m->blueBits);
+        // On a 32-bit visual the bits beside the colours are alpha, which a compositing window
+        // manager honours: leave them clear and the window is see-through.
+        m->opaque = (depth == 32) ? (0xFFFFFFFFul & ~(visual->red_mask | visual->green_mask | visual->blue_mask)) : 0;
 
         // The picture is kept on our side and sent again whenever a part of the window is
         // uncovered, so the window needs no backing store from the server.
@@ -345,7 +372,8 @@ namespace pov_frontend
 
         m->gc = XCreateGC(m->display, m->window, 0, nullptr);
 
-        m->image = XCreateImage(m->display, visual, depth, ZPixmap, 0, nullptr, width, height, BitmapPad(m->display), 0);
+        // rows padded to 32 bits, whatever the server prefers for bitmaps: Store() relies on it
+        m->image = XCreateImage(m->display, visual, depth, ZPixmap, 0, nullptr, width, height, 32, 0);
         if (m->image != nullptr)
             m->image->data = static_cast<char *>(std::calloc(size_t(m->image->bytes_per_line), height));
         if ((m->image == nullptr) || (m->image->data == nullptr))
@@ -363,7 +391,12 @@ namespace pov_frontend
 
         XMapWindow(m->display, m->window);
         XFlush(m->display);
-        return !gConnectionLost;
+        if (gConnectionLost)
+        {
+            error = "the connection to the X server is lost";
+            return false;
+        }
+        return true;
     }
 
     void X11PreviewBackend::Store(const unsigned char *rgba, unsigned int width, unsigned int x, unsigned int y, unsigned int w, unsigned int h)
@@ -384,7 +417,7 @@ namespace pov_frontend
                 uint32_t *p = reinterpret_cast<uint32_t *>(m->image->data + size_t(row) * m->image->bytes_per_line) + x;
 
                 for (unsigned int col = x; col < x2; col++, s += 4)
-                    *p++ = (uint32_t(s[0]) << m->redShift) | (uint32_t(s[1]) << m->greenShift) | (uint32_t(s[2]) << m->blueShift);
+                    *p++ = (uint32_t(s[0]) << m->redShift) | (uint32_t(s[1]) << m->greenShift) | (uint32_t(s[2]) << m->blueShift) | uint32_t(m->opaque);
             }
             else
             {
@@ -392,7 +425,7 @@ namespace pov_frontend
                     XPutPixel(m->image, col, row,
                               (Component(s[0], m->redBits) << m->redShift) |
                               (Component(s[1], m->greenBits) << m->greenShift) |
-                              (Component(s[2], m->blueBits) << m->blueShift));
+                              (Component(s[2], m->blueBits) << m->blueShift) | m->opaque);
             }
         }
     }
@@ -442,7 +475,8 @@ namespace pov_frontend
                     break;
 
                 case ButtonPress:
-                    if (event.xbutton.button == Button1)
+                    // any button; the wheel counts as buttons 4 to 7 and is left out
+                    if (event.xbutton.button <= Button3)
                         return kContinue;
                     break;
 
@@ -457,6 +491,7 @@ namespace pov_frontend
                     if (event.xdestroywindow.window == m->window)
                     {
                         m->window = 0;
+                        m->windowGone = true;
                         return kQuit;
                     }
                     break;
