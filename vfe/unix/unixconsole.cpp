@@ -319,30 +319,51 @@ static void PauseWhenDone(vfeSession *session, UnixDisplay *window)
 static void ConnectPreview(vfeUnixSession *session)
 {
     std::string choice = session->GetUnixOptions()->QueryOptionString("display", "preview");
-    PreviewBackend *backend = nullptr;
+    bool scaled = session->GetUnixOptions()->isOptionSet("display", "scaled");
+    bool built = false;
+    bool trySDL = true;
+    std::string error, firstError;
 
     gDisplayMode = DISP_MODE_TEXT;
     boost::to_lower(choice);
     if ((choice == "text") || !session->GetBoolOption("Display", true))
         return;
 
+    // With no preview named, X11 comes first. Where no X display is named at all, SDL is tried
+    // next: it may still find a screen, for instance on a Wayland desktop that runs no X server.
+    // Where a display is named and does not answer, SDL would only ask the same server again,
+    // and has no limit on how long it waits.
 #ifdef HAVE_LIBX11
     if (choice.empty() || (choice == "x11"))
-        backend = new X11PreviewBackend;
+    {
+        built = true;
+        if (UnixWindowDisplay::Connect(new X11PreviewBackend, scaled, error))
+        {
+            gDisplayMode = DISP_MODE_WINDOW;
+            return;
+        }
+        firstError = error;
+        const char *named = std::getenv("DISPLAY");
+        trySDL = (named == nullptr) || (*named == 0);
+    }
 #endif
 #ifdef HAVE_LIBSDL
-    if ((backend == nullptr) && (choice.empty() || (choice == "sdl")))
-        backend = new SDLPreviewBackend;
-#endif
-    if (backend == nullptr)
+    if ((choice == "sdl") || (choice.empty() && trySDL))
     {
-        if (!choice.empty())
-            fprintf(stderr, "%s: no preview window: this build has no '%s' preview. Rendering continues without it.\n", PACKAGE, choice.c_str());
-        return;
+        built = true;
+        if (UnixWindowDisplay::Connect(new SDLPreviewBackend, scaled, error))
+        {
+            gDisplayMode = DISP_MODE_WINDOW;
+            return;
+        }
+        if (firstError.empty())
+            firstError = error;
     }
-
-    if (UnixWindowDisplay::Connect(backend, session->GetUnixOptions()->isOptionSet("display", "scaled")))
-        gDisplayMode = DISP_MODE_WINDOW;
+#endif
+    if (built)
+        UnixWindowDisplay::NoPreview(firstError);
+    else if (!choice.empty())
+        UnixWindowDisplay::NoPreview("this build has no '" + choice + "' preview");
 }
 
 static ReturnValue WriteIncludes(const string& dir)

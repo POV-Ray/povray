@@ -76,6 +76,10 @@ namespace pov_frontend
             /// @return false, with the reason in `error`, if there is none to connect to.
             virtual bool Connect(std::string& error) = 0;
 
+            /// Whether the window system is still there. It is not once the connection to it has
+            /// broken or the window has been destroyed from outside: no event will come after that.
+            virtual bool Alive() = 0;
+
             /// Size of the screen in pixels.
             /// @return false if it cannot be told.
             virtual bool ScreenSize(unsigned int& width, unsigned int& height) = 0;
@@ -116,10 +120,14 @@ namespace pov_frontend
             static bool Register(vfeUnixSession *session);
 
             /// Takes over `backend` and connects it. To be called once, on the main thread, before
-            /// the render starts. If there is no window system to connect to, says so in one line
-            /// and deletes the backend; the render then runs without a preview window.
+            /// the render starts. If there is no window system to connect to, deletes the backend
+            /// and returns false with the reason in `error`; the caller may try another backend,
+            /// and says so with NoPreview() when none is left.
             /// @param scaled  whether a picture larger than the screen is scaled down to fit
-            static bool Connect(PreviewBackend *backend, bool scaled);
+            static bool Connect(PreviewBackend *backend, bool scaled, std::string& error);
+
+            /// Says in one line why there is no preview window, and that the render goes on.
+            static void NoPreview(const std::string& why);
 
             /// Closes the window and the connection. To be called on the main thread.
             static void Disconnect();
@@ -163,8 +171,6 @@ namespace pov_frontend
             /// Shows the changed part of the picture, or all of it. Main thread.
             void Present(bool all);
             void SetTitle(bool paused);
-
-            static void NoPreview(const std::string& why);
 
             static PreviewBackend *sBackend;        ///< set before the render starts, then only read
             static bool sScaled;                    ///< likewise
