@@ -259,7 +259,7 @@ static void PrintVersion(void)
     fprintf(stderr,
         "Built-in features:\n"
         "  I/O restrictions:          %s\n"
-        "  X Window display:          %s\n"
+        "  Preview window:            %s\n"
         "  Supported image formats:   %s\n"
         "  Unsupported image formats: %s\n\n",
         BUILTIN_IO_RESTRICTIONS, BUILTIN_XWIN_DISPLAY, BUILTIN_IMG_FORMATS, MISSING_IMG_FORMATS
