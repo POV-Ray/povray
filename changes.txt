@@ -375,6 +375,11 @@ Miscellaneous:
   - The error for an image output file that could not be opened did not name
     the file.
 
+  - On Unix, Ctrl-C pressed while a shell-out command was running did not
+    cancel the render, which went on without a message. The interrupt was
+    lost whenever another signal followed it closely, here the one that
+    reports the command's end. Signals are no longer lost that way.
+
 
 Other Noteworthy
 ----------------
