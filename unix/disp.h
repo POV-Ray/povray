@@ -66,6 +66,9 @@ namespace pov_frontend
 
             virtual bool TakeOver(UnixDisplay *display) = 0;
 
+            /// Whether this display has, or is about to open, a window that shows the render and takes keys.
+            virtual bool HasWindow() { return false; }
+
             /**
                  To read all pending events in an interactive display system
                  and interpret them.

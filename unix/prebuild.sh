@@ -436,6 +436,7 @@ bin_PROGRAMS = povray
 povray_SOURCES = \\
   disp.h \\
   disp_sdl.cpp disp_sdl.h \\
+  disp_window.cpp disp_window.h \\
   disp_text.cpp disp_text.h
 
 cppflags_platformcpu =
