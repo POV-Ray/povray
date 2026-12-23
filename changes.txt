@@ -294,6 +294,10 @@ Miscellaneous:
     `./scene.pov`, `./scene.pov` as `/scene.pov`, and on Unix
     `/home/user/scene.pov` as the relative `home/user/scene.pov`. Such a word
     is now read whole, as it is on the command line.
+  - On Unix, Ctrl-C pressed while a shell-out command was running did not
+    cancel the render, which went on without a message. The interrupt was
+    lost whenever another signal followed it closely, here the one that
+    reports the command's end. Signals are no longer lost that way.
 
 Development Related
 -------------------

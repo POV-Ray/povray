@@ -92,16 +92,15 @@ enum ReturnValue
 
 static bool gCancelRender = false;
 
-// for handling asynchronous (external) signals
-static int gSignalNumber = 0;
+// for handling asynchronous (external) signals: the signals received that the main thread has not
+// looked at yet. (A single slot here lost a signal whenever another one followed it before the main
+// thread looked: an interrupt sent to the process group while a shell-out command was running was
+// wiped out by the SIGCHLD of that command ending, and the render went on.) Emptied in main() before
+// the signal thread starts.
+static sigset_t gSignalsReceived;
 static std::mutex gSignalMutex;
 static volatile bool gTerminateSignalHandler = false;
 
-
-// TODO FIXME - This way to handle signals seems rather wonky, as it is subject
-// to a potential race condition on `gSignalNumber` between `ProcessSignal()`
-// polling the signal and `SignalHandler()` processing the next signal.
-// Wouldn't it be smarter to register proper signal handlers?
 
 static void SignalHandler (void)
 {
@@ -121,58 +120,58 @@ static void SignalHandler (void)
         if (signum == -1)
             continue; // Error. Presumably timed out; check whether to end the task.
 #else
-        (void)sigwait(&sigset, &signum);
+        if (sigwait(&sigset, &signum) != 0)
+            continue;
 #endif
 
         // Got a signal.
         std::lock_guard<std::mutex> lock(gSignalMutex);
-        gSignalNumber = signum;
+        sigaddset(&gSignalsReceived, signum);
     }
 }
 
 
 static void ProcessSignal (void)
 {
-    std::lock_guard<std::mutex> lock(gSignalMutex);
+    sigset_t received;
 
-    switch (gSignalNumber)
     {
-        case  0:
-            break;
+        std::lock_guard<std::mutex> lock(gSignalMutex);
+        received = gSignalsReceived;
+        sigemptyset(&gSignalsReceived);
+    }
+
 #ifdef SIGQUIT
-        case SIGQUIT:
-            fprintf(stderr, "\n%s: received signal SIGQUIT: Quit; requested render cancel\n", PACKAGE);
-            gCancelRender = true;
-            break;
+    if (sigismember(&received, SIGQUIT) == 1)
+    {
+        fprintf(stderr, "\n%s: received signal SIGQUIT: Quit; requested render cancel\n", PACKAGE);
+        gCancelRender = true;
+    }
 #endif
 #ifdef SIGTERM
-        case SIGTERM:
-            fprintf(stderr, "\n%s: received signal SIGTERM: Termination; requested render cancel\n", PACKAGE);
-            gCancelRender = true;
-            break;
+    if (sigismember(&received, SIGTERM) == 1)
+    {
+        fprintf(stderr, "\n%s: received signal SIGTERM: Termination; requested render cancel\n", PACKAGE);
+        gCancelRender = true;
+    }
 #endif
 #ifdef SIGINT
-        case SIGINT:
-            fprintf(stderr, "\n%s: received signal SIGINT: Interrupt; requested render cancel\n", PACKAGE);
-            gCancelRender = true;
-            break;
+    if (sigismember(&received, SIGINT) == 1)
+    {
+        fprintf(stderr, "\n%s: received signal SIGINT: Interrupt; requested render cancel\n", PACKAGE);
+        gCancelRender = true;
+    }
 #endif
 #ifdef SIGPIPE
-        case SIGPIPE:
-            fprintf(stderr, "\n%s: received signal SIGPIPE: Broken pipe; requested render cancel\n", PACKAGE);
-            gCancelRender = true;
-            break;
-#endif
-        case SIGCHLD:
-            // for now, ignore this (side-effect of the shell-out code).
-            // once properly implemented, the shell-out code would want to know this has happened, though.
-            break;
-
-        default:
-            // fprintf(stderr, "\n%s: received signal %d\n", PACKAGE, gSignalNumber);
-            break;
+    if (sigismember(&received, SIGPIPE) == 1)
+    {
+        fprintf(stderr, "\n%s: received signal SIGPIPE: Broken pipe; requested render cancel\n", PACKAGE);
+        gCancelRender = true;
     }
-    gSignalNumber = 0;
+#endif
+
+    // SIGCHLD: for now, ignore this (side-effect of the shell-out code).
+    // once properly implemented, the shell-out code would want to know this has happened, though.
 }
 
 static vfeDisplay *UnixDisplayCreator (unsigned int width, unsigned int height, vfeSession *session, bool visible)
@@ -494,6 +493,7 @@ int main (int argc, char **argv)
     pthread_sigmask(SIG_BLOCK, &sigset, nullptr);
 
     // create the signal handling thread
+    sigemptyset(&gSignalsReceived);
     sigthread = new std::thread(SignalHandler);
 
     session = new vfeUnixSession();
