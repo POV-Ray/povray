@@ -446,6 +446,7 @@ else
             LDFLAGS="$LDFLAGS $X_LIBS"      # append
             LIBS="$X_PRE_LIBS -lX11 $X_EXTRA_LIBS $LIBS"  # $PTHREAD_LIBS is already in $LIBS
             pov_xwin_msg="enabled"
+            AC_DEFINE([HAVE_LIBX11], [1], [Define to 1 if you have the X11 library and its headers.])
           ],
           [
             AC_MSG_NOTICE([X Window display will be disabled])
@@ -457,6 +458,11 @@ else
     )
   else
     AC_MSG_NOTICE([X Window display will be disabled])
+  fi
+
+  # A lost connection to the X server ends the program unless Xlib (1.7.0 and later) lets us say otherwise.
+  if test x"$pov_xwin_msg" = x"enabled"; then
+    AC_CHECK_FUNCS([XSetIOErrorExitHandler])
   fi
 
   # color icon (libXpm) and X Window cursor
@@ -501,19 +507,28 @@ else
     esac
   fi
 
-  # libSDL
-  if test x"$pov_xwin_msg" = x"enabled"; then
+  # libSDL: a preview display of its own, which needs neither libX11 nor its headers
+  if test x"$with_libsdl" != x"no"; then
     AX_CHECK_LIBSDL([$required_libsdl_version])
     if test x"$ax_check_libsdl" = x"ok"; then
       pov_libsdl=ok
-      pov_xwin_msg="$pov_xwin_msg (using SDL)"
-    else
-      AC_MSG_WARN([the preview display is disabled])
-      pov_xwin_msg="disabled"  # FIXME
     fi
   fi
 
 fi  # with_cygwin_dll
+
+# The preview displays the program is built with.
+pov_preview_msg=""
+if test x"$pov_xwin_msg" = x"enabled"; then
+  pov_preview_msg="X11"
+fi
+if test x"$pov_libsdl" = x"ok"; then
+  pov_preview_msg="${pov_preview_msg:+$pov_preview_msg, }SDL"
+fi
+if test x"$pov_preview_msg" = x""; then
+  AC_MSG_WARN([the preview display is disabled])
+  pov_preview_msg="disabled"
+fi
 
 
 ###############################################################################
@@ -1218,7 +1233,7 @@ test x"$pov_img_fmt_disabled" = x"" && pov_img_fmt_disabled="-"
 
 
 AC_DEFINE_UNQUOTED([BUILTIN_IO_RESTRICTIONS], ["$pov_io_msg"], [I/O restrictions.])
-AC_DEFINE_UNQUOTED([BUILTIN_XWIN_DISPLAY], ["$pov_xwin_msg"], [X Window display.])
+AC_DEFINE_UNQUOTED([BUILTIN_XWIN_DISPLAY], ["$pov_preview_msg"], [Preview displays.])
 AC_DEFINE_UNQUOTED([BUILTIN_IMG_FORMATS], ["$pov_img_fmt_builtin $pov_img_fmt_enabled"], [Supported image formats.])
 AC_DEFINE_UNQUOTED([MISSING_IMG_FORMATS], ["$pov_img_fmt_disabled"], [Unsupported image formats.])
 
@@ -1268,7 +1283,7 @@ fi
 
 AC_MSG_RESULT([Built-in features:
   I/O restrictions:          ${pov_io_msg}
-  X Window display:          ${pov_xwin_msg}
+  Preview window:            ${pov_preview_msg}
   Supported image formats:   $pov_img_fmt_builtin $pov_img_fmt_enabled
   Unsupported image formats: $pov_img_fmt_disabled
 
