@@ -233,6 +233,11 @@ Changed Behaviour
     unchanged. This came in with Fresnel highlights in v3.7.1-beta.1 and was
     not listed here until now.
 
+  - In a shell-out command, `%s` is the scene's name without its extension
+    again (`scene` where 3.7 and the 3.8 betas gave `scene.pov`), as
+    documented and as up to version 3.6. A command line that relies on the
+    extension being there needs changing.
+
 
 New Features
 ------------
@@ -962,6 +967,33 @@ Miscellaneous:
     copy with `/RENDER` and a file whose full name is 260 characters or more
     made the running copy write past the end of a buffer. Such a name is now
     refused with a message.
+
+  - POV-Ray for Windows: the "No Shellout Wait" option (Render menu,
+    Animation) works again. With it on, a shell-out program is started and
+    left to run, and the render goes on at once; a return action then sees a
+    result of zero, so that a plain action is never taken and a negated one
+    always. Since version 3.7 the option could be ticked but had no effect.
+
+  - Windows: a shell-out program is again given its command line as written,
+    as up to version 3.6. Its parameters arrive in order as its arguments, and
+    a program named without a folder or an extension is found the way Windows
+    finds any command. In 3.7 and the 3.8 betas the first parameter was lost,
+    and the program had to be named with its full path and extension. A line
+    written around that, with the program named twice, now gives the program
+    its own name as an extra first argument.
+
+  - In a shell-out command, `%s` is the scene's name without path and
+    extension again, as the documentation says and as up to version 3.6. In
+    3.7 and the 3.8 betas it carried the extension, so that
+    `Post_Frame_Command=convert %s.tga` asked for `scene.pov.tga`. A command
+    written around that, expecting `scene.pov` from `%s`, now gets `scene`.
+
+  - Windows: a shell-out whose program could not be started now says so, once,
+    as a warning that names the phase, the program and the reason Windows
+    gives, e.g. "Could not run the pre-scene shell-out 'tga2gif': The system
+    cannot find the file specified." Previously the render went on without a
+    message, or, where a return action was set, showed only that action's
+    message, as if the program had run.
 
 
 Other Noteworthy
