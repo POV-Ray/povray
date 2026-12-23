@@ -58,7 +58,7 @@ namespace pov_base
 ///         easiest processing). We shouldn't use UTF16, as it needs about just as much special processing as UTF8 (but
 ///         people tend to forget that, confusing UTF16 with UCS2).
 ///
-typedef std::basic_string<UCS2> UCS2String;
+typedef std::basic_string<UCS2, UCS2StringTraits> UCS2String;
 
 UCS2String ASCIItoUCS2String(const char *s);
 std::string UCS2toASCIIString(const UCS2String& s);

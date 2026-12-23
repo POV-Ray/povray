@@ -375,6 +375,11 @@ Miscellaneous:
   - The error for an image output file that could not be opened did not name
     the file.
 
+  - On Unix, Ctrl-C pressed while a shell-out command was running did not
+    cancel the render, which went on without a message. The interrupt was
+    lost whenever another signal followed it closely, here the one that
+    reports the command's end. Signals are no longer lost that way.
+
   - On Unix, the return action of a shell-out (`Pre_Scene_Return` and the
     like) did not depend on the command's result: every command counted as
     failed, so an action such as `F` was taken after each one and its
@@ -392,6 +397,9 @@ Other Noteworthy
   - The four fonts used by `text` objects given as `internal 0` to
     `internal 3` are now read from the built-in standard include files, so the
     program no longer holds a second, uncompressed copy of them.
+
+  - The source now compiles with libc++ 19 and later, as found on FreeBSD 15,
+    and on FreeBSD without a configuration header having to be edited first.
 
 
 Changes between v3.8.0-beta.1 and v3.8.0-beta.2
