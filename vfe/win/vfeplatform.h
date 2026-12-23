@@ -38,6 +38,7 @@
 #ifndef POVRAY_VFE_WIN_VFEPLATFORM_H
 #define POVRAY_VFE_WIN_VFEPLATFORM_H
 
+#include <mutex>
 #include <vector>
 
 #include "base/stringtypes.h"
@@ -110,6 +111,11 @@ namespace vfePlatform
       virtual bool Pause() override;
       virtual bool Resume() override;
 
+      ///////////////////////////////////////////////////////////////////////
+      // the files read and written by the current render. TestAccessAllowed
+      // adds to them from every thread that opens a file and from the worker
+      // thread, under m_FilesMutex. GetReadFiles and GetWriteFiles return the
+      // sets themselves and are only safe to use once the render has stopped.
       const FilenameSet& GetReadFiles(void) const { return m_ReadFiles; }
       const FilenameSet& GetWriteFiles(void) const { return m_WriteFiles; }
 
@@ -146,6 +152,8 @@ namespace vfePlatform
       mutable std::vector<pov_base::Filesystem::TemporaryFilePtr> m_TempFiles;
       mutable FilenameSet m_ReadFiles;
       mutable FilenameSet m_WriteFiles;
+      // guards m_ReadFiles and m_WriteFiles
+      mutable std::mutex m_FilesMutex;
   } ;
 
   ///////////////////////////////////////////////////////////////////////
