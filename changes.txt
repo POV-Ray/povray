@@ -784,6 +784,34 @@ Miscellaneous:
     around the missing light will be brighter in its caustics. Fixed in
     v3.7.1-beta.1; not listed here until now.
 
+  - POV-Ray for Windows: resting the mouse pointer on a long message in the
+    status bar, such as the warning about a scene whose `#version` is not its
+    first statement, wrote past the end of a buffer and could crash the
+    program later on.
+
+  - POV-Ray for Windows: selecting a render region with the mouse could crash
+    if the render window was replaced while the "Render region" message box
+    was open, e.g. by an automatic render from the file queue.
+
+  - POV-Ray for Windows: selecting a large number of files at once in the
+    "Add to Queue" dialog or the editor's "Open" dialog silently did nothing.
+    More files can now be selected, and a selection that is still too large
+    is reported.
+
+  - POV-Ray for Windows: starting a render while the preview of the previous
+    render was still open could occasionally crash, because the old preview
+    was cleared after the new render had already begun to take it over.
+
+  - POV-Ray for Windows: an over-long switch, file name after `/EDIT` or
+    `/RENDER`, or list of options on the command line wrote past the end of
+    a buffer and could crash the program as it started. Each is now refused
+    with a message saying what was too long.
+
+  - POV-Ray for Windows: with "Keep Single Instance" on, starting a second
+    copy with `/RENDER` and a file whose full name is 260 characters or more
+    made the running copy write past the end of a buffer. Such a name is now
+    refused with a message.
+
 Development Related
 -------------------
 
