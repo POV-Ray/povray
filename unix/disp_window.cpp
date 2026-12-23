@@ -1,0 +1,537 @@
+//******************************************************************************
+///
+/// @file unix/disp_window.cpp
+///
+/// Render preview in a window, whichever window system provides it.
+///
+/// The scaled-down preview follows the SDL display by Christoph Hormann.
+///
+/// @copyright
+/// @parblock
+///
+/// Persistence of Vision Ray Tracer ('POV-Ray') version 3.8.
+/// Copyright 1991-2021 Persistence of Vision Raytracer Pty. Ltd.
+///
+/// POV-Ray is free software: you can redistribute it and/or modify
+/// it under the terms of the GNU Affero General Public License as
+/// published by the Free Software Foundation, either version 3 of the
+/// License, or (at your option) any later version.
+///
+/// POV-Ray is distributed in the hope that it will be useful,
+/// but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+/// GNU Affero General Public License for more details.
+///
+/// You should have received a copy of the GNU Affero General Public License
+/// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+///
+/// ----------------------------------------------------------------------------
+///
+/// POV-Ray is based on the popular DKB raytracer version 2.12.
+/// DKBTrace was originally written by David K. Buck.
+/// DKBTrace Ver 2.0-2.12 were written by David K. Buck & Aaron A. Collins.
+///
+/// @endparblock
+///
+//******************************************************************************
+
+#include "config.h"
+
+#include "disp_window.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+// this must be the last file included
+#include "syspovdebug.h"
+
+
+namespace pov_frontend
+{
+    using namespace vfe;
+    using namespace vfePlatform;
+
+    const UnixOptionsProcessor::Option_Info UnixWindowDisplay::Options[] =
+    {
+        // section name, option name, default, has_param, command line parameter, environment variable name, help text
+        UnixOptionsProcessor::Option_Info("display", "scaled", "on", false, "", "POV_DISPLAY_SCALED", "scale render view to fit screen"),
+        UnixOptionsProcessor::Option_Info("display", "preview", "", true, "--preview", "POV_DISPLAY_PREVIEW", "preview window to use: x11, sdl or text (no window)"),
+        UnixOptionsProcessor::Option_Info("", "", "", false, "", "", "") // has to be last
+    };
+
+    PreviewBackend *UnixWindowDisplay::sBackend = nullptr;
+    bool UnixWindowDisplay::sScaled = true;
+    bool UnixWindowDisplay::sScreenKnown = false;
+    unsigned int UnixWindowDisplay::sScreenWidth = 0;
+    unsigned int UnixWindowDisplay::sScreenHeight = 0;
+    bool UnixWindowDisplay::sWindowOpen = false;
+    bool UnixWindowDisplay::sWindowFailed = false;
+    unsigned int UnixWindowDisplay::sWindowWidth = 0;
+    unsigned int UnixWindowDisplay::sWindowHeight = 0;
+    unsigned long UnixWindowDisplay::sShownSerial = 0;
+    std::string UnixWindowDisplay::sTitle;
+    std::atomic<unsigned long> UnixWindowDisplay::sNextSerial(1);
+
+    bool UnixWindowDisplay::Register(vfeUnixSession *session)
+    {
+        session->GetUnixOptions()->Register(Options);
+        return true;
+    }
+
+    void UnixWindowDisplay::NoPreview(const std::string& why)
+    {
+        fprintf(stderr, "%s: no preview window: %s. Rendering continues without it.\n", PACKAGE, why.c_str());
+    }
+
+    bool UnixWindowDisplay::Connect(PreviewBackend *backend, bool scaled)
+    {
+        std::string error;
+
+        if (!backend->Connect(error))
+        {
+            NoPreview(error);
+            delete backend;
+            return false;
+        }
+
+        sScaled = scaled;
+        sScreenKnown = backend->ScreenSize(sScreenWidth, sScreenHeight);
+        sWindowOpen = false;
+        sWindowFailed = false;
+        sShownSerial = 0;
+        sTitle.clear();
+        sBackend = backend;
+        return true;
+    }
+
+    void UnixWindowDisplay::Disconnect()
+    {
+        PreviewBackend *backend = sBackend;
+        sBackend = nullptr;
+        sWindowOpen = false;
+        delete backend;
+    }
+
+    UnixWindowDisplay::UnixWindowDisplay(unsigned int w, unsigned int h, vfeSession *session, bool visible) :
+        UnixDisplay(w, h, session, visible),
+        m_Serial(sNextSerial++),
+        m_PictureWidth(w),
+        m_PictureHeight(h),
+        m_Scaled(false),
+        m_Scale(1.0f),
+        m_Shown(false),
+        m_Paused(false),
+        m_Dirty(false),
+        m_DirtyX1(0), m_DirtyY1(0), m_DirtyX2(0), m_DirtyY2(0)
+    {
+        if ((sBackend == nullptr) || (w == 0) || (h == 0))
+            return;
+
+        // A picture larger than the screen is scaled down to fit, keeping its proportions. The
+        // margins leave room for a window frame and title bar of ordinary size.
+        if (sScaled && sScreenKnown && (sScreenWidth > 100) && (sScreenHeight > 160))
+        {
+            unsigned int width = std::min(sScreenWidth - 10, w);
+            unsigned int height = std::min(sScreenHeight - 80, h);
+            float aspect = float(width) / float(height);
+            float aspectFull = float(w) / float(h);
+
+            if (aspect > aspectFull)
+                width = (unsigned int)(aspectFull * float(height));
+            else if (aspect != aspectFull)
+                height = (unsigned int)(float(width) / aspectFull);
+
+            m_PictureWidth = std::max(width, 1u);
+            m_PictureHeight = std::max(height, 1u);
+        }
+
+        if ((m_PictureWidth != w) || (m_PictureHeight != h))
+        {
+            m_Scaled = true;
+            // the same factor both ways, and the smaller of the two so that no pixel lands outside the picture
+            m_Scale = std::min(float(m_PictureWidth) / float(w), float(m_PictureHeight) / float(h));
+            m_Count.assign(size_t(m_PictureWidth) * m_PictureHeight, 0);
+        }
+
+        m_Picture.assign(size_t(m_PictureWidth) * m_PictureHeight * 4, 0);
+    }
+
+    UnixWindowDisplay::~UnixWindowDisplay()
+    {
+        // The window is the backend's, not ours: there is nothing to close here, on whichever
+        // thread the last reference to this display happens to go.
+    }
+
+    void UnixWindowDisplay::Initialise()
+    {
+        InitialiseSharedBuffer();
+        if (m_VisibleOnCreation)
+            Show();
+    }
+
+    void UnixWindowDisplay::Close()
+    {
+    }
+
+    void UnixWindowDisplay::Show()
+    {
+        if (GetRenderWindow().get() != this)
+            SetRenderWindow(m_Session->GetDisplay());
+        m_Shown = true;
+    }
+
+    void UnixWindowDisplay::Hide()
+    {
+        m_Shown = false;
+    }
+
+    bool UnixWindowDisplay::TakeOver(UnixDisplay *display)
+    {
+        UnixWindowDisplay *p = dynamic_cast<UnixWindowDisplay *>(display);
+
+        if ((p == nullptr) || (p == this))
+            return false;
+        if ((GetWidth() != p->GetWidth()) || (GetHeight() != p->GetHeight()))
+            return false;
+        if ((m_PictureWidth != p->m_PictureWidth) || (m_PictureHeight != p->m_PictureHeight))
+            return false;
+
+        // Start from the previous frame's picture, so that the window keeps showing it until
+        // this frame draws over it. The main thread may be showing that picture right now.
+        std::lock_guard<std::mutex> theirs(p->m_Mutex);
+        std::lock_guard<std::mutex> ours(m_Mutex);
+        if (m_Picture.size() == p->m_Picture.size())
+            m_Picture = p->m_Picture;
+        return true;
+    }
+
+    inline unsigned int UnixWindowDisplay::ToPictureX(unsigned int x) const
+    {
+        return m_Scaled ? std::min((unsigned int)(x * m_Scale), m_PictureWidth - 1) : x;
+    }
+
+    inline unsigned int UnixWindowDisplay::ToPictureY(unsigned int y) const
+    {
+        return m_Scaled ? std::min((unsigned int)(y * m_Scale), m_PictureHeight - 1) : y;
+    }
+
+    inline void UnixWindowDisplay::Put(unsigned int x, unsigned int y, const RGBA8& colour)
+    {
+        if (m_Scaled)
+        {
+            // several image pixels land on one picture pixel: keep their average
+            size_t ofs = size_t(ToPictureY(y)) * m_PictureWidth + ToPictureX(x);
+            unsigned char *p = &m_Picture[ofs * 4];
+            unsigned int n = m_Count[ofs];
+
+            p[0] = (unsigned char)((p[0] * n + colour.red)   / (n + 1));
+            p[1] = (unsigned char)((p[1] * n + colour.green) / (n + 1));
+            p[2] = (unsigned char)((p[2] * n + colour.blue)  / (n + 1));
+            p[3] = (unsigned char)((p[3] * n + colour.alpha) / (n + 1));
+            if (n < 65535)
+                m_Count[ofs] = (unsigned short)(n + 1);
+        }
+        else
+        {
+            unsigned char *p = &m_Picture[(size_t(y) * m_PictureWidth + x) * 4];
+
+            p[0] = colour.red;
+            p[1] = colour.green;
+            p[2] = colour.blue;
+            p[3] = colour.alpha;
+        }
+    }
+
+    inline void UnixWindowDisplay::Touch(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2)
+    {
+        x1 = ToPictureX(x1);
+        y1 = ToPictureY(y1);
+        x2 = ToPictureX(x2);
+        y2 = ToPictureY(y2);
+
+        if (m_Dirty)
+        {
+            m_DirtyX1 = std::min(m_DirtyX1, x1);
+            m_DirtyY1 = std::min(m_DirtyY1, y1);
+            m_DirtyX2 = std::max(m_DirtyX2, x2);
+            m_DirtyY2 = std::max(m_DirtyY2, y2);
+        }
+        else
+        {
+            m_DirtyX1 = x1;
+            m_DirtyY1 = y1;
+            m_DirtyX2 = x2;
+            m_DirtyY2 = y2;
+            m_Dirty = true;
+        }
+    }
+
+    void UnixWindowDisplay::DrawPixel(unsigned int x, unsigned int y, const RGBA8& colour)
+    {
+        SharedBufferDrawPixel(x, y, colour);
+        if (m_Picture.empty() || (x >= GetWidth()) || (y >= GetHeight()))
+            return;
+
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        Put(x, y, colour);
+        Touch(x, y, x, y);
+    }
+
+    void UnixWindowDisplay::DrawRectangleFrame(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8& colour)
+    {
+        if (m_Picture.empty() || (x1 >= GetWidth()) || (y1 >= GetHeight()) || (x2 < x1) || (y2 < y1))
+            return;
+
+        x2 = std::min(x2, GetWidth() - 1);
+        y2 = std::min(y2, GetHeight() - 1);
+
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        for (unsigned int x = x1; x <= x2; x++)
+        {
+            Put(x, y1, colour);
+            Put(x, y2, colour);
+        }
+        for (unsigned int y = y1; y <= y2; y++)
+        {
+            Put(x1, y, colour);
+            Put(x2, y, colour);
+        }
+        Touch(x1, y1, x2, y2);
+    }
+
+    void UnixWindowDisplay::DrawFilledRectangle(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8& colour)
+    {
+        SharedBufferDrawFilledRectangle(x1, y1, x2, y2, colour);
+        if (m_Picture.empty() || (x1 >= GetWidth()) || (y1 >= GetHeight()) || (x2 < x1) || (y2 < y1))
+            return;
+
+        x2 = std::min(x2, GetWidth() - 1);
+        y2 = std::min(y2, GetHeight() - 1);
+
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        unsigned int px1 = ToPictureX(x1), py1 = ToPictureY(y1), px2 = ToPictureX(x2), py2 = ToPictureY(y2);
+
+        // one colour for the whole rectangle: fill the picture directly, and let whatever is
+        // drawn there next replace it rather than be averaged with it
+        for (unsigned int py = py1; py <= py2; py++)
+        {
+            size_t ofs = size_t(py) * m_PictureWidth + px1;
+            unsigned char *p = &m_Picture[ofs * 4];
+
+            for (unsigned int px = px1; px <= px2; px++, p += 4)
+            {
+                p[0] = colour.red;
+                p[1] = colour.green;
+                p[2] = colour.blue;
+                p[3] = colour.alpha;
+            }
+            if (m_Scaled)
+                std::fill(m_Count.begin() + ofs, m_Count.begin() + ofs + (px2 - px1 + 1), 0);
+        }
+        Touch(x1, y1, x2, y2);
+    }
+
+    void UnixWindowDisplay::DrawPixelBlock(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8 *colour)
+    {
+        SharedBufferDrawPixelBlock(x1, y1, x2, y2, colour);
+        if (m_Picture.empty() || (x1 >= GetWidth()) || (y1 >= GetHeight()) || (x2 < x1) || (y2 < y1))
+            return;
+
+        // the block is as wide as the caller says, also where it reaches beyond the image
+        unsigned int stride = x2 - x1 + 1;
+        unsigned int cx2 = std::min(x2, GetWidth() - 1);
+        unsigned int cy2 = std::min(y2, GetHeight() - 1);
+
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        if (m_Scaled)
+        {
+            // a block drawn again replaces what it drew before
+            unsigned int px1 = ToPictureX(x1), py1 = ToPictureY(y1), px2 = ToPictureX(cx2), py2 = ToPictureY(cy2);
+
+            for (unsigned int py = py1; py <= py2; py++)
+                std::fill(m_Count.begin() + size_t(py) * m_PictureWidth + px1, m_Count.begin() + size_t(py) * m_PictureWidth + px2 + 1, 0);
+        }
+        for (unsigned int y = y1; y <= cy2; y++)
+        {
+            const RGBA8 *row = colour + size_t(y - y1) * stride;
+
+            for (unsigned int x = x1; x <= cx2; x++)
+                Put(x, y, row[x - x1]);
+        }
+        Touch(x1, y1, cx2, cy2);
+    }
+
+    void UnixWindowDisplay::Clear()
+    {
+        SharedBufferClear();
+        if (m_Picture.empty())
+            return;
+
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        std::fill(m_Picture.begin(), m_Picture.end(), 0);
+        std::fill(m_Count.begin(), m_Count.end(), 0);
+        Touch(0, 0, GetWidth() - 1, GetHeight() - 1);
+    }
+
+    bool UnixWindowDisplay::HasWindow()
+    {
+        return (sBackend != nullptr) && !sWindowFailed && !m_Picture.empty();
+    }
+
+    bool UnixWindowDisplay::EnsureWindow()
+    {
+        if (!HasWindow() || !m_Shown)
+            return false;
+
+        if (!sWindowOpen || (sWindowWidth != m_PictureWidth) || (sWindowHeight != m_PictureHeight))
+        {
+            std::string error;
+
+            if (!sBackend->OpenWindow(m_PictureWidth, m_PictureHeight, error))
+            {
+                NoPreview(error);
+                sWindowFailed = true;
+                sWindowOpen = false;
+                return false;
+            }
+            sWindowOpen = true;
+            sWindowWidth = m_PictureWidth;
+            sWindowHeight = m_PictureHeight;
+            sShownSerial = 0;
+            sTitle.clear();
+        }
+        return true;
+    }
+
+    void UnixWindowDisplay::SetTitle(bool paused)
+    {
+        char scale[40] = "";
+
+        if (m_Scaled)
+            snprintf(scale, sizeof(scale), " (scaled at %.0f%%)", m_Scale * 100);
+
+        std::string title = std::string(PACKAGE_NAME " " VERSION_BASE " ") + sBackend->Name() + " display" + scale + (paused ? " [paused]" : "");
+
+        m_Paused = paused;
+        if (title != sTitle)
+        {
+            sBackend->SetTitle(title);
+            sTitle = title;
+        }
+    }
+
+    void UnixWindowDisplay::Present(bool all)
+    {
+        unsigned int x1 = 0, y1 = 0, x2 = m_PictureWidth - 1, y2 = m_PictureHeight - 1;
+
+        // a window that has been showing another display needs the whole of this one
+        if (sShownSerial != m_Serial)
+            all = true;
+
+        {
+            // Only the copy into the window's own picture is done with the lock held: showing it
+            // can take as long as the window system likes, and must not hold up the render.
+            std::lock_guard<std::mutex> lock(m_Mutex);
+
+            if (!all)
+            {
+                if (!m_Dirty)
+                    return;
+                x1 = m_DirtyX1;
+                y1 = m_DirtyY1;
+                x2 = m_DirtyX2;
+                y2 = m_DirtyY2;
+            }
+            m_Dirty = false;
+            sBackend->Store(m_Picture.data(), m_PictureWidth, x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+        }
+
+        sShownSerial = m_Serial;
+        sBackend->Show(x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+    }
+
+    void UnixWindowDisplay::UpdateScreen(bool Force)
+    {
+        if (!EnsureWindow())
+            return;
+        SetTitle(m_Paused);
+        Present(false);
+    }
+
+    bool UnixWindowDisplay::HandleEvents()
+    {
+        if (!EnsureWindow())
+            return false;
+
+        for (;;)
+        {
+            switch (sBackend->NextEvent())
+            {
+                case PreviewBackend::kNoEvent:
+                    return false;
+
+                case PreviewBackend::kQuit:
+                    return true;
+
+                case PreviewBackend::kPauseKey:
+                    if (!m_Session->IsPausable())
+                        break;
+                    if (m_Session->Paused())
+                    {
+                        if (m_Session->Resume())
+                            SetTitle(false);
+                    }
+                    else
+                    {
+                        if (m_Session->Pause())
+                            SetTitle(true);
+                    }
+                    break;
+
+                default:
+                    break;
+            }
+        }
+    }
+
+    void UnixWindowDisplay::PauseWhenDoneNotifyStart()
+    {
+        if (!EnsureWindow())
+            return;
+        Present(false);
+        fprintf(stderr, "Press p, q, enter or click the display to continue...");
+        SetTitle(true);
+    }
+
+    void UnixWindowDisplay::PauseWhenDoneNotifyEnd()
+    {
+        if (!EnsureWindow())
+            return;
+        SetTitle(false);
+        fprintf(stderr, "\n\n");
+    }
+
+    bool UnixWindowDisplay::PauseWhenDoneResumeIsRequested()
+    {
+        if (!EnsureWindow())
+            return true;
+
+        for (;;)
+        {
+            switch (sBackend->NextEvent())
+            {
+                case PreviewBackend::kNoEvent:
+                    return false;
+
+                case PreviewBackend::kQuit:
+                case PreviewBackend::kPauseKey:
+                case PreviewBackend::kContinue:
+                    return true;
+
+                default:
+                    break;
+            }
+        }
+    }
+}
