@@ -59,6 +59,7 @@
 namespace pov_frontend
 {
     shared_ptr<Display> gDisplay;
+    std::mutex gDisplayMutex;
 }
 
 using namespace vfe;
@@ -152,7 +153,7 @@ static void ProcessSignal (void)
 
 static vfeDisplay *UnixDisplayCreator (unsigned int width, unsigned int height, vfeSession *session, bool visible)
 {
-    UnixDisplay *display = GetRenderWindow () ;
+    shared_ptr<UnixDisplay> display = GetRenderWindow () ;
     switch (gDisplayMode)
     {
 #ifdef HAVE_LIBSDL
@@ -160,7 +161,7 @@ static vfeDisplay *UnixDisplayCreator (unsigned int width, unsigned int height, 
             if (display != nullptr && display->GetWidth() == width && display->GetHeight() == height)
             {
                 UnixDisplay *p = new UnixSDLDisplay (width, height, session, false) ;
-                if (p->TakeOver (display))
+                if (p->TakeOver (display.get()))
                     return p;
                 delete p;
             }
@@ -209,7 +210,7 @@ static void PrintStatusChanged (vfeSession *session, State force = kUnknown)
             break;
         case kRendering:
 #ifdef HAVE_LIBSDL
-            if ((gDisplay != nullptr) && (gDisplayMode == DISP_MODE_SDL))
+            if ((GetRenderWindow() != nullptr) && (gDisplayMode == DISP_MODE_SDL))
             {
                 fprintf (stderr, "==== [Rendering... Press p to pause, q to quit] ============================\n");
             }
@@ -223,7 +224,7 @@ static void PrintStatusChanged (vfeSession *session, State force = kUnknown)
             break;
         case kPausedRendering:
 #ifdef HAVE_LIBSDL
-            if ((gDisplay != nullptr) && (gDisplayMode == DISP_MODE_SDL))
+            if ((GetRenderWindow() != nullptr) && (gDisplayMode == DISP_MODE_SDL))
             {
                 fprintf (stderr, "==== [Paused... Press p to resume] =========================================\n");
             }
@@ -294,11 +295,11 @@ static void CancelRender(vfeSession *session)
     PrintStatus (session);
 }
 
-static void PauseWhenDone(vfeSession *session)
+static void PauseWhenDone(vfeSession *session, UnixDisplay *window)
 {
-    GetRenderWindow()->UpdateScreen(true);
-    GetRenderWindow()->PauseWhenDoneNotifyStart();
-    while (GetRenderWindow()->PauseWhenDoneResumeIsRequested() == false)
+    window->UpdateScreen(true);
+    window->PauseWhenDoneNotifyStart();
+    while (window->PauseWhenDoneResumeIsRequested() == false)
     {
         ProcessSignal();
         if (gCancelRender)
@@ -306,7 +307,7 @@ static void PauseWhenDone(vfeSession *session)
         else
             Delay(10);
     }
-    GetRenderWindow()->PauseWhenDoneNotifyEnd();
+    window->PauseWhenDoneNotifyEnd();
 }
 
 static ReturnValue WriteIncludes(const string& dir)
@@ -590,36 +591,43 @@ int main (int argc, char **argv)
         if (flags & stBackendStateChanged)
             PrintStatusChanged (session);
 
-        if (GetRenderWindow() != nullptr)
+        // our own reference: the frontend thread replaces the render window between frames
+        shared_ptr<UnixDisplay> window = GetRenderWindow();
+
+        if (window != nullptr)
         {
             // early exit
-            if (GetRenderWindow()->HandleEvents())
+            if (window->HandleEvents())
             {
                 gCancelRender = true;  // will set proper return value
                 CancelRender(session);
                 break;
             }
 
-            GetRenderWindow()->UpdateScreen();
+            window->UpdateScreen();
+        }
 
-            // inter-frame pause
-            if (session->GetCurrentFrame() < session->GetTotalFrames()
-            && session->GetPauseWhenDone()
-            && (flags & stAnimationFrameCompleted) != 0
-            && session->Failed() == false)
-            {
-                PauseWhenDone(session);
-                if (! gCancelRender)
-                    session->Resume();
-            }
+        // inter-frame pause
+        if (session->GetCurrentFrame() < session->GetTotalFrames()
+        && session->GetPauseWhenDone()
+        && (flags & stAnimationFrameCompleted) != 0
+        && session->Failed() == false)
+        {
+            // The backend now waits to be resumed. Without a render window there is no key to
+            // wait for, so the animation goes on at once rather than stopping after this frame.
+            if (window != nullptr)
+                PauseWhenDone(session, window.get());
+            if (! gCancelRender)
+                session->Resume();
         }
     }
 
     // pause when done for single or last frame of an animation
-    if (session->Failed() == false && GetRenderWindow() != nullptr && session->GetBoolOption("Pause_When_Done", false))
+    shared_ptr<UnixDisplay> window = GetRenderWindow();
+    if (session->Failed() == false && window != nullptr && session->GetBoolOption("Pause_When_Done", false))
     {
         PrintStatusChanged(session, kPausedRendering);
-        PauseWhenDone(session);
+        PauseWhenDone(session, window.get());
         gCancelRender = false;
     }
 
