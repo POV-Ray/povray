@@ -105,6 +105,11 @@ namespace vfePlatform
       virtual bool Pause();
       virtual bool Resume();
 
+      ///////////////////////////////////////////////////////////////////////
+      // the files read and written by the current render. TestAccessAllowed
+      // adds to them from every thread that opens a file and from the worker
+      // thread, under m_FilesMutex. GetReadFiles and GetWriteFiles return the
+      // sets themselves and are only safe to use once the render has stopped.
       const FilenameSet& GetReadFiles(void) const { return m_ReadFiles; }
       const FilenameSet& GetWriteFiles(void) const { return m_WriteFiles; }
 
@@ -142,6 +147,8 @@ namespace vfePlatform
       mutable vector<string> m_TempFilenames;
       mutable FilenameSet m_ReadFiles;
       mutable FilenameSet m_WriteFiles;
+      // guards m_ReadFiles and m_WriteFiles
+      mutable boost::mutex m_FilesMutex;
   } ;
 
   ///////////////////////////////////////////////////////////////////////

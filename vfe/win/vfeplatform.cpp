@@ -88,8 +88,11 @@ namespace vfePlatform
 
   void vfeWinSession::Clear(bool Notify)
   {
-    m_ReadFiles.clear();
-    m_WriteFiles.clear();
+    {
+      boost::mutex::scoped_lock lock(m_FilesMutex);
+      m_ReadFiles.clear();
+      m_WriteFiles.clear();
+    }
     vfeSession::Clear(Notify);
   }
 
@@ -412,6 +415,8 @@ namespace vfePlatform
       // we store the filename before doing anything else, since this may be used elsewhere
       // note that we convert it to lower case first
       _strlwr(longbuf);
+      // more than one thread can be here at once (see m_FilesMutex)
+      boost::mutex::scoped_lock lock(m_FilesMutex);
       if (isWrite)
         m_WriteFiles.insert(longbuf);
       else
