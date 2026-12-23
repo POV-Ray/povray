@@ -298,6 +298,11 @@ Miscellaneous:
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
     reports the command's end. Signals are no longer lost that way.
+  - On Unix, the return action of a shell-out (`Pre_Scene_Return` and the
+    like) did not depend on the command's result: every command counted as
+    failed, so an action such as `F` was taken after each one and its
+    negated form never. The command's exit code is now used, and a command
+    ended by a signal counts as failed.
 
 Development Related
 -------------------

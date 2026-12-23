@@ -73,6 +73,7 @@ namespace vfePlatform
             virtual bool CommandPermitted(const std::string& command, const std::string& parameters) override;
 
             bool m_ProcessRunning;
+            bool m_ResultPending;  // a command has ended and its result has not been collected yet
             std::string m_Command;
             std::string m_Params;
             unsigned long m_ExitCode;
