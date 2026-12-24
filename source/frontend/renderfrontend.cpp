@@ -492,7 +492,13 @@ void RenderFrontendBase::PauseParser(SceneData& shd, SceneId sid)
             throw POV_EXCEPTION_CODE(err);
     }
 
-    shd.state = SceneData::Scene_Paused;
+    // While the reply was awaited, other messages were handled, and the parser's "done" or "failed" may
+    // have been among them: a request that arrives just as the parser finishes is answered "not now",
+    // which is let pass above. The state such a message set must stand. Writing "paused" over it would
+    // leave the scene waiting for a message that has already been used up, and the job could then neither
+    // be resumed nor stopped.
+    if(shd.state == SceneData::Scene_Parsing)
+        shd.state = SceneData::Scene_Paused;
 }
 
 void RenderFrontendBase::ResumeParser(SceneData& shd, SceneId sid)
@@ -516,7 +522,9 @@ void RenderFrontendBase::ResumeParser(SceneData& shd, SceneId sid)
             throw POV_EXCEPTION_CODE(err);
     }
 
-    shd.state = SceneData::Scene_Parsing;
+    // as in PauseParser: the parser's "done" or "failed" may have been handled while the reply was awaited
+    if(shd.state == SceneData::Scene_Paused)
+        shd.state = SceneData::Scene_Parsing;
 }
 
 void RenderFrontendBase::StopParser(SceneData& shd, SceneId sid)
@@ -620,7 +628,10 @@ void RenderFrontendBase::PauseRender(ViewData& vhd, ViewId vid)
             throw POV_EXCEPTION_CODE(err);
     }
 
-    vhd.state = ViewData::View_Paused;
+    // as in PauseParser: the view's "done" or "failed" may have been handled while the reply was awaited,
+    // and the state it set must stand
+    if(vhd.state == ViewData::View_Rendering)
+        vhd.state = ViewData::View_Paused;
 }
 
 void RenderFrontendBase::ResumeRender(ViewData& vhd, ViewId vid)
@@ -644,7 +655,9 @@ void RenderFrontendBase::ResumeRender(ViewData& vhd, ViewId vid)
             throw POV_EXCEPTION_CODE(err);
     }
 
-    vhd.state = ViewData::View_Rendering;
+    // as in PauseParser: the view's "done" or "failed" may have been handled while the reply was awaited
+    if(vhd.state == ViewData::View_Paused)
+        vhd.state = ViewData::View_Rendering;
 }
 
 void RenderFrontendBase::StopRender(ViewData& vhd, ViewId vid)
