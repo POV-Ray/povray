@@ -404,10 +404,6 @@ Additional POV-Ray specific options are:
     below.
     BETA: support for the cygwin environment hasn't been tested much.
 
---enable-watch-cursor
-    enables the mouse pointer to show up as a watch cursor over the X Window
-    display while rendering the image.
-
 --enable-debug
     enables compiler debugging mode, i.e. ask the compiler to insert debug
     information within the executable that is useful for a debugger such as
