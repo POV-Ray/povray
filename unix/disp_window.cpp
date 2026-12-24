@@ -496,15 +496,12 @@ namespace pov_frontend
                     if (!m_Session->IsPausable())
                         break;
                     if (m_Session->Paused())
-                    {
-                        if (m_Session->Resume())
-                            SetTitle(false);
-                    }
+                        m_Session->Resume();
                     else
-                    {
-                        if (m_Session->Pause())
-                            SetTitle(true);
-                    }
+                        m_Session->Pause();
+                    // Either call can give up waiting for its answer although the request went
+                    // through, so the title follows the state the session reports, not the result.
+                    SetTitle(m_Session->Paused());
                     break;
 
                 default:
