@@ -241,6 +241,12 @@ Reported via GitHub:
   - #400 ("Building on postmarketOS on PinePhone")
   - #403 ("povray 3.7.0.8 does not build on macOS 11.0 Big Sur").
 
+  - #265 ("Incomplete variable re-declaration may cause hard crash."): a
+    `#declare` or `#local` whose variable was undefined with `#undef`, or
+    went out of scope at the end of a macro or of an include file, while
+    its new value was still being read made the parser use freed memory.
+    That is now a parse error which names the variable.
+
 Reported via the Newsgroups:
 
   - <web.59fefd5f68f4d962ca73ee9d0@news.povray.org>
@@ -311,6 +317,10 @@ Miscellaneous:
     POV-Ray: the command ran on and the render completed. A command now
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
+
+  - A spline made from the local spline of a macro, as in
+    `spline { M() cubic_spline }`, was copied from memory that had been
+    freed when the macro ended: a parse error "std::bad_alloc", or a crash.
 
 Development Related
 -------------------
