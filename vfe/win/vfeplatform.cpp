@@ -142,6 +142,61 @@ namespace vfePlatform
     return 0;
   }
 
+  //////////////////////////////////////////////////////////////////////////////
+  // Pause and Resume are carried out by the worker thread, and the caller waits for it (see vfeSession::Pause).
+  // The worker may at that very moment be waiting for the caller: POV-Ray for Windows makes a render window in
+  // the context of its main thread (WinLegacyDisplay::Initialise sends that thread a message and waits), and
+  // does so once for every frame of an animation. With each thread waiting for the other nothing moved until
+  // the caller's three seconds were over, and the request was then given up. So the wait is taken in short
+  // turns here, and between two turns the messages that other threads have sent to this thread are let
+  // through (those only: nothing is taken from the thread's message queue).
+  // The answer is read from m_RequestResult, which is set to -1 before the request is made and to 0 or 1 by
+  // the worker, so that an answer given before this thread began to wait is not missed either.
+  bool vfeWinSession::RequestOfWorker(int request)
+  {
+    boost::mutex::scoped_lock lock (m_RequestMutex);
+
+    CheckFrontend();
+
+    DWORD started = GetTickCount();
+    m_RequestResult = -1;
+    m_RequestFlag = request;
+    while (m_RequestResult == -1)
+    {
+      if (GetTickCount() - started >= 3000)
+      {
+        m_RequestFlag = rqNoRequest;
+        m_LastError = vfeRequestTimedOut;
+        return (false);
+      }
+
+      // TODO FIXME - boost::xtime has been deprecated since boost 1.34.
+      boost::xtime t;
+      boost::xtime_get (&t, POV_TIME_UTC);
+      t.nsec += 10000000 ;
+      m_RequestEvent.timed_wait(lock, t);
+      if (m_RequestResult != -1)
+        break;
+
+      MSG msg;
+      lock.unlock();
+      PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+      lock.lock();
+    }
+    m_LastError = vfeNoError;
+    return (m_RequestResult != 0);
+  }
+
+  bool vfeWinSession::Pause()
+  {
+    return RequestOfWorker(rqPauseRequest);
+  }
+
+  bool vfeWinSession::Resume()
+  {
+    return RequestOfWorker(rqResumeRequest);
+  }
+
   //////////////////////////////////////////////////////////////
   // File-system related support functions
   //////////////////////////////////////////////////////////////

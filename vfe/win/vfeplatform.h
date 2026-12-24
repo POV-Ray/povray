@@ -101,12 +101,19 @@ namespace vfePlatform
 
       virtual void Clear(bool Notify = true);
 
+      // as vfeSession's, but the wait for the worker thread lets through what other threads ask of this one
+      virtual bool Pause();
+      virtual bool Resume();
+
       const FilenameSet& GetReadFiles(void) const { return m_ReadFiles; }
       const FilenameSet& GetWriteFiles(void) const { return m_WriteFiles; }
 
     protected:
       virtual void WorkerThreadStartup();
       virtual void WorkerThreadShutdown();
+
+      // hands a request (rqPauseRequest, rqResumeRequest) to the worker thread and waits for its answer
+      bool RequestOfWorker(int request);
 
       ///////////////////////////////////////////////////////////////////////
       // return true if the path component of file is equal to the path component
