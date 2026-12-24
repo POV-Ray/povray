@@ -89,7 +89,6 @@ required_openexr_version="1.2"
 
 # Supported options.
 # AX_ARG_ENABLE([--enable-avx2],             [enable AVX2 features and compiler optmization])
-AX_ARG_ENABLE([--enable-watch-cursor],     [enable a watch cursor over the display while rendering (X Window only)])
 AX_ARG_ENABLE([--enable-debug],            [enable compiler debugging mode])
 AX_ARG_ENABLE([--enable-profile],          [enable program execution profiling])
 AX_ARG_ENABLE([--enable-static],           [enable the linker to create static executable (no run-time dependancy to external libraries, larger binary)])
@@ -497,25 +496,6 @@ else
   # A lost connection to the X server ends the program unless Xlib (1.7.0 and later) lets us say otherwise.
   if test x"$pov_xwin_msg" = x"enabled"; then
     AC_CHECK_FUNCS([XSetIOErrorExitHandler])
-  fi
-
-  # color icon (libXpm) and X Window cursor
-  if test x"$pov_xwin_msg" = x"enabled"; then
-    AC_CHECK_HEADER([X11/xpm.h], [AC_CHECK_LIB([Xpm], [XpmCreatePixmapFromData])])
-    AC_MSG_CHECKING([whether to enable the watch cursor])
-    if test x"$enable_watch_cursor" = x"yes"; then
-      AC_MSG_RESULT([yes])
-      AC_CHECK_HEADER([X11/cursorfont.h],
-        [
-          AC_CHECK_FUNC([XCreateFontCursor],
-            [AC_DEFINE([USE_CURSOR], [], [Use a watch cursor while rendering.])],
-            [AC_MSG_NOTICE([watch cursor will be disabled])]
-          )
-        ]
-      )
-    else
-      AC_MSG_RESULT([no])
-    fi
   fi
 
 #  AM_CONDITIONAL([BUILD_AVX2], [test x$enable_avx2 = xyes])

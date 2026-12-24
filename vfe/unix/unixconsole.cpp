@@ -360,6 +360,15 @@ static void ConnectPreview(vfeUnixSession *session)
             firstError = error;
     }
 #endif
+    // Why there is no window is said only where one could be expected: a preview was asked for
+    // by name, or the environment names a screen. A run on a machine without any screen, with
+    // the display on only because the default INI file says so, has nothing to be told.
+    const char *x11Screen = std::getenv("DISPLAY");
+    const char *waylandScreen = std::getenv("WAYLAND_DISPLAY");
+
+    if (choice.empty() && ((x11Screen == nullptr) || (*x11Screen == 0)) && ((waylandScreen == nullptr) || (*waylandScreen == 0)))
+        return;
+
     if (built)
         UnixWindowDisplay::NoPreview(firstError);
     else if (!choice.empty())
