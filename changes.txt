@@ -92,19 +92,19 @@ Changed Behaviour
     search for the scene file itself is unchanged.
 
   - Photon map files (`save_file` and `load_file` in the `photons` block of
-    `global_settings`) are now subject to the I/O restrictions on all
-    platforms, like the other files POV-Ray reads or writes (e.g. `#fopen`
-    files and output images); previously they bypassed them. Where writing is
-    restricted (the default both in POV-Ray for Windows and in the
-    `povray.conf` supplied for Unix), a photon map can now be saved only in the
-    directories that permit writing: in POV-Ray for Windows these include the
-    scene's own directory but not its subdirectories, and the default
-    `povray.conf` permits only `.` (again not its subdirectories) and `/tmp`.
+    `global_settings`) are now subject to the I/O restrictions, like
+    the other files POV-Ray reads or writes (e.g. `#fopen` files and output
+    images); previously they bypassed them. In practice this concerns POV-Ray
+    for Windows: on Unix the file restrictions of `povray.conf` are not
+    enforced in this version (see "Other Noteworthy" below). Where writing is
+    restricted (the default in POV-Ray for Windows), a photon map can now be
+    saved only in the directories that permit writing, which include the
+    scene's own directory but not its subdirectories.
 
     Elsewhere the save is refused and the render fails with "IO Restrictions
-    prohibit write access to '<file>'". Where reading is restricted (as with
-    the Unix `povray.conf`), loading is likewise limited to the permitted
-    directories. A relative name is still taken relative to the current
+    prohibit write access to '<file>'". Where reading is restricted as well,
+    loading is likewise limited to the permitted directories. A relative
+    name is still taken relative to the current
     directory, which in POV-Ray for Windows is the scene's directory only for a
     scene it renders as its own source file. On Windows, a drive-relative name
     such as `K:map.ph` is now refused like all other drive-relative paths.
@@ -408,6 +408,14 @@ Other Noteworthy
 
   - The source now compiles with libc++ 19 and later, as found on FreeBSD 15,
     and on FreeBSD without a configuration header having to be edited first.
+
+  - On Unix the file restrictions of `povray.conf` (`[File I/O Security]` and
+    `[Permitted Paths]`) are not enforced, and have not been since v3.7.0:
+    POV-Ray reads and writes any file that the user running it may read or
+    write, whatever those settings say. Only `[Shellout Security]` takes
+    effect. The man page, `README.unix`, `install.txt` and the comments in
+    `povray.conf` said otherwise and have been corrected. Do not rely on
+    `povray.conf` to protect a machine from a scene file you do not trust.
 
 
 Changes between v3.8.0-beta.1 and v3.8.0-beta.2
