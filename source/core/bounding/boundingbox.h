@@ -96,17 +96,33 @@ inline SNGL NearestSNGL(DBL v)
 }
 
 /// The largest single-precision number not above v.
+///
+/// A build that treats numbers smaller than the smallest normal one as zero (GCC's `-ffast-math` sets the
+/// processor up that way) cannot hold such a v, and one step outwards from zero lands on a number it reads as
+/// zero again. The step is therefore checked, and the smallest normal number taken where it fell short.
 inline SNGL RoundDownToSNGL(DBL v)
 {
     SNGL f = NearestSNGL(v);
-    return (DBL(f) > v) ? nextafterf(f, -std::numeric_limits<SNGL>::infinity()) : f;
+    if (DBL(f) > v)
+    {
+        f = nextafterf(f, -std::numeric_limits<SNGL>::infinity());
+        if (!(DBL(f) <= v))
+            f = -std::numeric_limits<SNGL>::min();
+    }
+    return f;
 }
 
-/// The smallest single-precision number not below v.
+/// The smallest single-precision number not below v (see @ref RoundDownToSNGL for the smallest numbers).
 inline SNGL RoundUpToSNGL(DBL v)
 {
     SNGL f = NearestSNGL(v);
-    return (DBL(f) < v) ? nextafterf(f, std::numeric_limits<SNGL>::infinity()) : f;
+    if (DBL(f) < v)
+    {
+        f = nextafterf(f, std::numeric_limits<SNGL>::infinity());
+        if (!(DBL(f) >= v))
+            f = std::numeric_limits<SNGL>::min();
+    }
+    return f;
 }
 
 /// Structure holding bounding box data.
