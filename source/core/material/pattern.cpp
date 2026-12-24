@@ -8227,7 +8227,7 @@ DBL SlopePattern::EvaluateRaw(const Vector3d& EPoint, const Intersection *pIsect
     if (pointAt)
     {
         Vector3d vect;
-        vect = slopeDirection - pIsection->IPoint.normalized();
+        vect = (slopeDirection - pIsection->IPoint).normalized();
         value1 = dot(pIsection->PNormal, vect);
     }
     else
