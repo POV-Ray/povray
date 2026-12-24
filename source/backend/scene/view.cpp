@@ -239,7 +239,81 @@ void ViewData::getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &
 bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial)
 {
     std::lock_guard<std::mutex> lock(nextBlockMutex);
+    return DispatchNextBlock(rect, serial);
+}
 
+std::shared_ptr<ViewData::BlockPart> ViewData::GetNextPart(bool share)
+{
+    std::lock_guard<std::mutex> lock(nextBlockMutex);
+    auto part = std::make_shared<BlockPart>();
+    POVRect rect;
+    unsigned int serial;
+
+    if (DispatchNextBlock(rect, serial))
+    {
+        part->block = std::make_shared<SharedBlock>();
+        part->block->rect = rect;
+        part->block->serial = serial;
+        part->block->pixels.resize(rect.GetArea());
+        part->block->pendingParts = 1;
+        part->nextRow = rect.top;
+        part->endRow = rect.bottom + 1;
+    }
+    else
+    {
+        shared_ptr<BlockPart> donor;
+
+        if (share)
+        {
+            for (const auto& p : activeParts)
+            {
+                if ((p->nextRow < p->endRow) &&
+                    ((donor == nullptr) || (p->endRow - p->nextRow > donor->endRow - donor->nextRow)))
+                    donor = p;
+            }
+        }
+
+        if (donor == nullptr)
+            return nullptr;
+
+        part->block = donor->block;
+        part->block->pendingParts++;
+        part->nextRow = donor->nextRow + (donor->endRow - donor->nextRow) / 2;
+        part->endRow = donor->endRow;
+        donor->endRow = part->nextRow;
+    }
+
+    activeParts.push_back(part);
+    return part;
+}
+
+bool ViewData::GetNextRow(BlockPart& part, unsigned int& row)
+{
+    std::lock_guard<std::mutex> lock(nextBlockMutex);
+
+    if (part.nextRow >= part.endRow)
+        return false;
+
+    row = part.nextRow++;
+    return true;
+}
+
+void ViewData::CompletedPart(const shared_ptr<BlockPart>& part, bool relevant, bool complete)
+{
+    SharedBlock& block = *part->block;
+
+    {
+        std::lock_guard<std::mutex> lock(nextBlockMutex);
+        activeParts.remove(part);
+        if (--block.pendingParts > 0)
+            return;
+    }
+
+    CompletedRectangle(block.rect, block.serial, block.pixels, 1, relevant, complete);
+}
+
+bool ViewData::DispatchNextBlock(POVRect& rect, unsigned int& serial)
+{
     while(true)
     {
         if(nextBlock >= (blockWidth * blockHeight))
@@ -571,6 +645,7 @@ void ViewData::SetNextRectangle(const BlockIdSet& bsl, unsigned int fs)
 {
     blockSkipList = bsl;
     blockBusyList.clear(); // safety catch; shouldn't be necessary
+    activeParts.clear(); // safety catch; shouldn't be necessary
     blockPostponedList.clear(); // safety catch; shouldn't be necessary
     nextBlock = fs;
     completedFirstPass = false; // TODO
