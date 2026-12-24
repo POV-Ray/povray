@@ -104,6 +104,15 @@ CONF files
    especially since it has been completely reworked in the UNIX version
    of POV-Ray 3.6.
 
+   In this version only the shell-out part of this takes effect: the
+   [Shellout Security] setting decides whether external programs may be
+   run.  The [File I/O Security] setting and the [Permitted Paths] list
+   are read but not enforced, so POV-Ray reads and writes any file that
+   the user running it may read or write.  Do not rely on povray.conf to
+   protect a machine from a scene file you do not trust; use the means of
+   the operating system for that (a separate user account, file
+   permissions, a container or a virtual machine).
+
 
 Display Formats
 
