@@ -312,6 +312,11 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - A Pause that arrived just as a parse or a render ended could leave the job
+    hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
+    after Stop in "Stopping", and the program had to be restarted. The fault
+    was in code that all front ends share.
+
 Development Related
 -------------------
 
