@@ -453,7 +453,7 @@ class Parser : public SceneTask
         SYM_ENTRY *Create_Entry (const char *Name, TOKEN Number, bool copyName);
         SYM_ENTRY *Copy_Entry (const SYM_ENTRY *);
         void Acquire_Entry_Reference (SYM_ENTRY *Entry);
-        void Release_Entry_Reference (SYM_TABLE *table, SYM_ENTRY *Entry);
+        void Release_Entry_Reference (SYM_ENTRY *Entry, bool namesAreCopies);
         SYM_ENTRY *Destroy_Entry (SYM_ENTRY *Entry, bool destroyName);
         bool Parse_Ifdef_Param ();
         int Parse_For_Param (char**, DBL*, DBL*);

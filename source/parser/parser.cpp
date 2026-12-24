@@ -9269,7 +9269,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
     bool callable_identifier;
     bool had_callable_identifier;
     SYM_ENTRY* symbol_entry;
-    SYM_TABLE* symbol_entry_table;
+    bool symbol_entry_names_are_copies = true;
 
     bool oldParseOptionalRVaue = parseOptionalRValue;
     parseOptionalRValue = allowUndefined;
@@ -9371,7 +9371,9 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 symbol_entry = Find_Symbol (Token.table, Token.Token_String);
                 if (symbol_entry)
                 {
-                    symbol_entry_table = Token.table;
+                    // by the time the reference is given up the table may be gone (a macro's local
+                    // table, when the macro has ended), so what is needed of it then is noted now
+                    symbol_entry_names_are_copies = Token.table->namesAreCopies;
                     Acquire_Entry_Reference(symbol_entry);
                 }
             }
@@ -9456,7 +9458,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 }
             }
             if (symbol_entry)
-                Release_Entry_Reference (symbol_entry_table, symbol_entry);
+                Release_Entry_Reference (symbol_entry, symbol_entry_names_are_copies);
 
             // allow #declares again
             Ok_To_Declare = true;

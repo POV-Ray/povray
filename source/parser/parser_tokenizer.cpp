@@ -3291,7 +3291,14 @@ void Parser::Acquire_Entry_Reference (SYM_ENTRY *Entry)
     Entry->ref_count ++;
 }
 
-void Parser::Release_Entry_Reference (SYM_TABLE *table, SYM_ENTRY *Entry)
+/// Gives up a reference to a symbol table entry.
+///
+/// The table the entry was in is not asked, because it may no longer exist: a macro's local table is
+/// destroyed when the macro ends, while a reference to one of its entries can still be held.
+///
+/// @param[in]   Entry           The entry.
+/// @param[in]   namesAreCopies  What the table the entry was in had for this flag.
+void Parser::Release_Entry_Reference (SYM_ENTRY *Entry, bool namesAreCopies)
 {
     if (Entry == nullptr)
         return;
@@ -3301,7 +3308,7 @@ void Parser::Release_Entry_Reference (SYM_TABLE *table, SYM_ENTRY *Entry)
 
     if (Entry->ref_count == 0)
     {
-        if (table->namesAreCopies) // NB reserved words reference hard-coded token names in code segment, rather than allocated on heap
+        if (namesAreCopies) // NB reserved words reference hard-coded token names in code segment, rather than allocated on heap
         {
             POV_FREE(Entry->Token_Name);
             Destroy_Ident_Data (Entry->Data, Entry->Token_Number); // TODO - shouldn't this be outside the if() block?
