@@ -255,8 +255,9 @@ bool HField::Inside(const Vector3d& IPoint, TraceThreadData *Thread) const
 
     // This deals with fringe cases that could slip through the above floating-point tests,
     // and would cause out-of-bounds array accesses (most notably #IND values).
-    px = clip(px, 0, this->Data->max_x - 2);
-    pz = clip(pz, 0, this->Data->max_z - 2);
+    // (max_x and max_z are the indices of the last cell in each direction, not the numbers of samples.)
+    px = clip(px, 0, this->Data->max_x);
+    pz = clip(pz, 0, this->Data->max_z);
 
     x = Test[X] - (DBL)px;
     z = Test[Z] - (DBL)pz;
