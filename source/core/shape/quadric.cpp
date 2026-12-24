@@ -591,6 +591,9 @@ ObjectPtr Quadric::Invert()
 
     Constant *= -1.0;
 
+    // The bounding box computed so far may enclose only what is now the outside.
+    Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2, BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);
+
     return this;
 }
 
@@ -822,66 +825,45 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
     /* Non-zero linear terms --> get translation vector */
 
-    if ((D != 0.0) || (G != 0.0) || (I != 0.0))
+    T1 = Vector3d(0.0, 0.0, 0.0);
+
+    // Complete the squares first, as this changes the constant term.
+
+    if (A != 0.0)
     {
-        if (A != 0.0)
-        {
-            T1[X] = -D / A;
-        }
-        else
-        {
-            if (D != 0.0)
-            {
-             T1[X] = -J / (2.0 * D);
-            }
-            else
-            {
-                T1[X] = 0.0;
-            }
-        }
-
-        if (E != 0.0)
-        {
-            T1[Y] = -G / E;
-        }
-        else
-        {
-            if (G != 0.0)
-            {
-                T1[Y] = -J / (2.0 * G);
-            }
-            else
-            {
-                T1[Y] = 0.0;
-            }
-        }
-
-        if (H != 0.0)
-        {
-            T1[Z] = -I / H;
-        }
-        else
-        {
-            if (I != 0.0)
-            {
-                T1[Z] = -J / (2.0 * I);
-            }
-            else
-            {
-                T1[Z] = 0.0;
-            }
-        }
-
-        /* Recalculate coefficients. */
-
-        D += A * T1[X];
-        G += E * T1[Y];
-        I += H * T1[Z];
-        J -= T1[X]*(A*T1[X] - 2.0*D) + T1[Y]*(E*T1[Y] - 2.0*G) + T1[Z]*(H*T1[Z] - 2.0*I);
+        T1[X] = -D / A;
+        J -= D * D / A;
+        D = 0.0;
     }
-    else
+    if (E != 0.0)
     {
-        T1 = Vector3d(0.0, 0.0, 0.0);
+        T1[Y] = -G / E;
+        J -= G * G / E;
+        G = 0.0;
+    }
+    if (H != 0.0)
+    {
+        T1[Z] = -I / H;
+        J -= I * I / H;
+        I = 0.0;
+    }
+
+    // Eliminate the constant term along an axis that has only a linear term.
+
+    if (D != 0.0)
+    {
+        T1[X] = -J / (2.0 * D);
+        J = 0.0;
+    }
+    else if (G != 0.0)
+    {
+        T1[Y] = -J / (2.0 * G);
+        J = 0.0;
+    }
+    else if (I != 0.0)
+    {
+        T1[Z] = -J / (2.0 * I);
+        J = 0.0;
     }
 
     /* Init new bounding box. */
@@ -894,21 +876,9 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
     ClipMin -= T1;
     ClipMax -= T1;
 
-    // TODO FIXME - The following code disregards inside/outside information.
-    //              This is a huge problem in CSG intersection bounding box computations.
-
-    /* We want A to be non-negative. */
-
-    if (A < 0.0)
-    {
-        A = -A;
-        D = -D;
-        E = -E;
-        G = -G;
-        H = -H;
-        I = -I;
-        J = -J;
-    }
+    // A point is inside the quadric if the polynomial is <= 0 there. The special cases below must
+    // therefore check the actual signs, so that they only match when the inside is the bounded side;
+    // inverted quadrics are only confined by the clipping box.
 
     /*
      *
@@ -1007,11 +977,11 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
      *
      */
 
-    if ((A > 0.0) && (E < 0.0) && (H < 0.0) && (J == 0.0))
+    if ((A < 0.0) && (E > 0.0) && (H > 0.0) && (J == 0.0))
     {
-        a = sqrt(1.0/A);
-        b = sqrt(-1.0/E);
-        c = sqrt(-1.0/H);
+        a = sqrt(-1.0/A);
+        b = sqrt(1.0/E);
+        c = sqrt(1.0/H);
 
         /* Get radii for lower x value. */
 
@@ -1124,25 +1094,25 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
      *
      */
 
-    if ((A > 0.0) && (E < 0.0) && (H < 0.0) && (J > 0.0))
+    if ((A < 0.0) && (E > 0.0) && (H > 0.0) && (J < 0.0))
     {
         /* Get radii for lower x value. */
 
         x = ClipMin[X];
 
-        d = 1.0 + A * Sqr(x);
+        d = -J - A * Sqr(x);
 
-        ry1 = sqrt(-d / E);
-        rz1 = sqrt(-d / H);
+        ry1 = sqrt(d / E);
+        rz1 = sqrt(d / H);
 
         /* Get radii for upper x value. */
 
         x = ClipMax[X];
 
-        d = 1.0 + A * Sqr(x);
+        d = -J - A * Sqr(x);
 
-        ry2 = sqrt(-d / E);
-        rz2 = sqrt(-d / H);
+        ry2 = sqrt(d / E);
+        rz2 = sqrt(d / H);
 
         ry = max(ry1, ry2);
         rz = max(rz1, rz2);
@@ -1169,7 +1139,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
         y = ClipMin[Y];
 
-        d = 1.0 - E * Sqr(y);
+        d = -J - E * Sqr(y);
 
         rx1 = sqrt(d / A);
         rz1 = sqrt(d / H);
@@ -1178,7 +1148,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
         y = ClipMax[Y];
 
-        d = 1.0 - E * Sqr(y);
+        d = -J - E * Sqr(y);
 
         rx2 = sqrt(d / A);
         rz2 = sqrt(d / H);
@@ -1208,7 +1178,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
         z = ClipMin[Z];
 
-        d = 1.0 - H * Sqr(z);
+        d = -J - H * Sqr(z);
 
         rx1 = sqrt(d / A);
         ry1 = sqrt(d / E);
@@ -1217,7 +1187,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
         z = ClipMax[Z];
 
-        d = 1.0 - H * Sqr(z);
+        d = -J - H * Sqr(z);
 
         rx2 = sqrt(d / A);
         ry2 = sqrt(d / E);
@@ -1241,7 +1211,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
      *
      */
 
-    if ((A == 0.0) && (D != 0.0) && (E * H > 0.0) && (J == 0.0))
+    if ((A == 0.0) && (D != 0.0) && (E > 0.0) && (H > 0.0) && (J == 0.0))
     {
         /* Get radii for lower x value. */
 
@@ -1278,7 +1248,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
      *
      */
 
-    if ((E == 0.0) && (G != 0.0) && (A * H > 0.0) && (J == 0.0))
+    if ((E == 0.0) && (G != 0.0) && (A > 0.0) && (H > 0.0) && (J == 0.0))
     {
         /* Get radii for lower y-value. */
         y = G > 0 ? ClipMin[Y] : max(0., ClipMin[Y]);
@@ -1314,7 +1284,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
      *
      */
 
-    if ((H == 0.0) && (I != 0.0) && (A * E > 0.0) && (J == 0.0))
+    if ((H == 0.0) && (I != 0.0) && (A > 0.0) && (E > 0.0) && (J == 0.0))
     {
         /* Get radii for lower z-value. */
 
