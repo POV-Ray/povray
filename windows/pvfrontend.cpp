@@ -390,8 +390,8 @@ bool ProcessSession (int delay)
       update_menu_for_render (false) ;
     else if (state == kStopping)
       PVEnableMenuItem (CM_STOPRENDER, MF_GRAYED) ;
-    else if (state == kPausedRendering || state == kPausedParsing) // TODO: handle pause request when shellout is active
-      ShowIsPaused();
+    else if (state == kPausedRendering || state == kPausedParsing || state == kPostShelloutPause)
+      ShowIsPaused();                               // also a job held between two steps (a pause asked for while it was starting, or during a shell-out)
     PVEnableMenuItem (CM_RENDERSLEEP, gSession->IsPausable () ? MF_ENABLED : MF_GRAYED) ;
   }
   if ((flags & stRenderShutdown) != 0)

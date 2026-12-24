@@ -834,8 +834,19 @@ bool VirtualFrontEnd::Stop()
         break;
 
       case kPostShelloutPause:
+        // The job is held between two steps, and what there is to stop depends on the step it would go on
+        // with. Only if that is the parse has a parser been started: the scene then becomes ready or failed,
+        // which is what kStopping waits for. Held before a frame's start or after its end there is neither a
+        // scene nor a view, and kStopping would wait for ever.
         m_Session->SetFailed();
-        state = kStopping;
+        if (m_PostPauseState == kParsing)
+        {
+          // the parser could be already in a finished state
+          try { renderFrontend.StopParser(sceneId); } catch (pov_base::Exception&) { }
+          state = kStopping;
+        }
+        else
+          state = kStopped;
         result = true;
         break;
 
@@ -902,6 +913,9 @@ bool VirtualFrontEnd::Pause()
         state = kPausedParsing;
         return true;
 
+      // kStarting is where a job begins and where each further frame of an animation begins: without it a
+      // quick animation could not be paused for a good part of its time
+      case kStarting:
       case kPreSceneShellout:
       case kPreFrameShellout:
       case kPostFrameShellout:
@@ -993,6 +1007,14 @@ State VirtualFrontEnd::Process()
   switch(state)
   {
     case kStarting:
+      // a pause asked for while the job, or the next frame of an animation, was about to start holds it here,
+      // before anything of the frame has been done
+      if (m_PauseRequested)
+      {
+        m_PostPauseState = kStarting;
+        m_PauseRequested = false;
+        return state = kPostShelloutPause;
+      }
       try
       {
         m_Session->SetSucceeded (false);
@@ -1421,6 +1443,7 @@ bool VirtualFrontEnd::IsPausable (void)
 {
   switch (GetState ())
   {
+    case kStarting :
     case kParsing :
     case kPausedParsing :
     case kRendering :
@@ -1445,6 +1468,7 @@ bool VirtualFrontEnd::Paused (void)
     case kPostShelloutPause:
          return (true) ;
 
+    case kStarting:
     case kPreSceneShellout:
     case kPreFrameShellout:
     case kPostFrameShellout:
