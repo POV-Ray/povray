@@ -317,6 +317,18 @@ Miscellaneous:
     after Stop in "Stopping", and the program had to be restarted. The fault
     was in code that all front ends share.
 
+  - A job can now be paused at any moment, also while it is starting and
+    between two frames of an animation, where a Pause used to be refused.
+    POV-Ray for Windows shows a job held there as "Paused" (it read "Paused
+    after running shellout" for the one case that existed), and a Stop ends
+    such a job at once: a Stop on a job held between two steps used to wait
+    for ever.
+
+  - Windows: a Pause or Resume asked for at the moment the render window of an
+    animation's next frame was being made left the program not answering for
+    three seconds, after which the request was dropped. It now takes effect at
+    once.
+
 Development Related
 -------------------
 
