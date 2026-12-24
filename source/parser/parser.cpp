@@ -3319,8 +3319,8 @@ ObjectPtr Parser::Parse_Lathe()
         TraceThreadData *td = GetParserDataPtr();
         sceneData->Max_Bounding_Cylinders = Object->Spline->BCyl->number;
         td->BCyl_Intervals.reserve(4*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_RInt.reserve(2*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_HInt.reserve(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_RInt.resize(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_HInt.resize(2*sceneData->Max_Bounding_Cylinders);
     }
 
     return (Object);
@@ -6228,8 +6228,8 @@ ObjectPtr Parser::Parse_Sor()
         TraceThreadData *td = GetParserDataPtr();
         sceneData->Max_Bounding_Cylinders = Object->Spline->BCyl->number;
         td->BCyl_Intervals.reserve(4*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_RInt.reserve(2*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_HInt.reserve(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_RInt.resize(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_HInt.resize(2*sceneData->Max_Bounding_Cylinders);
     }
 
     return (Object);
