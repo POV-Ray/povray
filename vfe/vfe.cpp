@@ -1347,7 +1347,9 @@ State VirtualFrontEnd::Process()
       return state = kDone;
 
     case kPostShelloutPause:
-      break;
+      // the job is held here until it is resumed or stopped. Like every other case this one has to return:
+      // the assertion after the switch would otherwise be met on each call in a debug build.
+      return state;
 
     case kStopping:
       if (renderFrontend.GetSceneState(sceneId) == SceneData::Scene_Ready || renderFrontend.GetSceneState(sceneId) == SceneData::Scene_Failed)
