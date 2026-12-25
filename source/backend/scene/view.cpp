@@ -1615,6 +1615,8 @@ void RTRData::Stop()
     if (mailbox != nullptr)
         mailbox->Close();
     event.notify_all();
+    // (the thread that holds a frame back may be waiting by the platform's own means instead)
+    holdDelay.Wake();
 }
 
 /// Keeps the thread that has just completed a frame at the frame barrier until that frame is due,
@@ -1646,6 +1648,13 @@ bool RTRData::HoldFrame(boost::mutex::scoped_lock& lock)
         // steps, as theirs is, so that nothing hangs should a notification ever be missed. The
         // time is measured by a clock that cannot be set, and only each step is timed by the
         // system's clock, which is what the condition goes by.
+        //
+        // A platform on which a wait on a condition is too coarse to hold a frame for a few
+        // milliseconds provides a wait of its own (see pov_base::PreciseDelay). That one cannot
+        // be tied to the mutex, so the mutex is released for it, as a wait on the condition
+        // releases it too, and Stop() ends it through Wake(), which is remembered if it comes
+        // between the release and the wait. The other threads go on waiting on the condition
+        // meanwhile, and stay there because holdingFrame is set.
         const std::chrono::nanoseconds longestStep = std::chrono::milliseconds(kFrameBarrierWaitMilliseconds);
         holdingFrame = true;
         try
@@ -1655,7 +1664,23 @@ bool RTRData::HoldFrame(boost::mutex::scoped_lock& lock)
                 std::chrono::nanoseconds step = std::chrono::duration_cast<std::chrono::nanoseconds>(frameDue - now);
                 if (step > longestStep)
                     step = longestStep;
-                event.timed_wait(lock, TimeFromNow(static_cast<boost::xtime::xtime_nsec_t>(step.count())));
+                if (holdDelay.IsAvailable())
+                {
+                    lock.unlock();
+                    try
+                    {
+                        holdDelay.Wait(step);
+                    }
+                    catch(...)
+                    {
+                        // it is not to throw, but what follows needs the mutex whatever happens
+                        lock.lock();
+                        throw;
+                    }
+                    lock.lock();
+                }
+                else
+                    event.timed_wait(lock, TimeFromNow(static_cast<boost::xtime::xtime_nsec_t>(step.count())));
                 now = std::chrono::steady_clock::now();
             }
         }
