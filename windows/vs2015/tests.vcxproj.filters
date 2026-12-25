@@ -33,6 +33,9 @@
     <ClCompile Include="..\..\tests\source\tests_safemath.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\tests\source\tests_shellout.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\tests\source\tests.h">

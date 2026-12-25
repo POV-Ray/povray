@@ -11,6 +11,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_path.cpp` | `pov_base::Path`: how path strings are split and rendered |
 | `tests_options.cpp` | the render option parser: command-line strings and INI files |
 | `tests_filelookup.cpp` | how the front end finds files that scenes read, and INI files |
+| `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
 
 ## Building and running
