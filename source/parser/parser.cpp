@@ -11067,7 +11067,8 @@ void Parser::Warning(const char *format,...)
     std::vsnprintf(localvsbuffer, sizeof(localvsbuffer), format, marker);
     va_end(marker);
 
-    Warning(kWarningGeneral, localvsbuffer);
+    // The text is complete here; it must not serve as a format a second time (a "%" in it is the user's).
+    Warning(kWarningGeneral, "%s", localvsbuffer);
 }
 
 void Parser::Warning(WarningLevel level, const char *format,...)
@@ -11130,7 +11131,7 @@ void Parser::VersionWarning(unsigned int sinceVersion, const char *format,...)
         std::vsnprintf(localvsbuffer, sizeof(localvsbuffer), format, marker);
         va_end(marker);
 
-        Warning(kWarningLanguage, localvsbuffer);
+        Warning(kWarningLanguage, "%s", localvsbuffer);
     }
 }
 
