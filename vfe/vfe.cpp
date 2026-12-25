@@ -885,8 +885,9 @@ bool VirtualFrontEnd::Stop()
         break;
 
       default:
-        // Do nothing special.
-        break;
+        // nothing is left to stop: the job has ended by itself, or is being stopped already.
+        // this is not a user abort, so the user-abort shellout must not run.
+        return false;
     }
   }
   catch (pov_base::Exception& e)
