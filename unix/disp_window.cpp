@@ -43,6 +43,7 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <thread>
 
 // this must be the last file included
 #include "syspovdebug.h"
@@ -74,14 +75,52 @@ namespace pov_frontend
     std::string UnixWindowDisplay::sTitle;
     std::atomic<unsigned long> UnixWindowDisplay::sNextSerial(1);
     std::atomic<bool> UnixWindowDisplay::sRealTime(false);
+    std::mutex UnixWindowDisplay::sFrameMutex;
+    std::condition_variable UnixWindowDisplay::sFrameEvent;
+    bool UnixWindowDisplay::sFrameFinished = false;
+    std::chrono::steady_clock::time_point UnixWindowDisplay::sFrameTaken;
+
+    /// While the frames of a real-time render come in: the longest the window is left alone,
+    /// frame or none, as its keys, its close button and the signals are served between the waits;
+    /// and the shortest time from one frame taken to the next, which keeps the main thread and
+    /// the window system from being busy with more frames than anyone could see (125 a second)
+    /// when the render is not limited to fewer. Both in milliseconds.
+    const int kRealTimeLongestWait = 15;
+    const int kRealTimeShortestFrame = 8;
 
     int UnixWindowDisplay::PollInterval()
     {
-        // While real-time frames come in, about 60 looks a second; the window system may set a
-        // slower pace, as UpdateScreen() waits for it after each frame.
-        if (sRealTime)
-            return 15;
         return Connected() ? 50 : 200;
+    }
+
+    // The mailbox's notify function. It is called on a render thread, with the mailbox locked and
+    // the other render threads waiting, each time a frame has been finished, and once more when
+    // the mailbox is closed. So it only wakes the main thread, which then takes the frame. The
+    // lock taken here is never held while the mailbox is called.
+    void UnixWindowDisplay::FrameFinished(void *)
+    {
+        {
+            std::lock_guard<std::mutex> lock(sFrameMutex);
+            sFrameFinished = true;
+        }
+        sFrameEvent.notify_one();
+    }
+
+    void UnixWindowDisplay::WaitForFrame()
+    {
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::time_point earliest = sFrameTaken + std::chrono::milliseconds(kRealTimeShortestFrame);
+
+        {
+            std::unique_lock<std::mutex> lock(sFrameMutex);
+            sFrameEvent.wait_until(lock, start + std::chrono::milliseconds(kRealTimeLongestWait), [] { return sFrameFinished; });
+            sFrameFinished = false;
+        }
+
+        // (the mailbox keeps only the newest frame, so one that is finished meanwhile is not lost
+        // but shown in place of this one)
+        if (std::chrono::steady_clock::now() < earliest)
+            std::this_thread::sleep_until(earliest);
     }
 
     bool UnixWindowDisplay::Register(vfeUnixSession *session)
@@ -182,7 +221,10 @@ namespace pov_frontend
         // The window is the backend's, not ours: there is nothing to close here, on whichever
         // thread the last reference to this display happens to go.
         if (m_Mailbox != nullptr)
+        {
+            m_Mailbox->SetNotify(nullptr, nullptr);
             sRealTime = false;
+        }
     }
 
     void UnixWindowDisplay::Initialise()
@@ -204,9 +246,15 @@ namespace pov_frontend
 
     void UnixWindowDisplay::AttachFrameMailbox(const shared_ptr<pov_base::FrameMailbox>& mailbox)
     {
-        std::lock_guard<std::mutex> lock(m_Mutex);
-        m_Mailbox = mailbox;
-        sRealTime = (mailbox != nullptr);
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            m_Mailbox = mailbox;
+            sRealTime = (mailbox != nullptr);
+        }
+        // From here on the main thread is woken for each frame (see WaitForFrame()). A frame that
+        // was finished before this is found when that wait next gives up, which is soon.
+        if (mailbox != nullptr)
+            mailbox->SetNotify(&FrameFinished, nullptr);
     }
 
     void UnixWindowDisplay::SharedBufferUnmapping()
@@ -644,6 +692,8 @@ namespace pov_frontend
         // a frame is taken also when the window has gone, for the +SM buffer
         bool frame = TakeFrame();
 
+        if (frame)
+            sFrameTaken = std::chrono::steady_clock::now();
         if (!EnsureWindow())
             return;
         SetTitle(m_Paused);
