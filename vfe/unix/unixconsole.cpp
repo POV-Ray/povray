@@ -58,7 +58,11 @@
 // from directory "unix"
 #include "disp.h"
 #include "disp_text.h"
+#include "disp_window.h"
 #include "disp_sdl.h"
+#ifdef HAVE_LIBX11
+#include "disp_x11.h"
+#endif
 
 // from directory "source"
 #include "backend/povray.h"
@@ -79,7 +83,7 @@ enum DispMode
 {
     DISP_MODE_NONE,
     DISP_MODE_TEXT,
-    DISP_MODE_SDL
+    DISP_MODE_WINDOW
 };
 
 static DispMode gDisplayMode;
@@ -180,18 +184,17 @@ static vfeDisplay *UnixDisplayCreator (unsigned int width, unsigned int height, 
     std::shared_ptr<UnixDisplay> display = GetRenderWindow () ;
     switch (gDisplayMode)
     {
-#ifdef HAVE_LIBSDL
-        case DISP_MODE_SDL:
+        case DISP_MODE_WINDOW:
             if (display != nullptr && display->GetWidth() == width && display->GetHeight() == height)
             {
-                UnixDisplay *p = new UnixSDLDisplay (width, height, session, false) ;
+                // the next frame of an animation: it starts from the picture the window is showing
+                UnixDisplay *p = new UnixWindowDisplay (width, height, session, false) ;
                 if (p->TakeOver (display.get()))
                     return p;
                 delete p;
             }
-            return new UnixSDLDisplay (width, height, session, visible) ;
+            return new UnixWindowDisplay (width, height, session, visible) ;
             break;
-#endif
         case DISP_MODE_TEXT:
             return new UnixTextDisplay (width, height, session, visible) ;
             break;
@@ -223,6 +226,13 @@ static void PrintStatus (vfeSession *session)
     }
 }
 
+// Whether a preview window is there to take the p and q keys.
+static bool HasPreviewWindow (void)
+{
+    std::shared_ptr<UnixDisplay> window = GetRenderWindow();
+    return (window != nullptr) && window->HasWindow();
+}
+
 static void PrintStatusChanged (vfeSession *session, State force = kUnknown)
 {
     if (force == kUnknown)
@@ -233,8 +243,7 @@ static void PrintStatusChanged (vfeSession *session, State force = kUnknown)
             fprintf (stderr, "==== [Parsing...] ==========================================================\n");
             break;
         case kRendering:
-#ifdef HAVE_LIBSDL
-            if ((GetRenderWindow() != nullptr) && (gDisplayMode == DISP_MODE_SDL))
+            if (HasPreviewWindow())
             {
                 fprintf (stderr, "==== [Rendering... Press p to pause, q to quit] ============================\n");
             }
@@ -242,13 +251,9 @@ static void PrintStatusChanged (vfeSession *session, State force = kUnknown)
             {
                 fprintf (stderr, "==== [Rendering...] ========================================================\n");
             }
-#else
-            fprintf (stderr, "==== [Rendering...] ========================================================\n");
-#endif
             break;
         case kPausedRendering:
-#ifdef HAVE_LIBSDL
-            if ((GetRenderWindow() != nullptr) && (gDisplayMode == DISP_MODE_SDL))
+            if (HasPreviewWindow())
             {
                 fprintf (stderr, "==== [Paused... Press p to resume] =========================================\n");
             }
@@ -256,9 +261,6 @@ static void PrintStatusChanged (vfeSession *session, State force = kUnknown)
             {
                 fprintf (stderr, "==== [Paused...] ===========================================================\n");
             }
-#else
-            fprintf (stderr, "==== [Paused...] ===========================================================\n");
-#endif
             break;
         default:
             // Do nothing special.
@@ -281,7 +283,7 @@ static void PrintVersion(void)
     fprintf(stderr,
         "Built-in features:\n"
         "  I/O restrictions:          %s\n"
-        "  X Window display:          %s\n"
+        "  Preview window:            %s\n"
         "  Supported image formats:   %s\n"
         "  Unsupported image formats: %s\n\n",
         BUILTIN_IO_RESTRICTIONS, BUILTIN_XWIN_DISPLAY, BUILTIN_IMG_FORMATS, MISSING_IMG_FORMATS
@@ -332,6 +334,69 @@ static void PauseWhenDone(vfeSession *session, UnixDisplay *window)
             Delay(10);
     }
     window->PauseWhenDoneNotifyEnd();
+}
+
+// Chooses the preview window and connects to its window system. This is done here, on the main
+// thread and before the render starts, because the main thread is the one that opens the window,
+// shows the picture and reads the keys, and because the frontend thread needs the size of the
+// screen when it makes the first display.
+static void ConnectPreview(vfeUnixSession *session)
+{
+    std::string choice = session->GetUnixOptions()->QueryOptionString("display", "preview");
+    bool scaled = session->GetUnixOptions()->isOptionSet("display", "scaled");
+    bool built = false;
+    bool trySDL = true;
+    std::string error, firstError;
+
+    gDisplayMode = DISP_MODE_TEXT;
+    boost::to_lower(choice);
+    if ((choice == "text") || !session->GetBoolOption("Display", true))
+        return;
+
+    // With no preview named, X11 comes first. Where no X display is named at all, SDL is tried
+    // next: it may still find a screen, for instance on a Wayland desktop that runs no X server.
+    // Where a display is named and does not answer, SDL would only ask the same server again,
+    // and has no limit on how long it waits.
+#ifdef HAVE_LIBX11
+    if (choice.empty() || (choice == "x11"))
+    {
+        built = true;
+        if (UnixWindowDisplay::Connect(new X11PreviewBackend, scaled, error))
+        {
+            gDisplayMode = DISP_MODE_WINDOW;
+            return;
+        }
+        firstError = error;
+        const char *named = std::getenv("DISPLAY");
+        trySDL = (named == nullptr) || (*named == 0);
+    }
+#endif
+#ifdef HAVE_LIBSDL
+    if ((choice == "sdl") || (choice.empty() && trySDL))
+    {
+        built = true;
+        if (UnixWindowDisplay::Connect(new SDLPreviewBackend, scaled, error))
+        {
+            gDisplayMode = DISP_MODE_WINDOW;
+            return;
+        }
+        if (firstError.empty())
+            firstError = error;
+    }
+#endif
+    // Why there is no window is said only where one could be expected: a preview was asked for
+    // by name, or the environment names a screen. A run on a machine without any screen, with
+    // the display on only because the default INI file says so, has nothing to be told.
+    const char *x11Screen = std::getenv("DISPLAY");
+    const char *waylandScreen = std::getenv("WAYLAND_DISPLAY");
+
+    if (choice.empty() && ((x11Screen == nullptr) || (*x11Screen == 0)) && ((waylandScreen == nullptr) || (*waylandScreen == 0)))
+        return;
+
+    if (built)
+        UnixWindowDisplay::NoPreview(firstError);
+    else if (!choice.empty())
+        UnixWindowDisplay::NoPreview("this build has no '" + choice + "' preview");
 }
 
 static ReturnValue WriteIncludes(const std::string& dir)
@@ -501,16 +566,10 @@ int main (int argc, char **argv)
     if (session->Initialize(nullptr, nullptr) != vfeNoError)
         ErrorExit(session);
 
-    // display mode registration
-#ifdef HAVE_LIBSDL
-    if (UnixSDLDisplay::Register(session))
-        gDisplayMode = DISP_MODE_SDL;
-    else
-#endif
-    if (UnixTextDisplay::Register(session))
-        gDisplayMode = DISP_MODE_TEXT;
-    else
-        gDisplayMode = DISP_MODE_NONE;
+    // display mode registration; which preview is used is settled once the options are known
+    UnixWindowDisplay::Register(session);
+    UnixTextDisplay::Register(session);
+    gDisplayMode = DISP_MODE_TEXT;
 
     // default number of work threads: number of CPUs or 4
     int nthreads = 1;
@@ -614,6 +673,8 @@ int main (int argc, char **argv)
         }
         ErrorExit(session);
     }
+    if (!running_benchmark)
+        ConnectPreview(session);
     if (session->StartRender() != vfeNoError)
         ErrorExit(session);
 
@@ -623,7 +684,8 @@ int main (int argc, char **argv)
 
     // main render loop
     session->SetEventMask(stBackendStateChanged);  // immediately notify this event
-    while (((flags = session->GetStatus(true, 200)) & stRenderShutdown) == 0)
+    // with a preview window open, look after it often enough for the picture and the keys to feel live
+    while (((flags = session->GetStatus(true, UnixWindowDisplay::Connected() ? 50 : 200)) & stRenderShutdown) == 0)
     {
         ProcessSignal();
         if (gCancelRender)
@@ -683,6 +745,7 @@ int main (int argc, char **argv)
         retval = gCancelRender ? RETURN_USER_ABORT : RETURN_ERROR;
     session->Shutdown();
     PrintStatus (session);
+    UnixWindowDisplay::Disconnect();
     TerminateSignalHandler(sigthread);
     delete sigthread;
     delete session;
