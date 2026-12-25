@@ -416,6 +416,14 @@ Miscellaneous:
     now ends about half a second after the failure, instead of after three
     seconds.
 
+  - A shadow could depend on what had been rendered before it: an opaque
+    object within 0.001 units of the shadowed surface, or of the light
+    source, cast its shadow only when the shadow cache happened to hold that
+    object. A pixel could therefore differ with the order of rendering, the
+    number of threads, or when part of the image was rendered alone. Such an
+    object is now never taken as blocking the light, which is how the full
+    shadow test has always treated it.
+
 Development Related
 -------------------
 
