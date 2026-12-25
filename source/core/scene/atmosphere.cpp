@@ -291,6 +291,9 @@ RAINBOW *Copy_Rainbow(const RAINBOW *Old)
 
     *New = *Old;
 
+    // the rainbow owns its pigment, so the copy needs one of its own
+    New->Pigment = Copy_Pigment(Old->Pigment);
+
     return (New);
 }
 
