@@ -836,6 +836,11 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                             serial++;
                     }
 
+                    // Everything in a state file belongs to the image. A file written by v3.7 does not say so (the
+                    // attribute was introduced later), and without it the pixels it holds would be left out of the image.
+                    if(msg.Exist(kPOVAttrib_PixelFinal) == false)
+                        msg.SetVoid(kPOVAttrib_PixelFinal);
+
                     HandleImageMessage(vid, msg.GetIdentifier(), msg);
                 }
                 catch(pov_base::Exception&)
