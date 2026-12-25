@@ -270,8 +270,46 @@ namespace vfe
       /// Whether this display is writing a shared display buffer (`+SM`).
       bool HasSharedBuffer() const { return m_SharedBuffer != nullptr; }
 
-      /// Unmap the shared display buffer, if any. The file and its content are kept.
+      /// The mapped shared display buffer: the header, followed by `GetWidth() * GetHeight()`
+      /// pixels (see @ref vfeDisplayBufferHeader); `nullptr` if none is mapped. Valid until
+      /// the buffer is unmapped (see @ref SharedBufferUnmapping()).
+      const vfeDisplayBufferHeader *GetSharedBuffer() const;
+
+      /// Unmap the shared display buffer, if any, after calling @ref SharedBufferUnmapping().
+      /// The file and its content are kept. Does nothing if no buffer is mapped, so it may be
+      /// called more than once.
       void CloseSharedBuffer();
+
+      /// Called once for each mapping of the shared display buffer (`+SM`), just before it is
+      /// unmapped; the default does nothing. A derived display that reads the buffer from other
+      /// threads overrides this to stop doing so, or to take what it still needs.
+      ///
+      /// @par When
+      /// Whenever a mapping made by @ref InitialiseSharedBuffer() is released: when a render
+      /// ends in any way (finished, stopped, failed, or after an exception), at the end of each
+      /// frame of an animation, when @ref InitialiseSharedBuffer() maps the buffer again, and
+      /// when the session's front end is destroyed with a render still open. It is not called
+      /// when no buffer was mapped: without `+SM`, or when mapping failed.
+      ///
+      /// @par Thread
+      /// The thread that calls @ref CloseSharedBuffer(): for every case above, the VFE worker
+      /// thread (the one that runs `vfeSession::WorkerThread()` and creates and initialises the
+      /// display). The display must not wait for its user interface thread here, since that
+      /// thread may itself be waiting for the session; it must not throw either.
+      ///
+      /// @par Buffer
+      /// The buffer (see @ref GetSharedBuffer()) is still mapped and valid during the call,
+      /// and VFE writes no more pixels to it from then on; it is unmapped as soon as the call returns,
+      /// so no thread may touch it after that.
+      ///
+      /// @par Destruction
+      /// A base-class destructor cannot call a derived override, so the destructor of this
+      /// class unmaps a buffer still mapped without calling this. VFE closes the buffer before
+      /// it lets go of the display, but a derived display that may be destroyed some other way
+      /// with the buffer still mapped (for instance if its own @ref Initialise() throws after
+      /// mapping the buffer) calls @ref CloseSharedBuffer() at the start of its own destructor,
+      /// or before it throws.
+      virtual void SharedBufferUnmapping();
 
     protected:
       /// Map the shared display buffer if the `+SM` option names a file, and
