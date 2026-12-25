@@ -55,8 +55,6 @@ namespace pov_frontend
     using namespace vfe;
     using namespace vfePlatform;
 
-    extern std::shared_ptr<Display> gDisplay;
-
     const UnixOptionsProcessor::Option_Info UnixSDLDisplay::Options[] =
     {
         // command line/povray.conf/environment options of this display mode can be added here
@@ -64,6 +62,15 @@ namespace pov_frontend
         UnixOptionsProcessor::Option_Info("display", "scaled", "on", false, "", "POV_DISPLAY_SCALED", "scale render view to fit screen"),
         UnixOptionsProcessor::Option_Info("", "", "", false, "", "", "") // has to be last
     };
+
+    /// Says, once per run, why there is no preview window. The render goes on without it.
+    static void NoPreviewWindow(const char *what)
+    {
+        static bool said = false;
+        if (!said)
+            fprintf(stderr, "%s: no preview window: %s (%s). Rendering continues without it.\n", PACKAGE, what, SDL_GetError());
+        said = true;
+    }
 
     bool UnixSDLDisplay::Register(vfeUnixSession *session)
     {
@@ -80,6 +87,9 @@ namespace pov_frontend
         m_display_scale = 1.;
         m_screen = nullptr;
         m_display = nullptr;
+        m_PxCnt = 0;
+        m_screen_rect.x = m_screen_rect.y = m_screen_rect.w = m_screen_rect.h = 0;
+        m_update_rect = m_screen_rect;
     }
 
     UnixSDLDisplay::~UnixSDLDisplay()
@@ -106,11 +116,17 @@ namespace pov_frontend
         if ((GetWidth() != p->GetWidth()) || (GetHeight() != p->GetHeight()))
             return false;
 
+        // the main thread may still be drawing the previous frame's display to the screen
+        std::lock_guard<std::recursive_mutex> lock(p->m_mutex);
+
         m_valid = p->m_valid;
         m_display_scaled = p->m_display_scaled;
         m_display_scale = p->m_display_scale;
         m_screen = p->m_screen;
         m_display = p->m_display;
+        m_screen_rect = p->m_screen_rect;
+        m_update_rect = p->m_screen_rect;
+        m_PxCnt = UpdateInterval;
 
         if (m_display_scaled)
         {
@@ -157,15 +173,15 @@ namespace pov_frontend
     void UnixSDLDisplay::Show()
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
-        if (gDisplay.get() != this)
-            gDisplay = m_Session->GetDisplay();
+        if (GetRenderWindow().get() != this)
+            SetRenderWindow(m_Session->GetDisplay());
 
         if (!m_valid)
         {
             // Initialize SDL
             if ( SDL_Init(SDL_INIT_VIDEO) != 0 )
             {
-                fprintf(stderr, "Couldn't initialize SDL: %s.\n", SDL_GetError());
+                NoPreviewWindow("cannot initialise SDL");
                 return;
             }
 
@@ -200,7 +216,7 @@ namespace pov_frontend
             m_screen = SDL_SetVideoMode(width, height, desired_bpp, video_flags);
             if (m_screen == nullptr)
             {
-                fprintf(stderr, "Couldn't set %dx%dx%d video mode: %s\n", width, height, desired_bpp, SDL_GetError());
+                NoPreviewWindow("cannot open a window");
                 return;
             }
 
@@ -208,7 +224,7 @@ namespace pov_frontend
 
             if (temp == nullptr)
             {
-                fprintf(stderr, "Couldn't create render display surface: %s\n", SDL_GetError());
+                NoPreviewWindow("cannot create the picture buffer");
                 return;
             }
 
@@ -217,7 +233,7 @@ namespace pov_frontend
 
             if (m_display == nullptr)
             {
-                fprintf(stderr, "Couldn't convert to optimized surface for repeated blitting: %s\n", SDL_GetError());
+                NoPreviewWindow("cannot convert the picture buffer");
                 return;
             }
 
@@ -557,6 +573,7 @@ namespace pov_frontend
 
     void UnixSDLDisplay::PauseWhenDoneNotifyStart()
     {
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
         if (!m_valid)
             return;
         fprintf(stderr, "Press p, q, enter or click the display to continue...");
@@ -565,6 +582,7 @@ namespace pov_frontend
 
     void UnixSDLDisplay::PauseWhenDoneNotifyEnd()
     {
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
         if (!m_valid)
             return;
         SetCaption(false);
@@ -592,6 +610,10 @@ namespace pov_frontend
                 case SDL_MOUSEBUTTONDOWN:
                     do_quit = true;
                     break;
+                case SDL_VIDEOEXPOSE:
+                    // the window was uncovered: draw the picture again
+                    UpdateScreen(true);
+                    break;
             }
         }
 
@@ -600,12 +622,11 @@ namespace pov_frontend
 
     bool UnixSDLDisplay::HandleEvents()
     {
-        if (!m_valid)
-            return false;
-
         std::vector<SDL_Event> events;
         {
             std::lock_guard<std::recursive_mutex> lock(m_mutex);
+            if (!m_valid)
+                return false;
             SDL_Event event;
             while (SDL_PollEvent(&event))
                 events.push_back(event);
@@ -635,6 +656,10 @@ namespace pov_frontend
                                 SetCaption(true);
                         }
                     }
+                    break;
+                case SDL_VIDEOEXPOSE:
+                    // the window was uncovered: draw the picture again
+                    UpdateScreen(true);
                     break;
                 case SDL_QUIT:
                     do_quit = true;
