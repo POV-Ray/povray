@@ -689,11 +689,15 @@ namespace pov_frontend
 
     void UnixWindowDisplay::UpdateScreen(bool Force)
     {
+        // A frame counts as taken at the time before the work on it. Turning its values into the
+        // window's pixels takes far longer than showing them, and the shortest time from one frame
+        // to the next (see WaitForFrame()) is to include that work, not to follow it as a pause.
+        std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
         // a frame is taken also when the window has gone, for the +SM buffer
         bool frame = TakeFrame();
 
         if (frame)
-            sFrameTaken = std::chrono::steady_clock::now();
+            sFrameTaken = before;
         if (!EnsureWindow())
             return;
         SetTitle(m_Paused);
