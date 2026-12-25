@@ -3688,7 +3688,11 @@ void Parser::Invoke_Macro()
         POV_FREE(Table_Entries);
     }
 
-    if (PMac->Cache || UCS2_strcmp(PMac->Macro_Filename,Input_File->In_File->name()))
+    // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds
+    // only its own body; a macro without a cache cannot be reached by a seek in that stream, same name or not.
+    bool readingFromCache = (dynamic_cast<IMemTextStream*>(Input_File->In_File) != nullptr);
+
+    if (PMac->Cache || readingFromCache || UCS2_strcmp(PMac->Macro_Filename,Input_File->In_File->name()))
     {
         UCS2String ign;
         /* Not in same file */
