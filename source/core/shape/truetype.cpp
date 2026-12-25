@@ -2964,12 +2964,12 @@ void TrueType::Compute_BBox()
 
 #ifdef TTF_DEBUG
     Debug_Info("Bounds: <%g,%g,%g> -> <%g,%g,%g>\n",
-               ttf->BBox.lowerLeft[0],
-               ttf->BBox.lowerLeft[1],
-               ttf->BBox.lowerLeft[2],
-               ttf->BBox.size[0],
-               ttf->BBox.size[1],
-               ttf->BBox.size[2]);
+               ttf->BBox.pmin[0],
+               ttf->BBox.pmin[1],
+               ttf->BBox.pmin[2],
+               ttf->BBox.pmax[0],
+               ttf->BBox.pmax[1],
+               ttf->BBox.pmax[2]);
 #endif
 
     /* Apply the transformation to the bounding box */

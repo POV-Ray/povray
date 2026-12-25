@@ -1398,9 +1398,7 @@ HField::~HField()
 
 void HField::Compute_BBox()
 {
-    BBox.lowerLeft = BBoxVector3d(bounding_corner1);
-
-    BBox.size = BBoxVector3d(bounding_corner2 - bounding_corner1);
+    Make_BBox_from_min_max(BBox, BBoxVector3d(bounding_corner1), BBoxVector3d(bounding_corner2));
 
     if (Trans != nullptr)
     {

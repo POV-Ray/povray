@@ -229,7 +229,8 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray)
 
             mailbox.clear();
 
-            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth);
+            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
+            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH);
 
             // test infinite objects
             for(vector<ObjectPtr>::iterator it = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; it != sceneData->objects.end(); it++)
@@ -284,7 +285,8 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray, const RayO
 
             mailbox.clear();
 
-            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth);
+            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
+            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH);
 
             // test infinite objects
             for(vector<ObjectPtr>::iterator it = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; it != sceneData->objects.end(); it++)

@@ -1364,9 +1364,9 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
         /* Beware of bounding boxes to large. */
 
-        if ((BBox.size[X] > CRITICAL_LENGTH) ||
-            (BBox.size[Y] > CRITICAL_LENGTH) ||
-            (BBox.size[Z] > CRITICAL_LENGTH))
+        if (((DBL(BBox.pmax[X]) - DBL(BBox.pmin[X])) > CRITICAL_LENGTH) ||
+            ((DBL(BBox.pmax[Y]) - DBL(BBox.pmin[Y])) > CRITICAL_LENGTH) ||
+            ((DBL(BBox.pmax[Z]) - DBL(BBox.pmin[Z])) > CRITICAL_LENGTH))
         {
             Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2,
               BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);

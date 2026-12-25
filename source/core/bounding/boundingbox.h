@@ -39,6 +39,10 @@
 // Module config header file must be the first file included within POV-Ray unit header files
 #include "core/configcore.h"
 
+#include <cfloat>
+#include <cmath>
+#include <limits>
+
 #include "core/coretypes.h"
 #include "core/math/matrix.h"
 
@@ -71,82 +75,137 @@ class TraceThreadData;
 * Global typedefs
 ******************************************************************************/
 
-typedef SNGL BBoxScalar;
+/// The arithmetic of the bounding code (a ray against a box, unions of boxes, the bounding hierarchy's build) is
+/// done in double precision; the boxes themselves are stored in single precision, rounded outwards, so that a
+/// stored box always contains the box it was made from.
+typedef DBL BBoxScalar;
 typedef GenericVector3d<BBoxScalar> BBoxVector3d;
+typedef SNGL BBoxStoredScalar;
+typedef GenericVector3d<BBoxStoredScalar> BBoxStoredVector3d;
+
+/// v as a single-precision number, rounded to nearest. Where the compiler keeps floating-point values at more
+/// than the precision of their type (x87 arithmetic), a conversion alone need not round; a stored value is rounded.
+inline SNGL NearestSNGL(DBL v)
+{
+#if defined(FLT_EVAL_METHOD) && (FLT_EVAL_METHOD == 0)
+    return SNGL(v);
+#else
+    volatile SNGL f = SNGL(v);
+    return f;
+#endif
+}
+
+/// The largest single-precision number not above v.
+///
+/// A build that treats numbers smaller than the smallest normal one as zero (GCC's `-ffast-math` sets the
+/// processor up that way) cannot hold such a v, and one step outwards from zero lands on a number it reads as
+/// zero again. The step is therefore checked, and the smallest normal number taken where it fell short.
+inline SNGL RoundDownToSNGL(DBL v)
+{
+    SNGL f = NearestSNGL(v);
+    if (DBL(f) > v)
+    {
+        f = nextafterf(f, -std::numeric_limits<SNGL>::infinity());
+        if (!(DBL(f) <= v))
+            f = -std::numeric_limits<SNGL>::min();
+    }
+    return f;
+}
+
+/// The smallest single-precision number not below v (see @ref RoundDownToSNGL for the smallest numbers).
+inline SNGL RoundUpToSNGL(DBL v)
+{
+    SNGL f = NearestSNGL(v);
+    if (DBL(f) < v)
+    {
+        f = nextafterf(f, std::numeric_limits<SNGL>::infinity());
+        if (!(DBL(f) >= v))
+            f = std::numeric_limits<SNGL>::min();
+    }
+    return f;
+}
 
 /// Structure holding bounding box data.
 ///
-/// @note       The current implementation stores the data in lowerLeft/size format.
-///
-/// @todo       The reliability of the bounding mechanism could probably be improved by storing the
-///             bounding data in min/max format rather than lowerLeft/size, and making sure
-///             high-precision values are rounded towards positive/negative infinity as appropriate.
+/// @note       The box is stored as its minimum and maximum corner, in single precision, with the minimum rounded
+///             down and the maximum rounded up from the double-precision values it was made from, so that the
+///             stored box contains them. (It was stored as lower left corner and size, each rounded to nearest, so
+///             that the maximum, read back as their sum, could fall short of the object.)
 ///
 struct BoundingBox
 {
-    BBoxVector3d lowerLeft;
-    BBoxVector3d size;
+    BBoxStoredVector3d pmin;    ///< minimum corner, rounded down
+    BBoxStoredVector3d pmax;    ///< maximum corner, rounded up
 
-    SNGL GetMinX() const { return lowerLeft.x(); }
-    SNGL GetMinY() const { return lowerLeft.y(); }
-    SNGL GetMinZ() const { return lowerLeft.z(); }
+    SNGL GetMinX() const { return pmin.x(); }
+    SNGL GetMinY() const { return pmin.y(); }
+    SNGL GetMinZ() const { return pmin.z(); }
 
-    SNGL GetMaxX() const { return lowerLeft.x() + size.x(); }
-    SNGL GetMaxY() const { return lowerLeft.y() + size.y(); }
-    SNGL GetMaxZ() const { return lowerLeft.z() + size.z(); }
+    SNGL GetMaxX() const { return pmax.x(); }
+    SNGL GetMaxY() const { return pmax.y(); }
+    SNGL GetMaxZ() const { return pmax.z(); }
 
-    bool isEmpty() const { return (size.x() < 0) || (size.y() < 0) || (size.z() < 0); }
+    bool isEmpty() const { return (pmax.x() < pmin.x()) || (pmax.y() < pmin.y()) || (pmax.z() < pmin.z()); }
 };
 
+/// Store one axis of a box from lo to hi, rounded outwards. A box that is empty on that axis (hi below lo) is
+/// rounded inwards instead, so that it stays empty.
 /// @relates BoundingBox
-inline void Make_BBox(BoundingBox& BBox, const BBoxScalar llx, const BBoxScalar lly, const BBoxScalar llz, const BBoxScalar lex, const BBoxScalar ley, const BBoxScalar lez)
+inline void Store_BBox_Axis(BoundingBox& BBox, int axis, DBL lo, DBL hi)
 {
-    BBox.lowerLeft = BBoxVector3d(llx, lly, llz);
-    BBox.size      = BBoxVector3d(lex, ley, lez);
+    if (hi >= lo)
+    {
+        BBox.pmin[axis] = RoundDownToSNGL(lo);
+        BBox.pmax[axis] = RoundUpToSNGL(hi);
+    }
+    else
+    {
+        BBox.pmin[axis] = RoundUpToSNGL(lo);
+        BBox.pmax[axis] = RoundDownToSNGL(hi);
+    }
+}
+
+/// @relates BoundingBox
+inline void Make_BBox(BoundingBox& BBox, const DBL llx, const DBL lly, const DBL llz, const DBL lex, const DBL ley, const DBL lez)
+{
+    Store_BBox_Axis(BBox, X, llx, llx + lex);
+    Store_BBox_Axis(BBox, Y, lly, lly + ley);
+    Store_BBox_Axis(BBox, Z, llz, llz + lez);
 }
 
 /// @relates BoundingBox
 inline void Make_BBox_from_min_max(BoundingBox& BBox, const BBoxVector3d& mins, const BBoxVector3d& maxs)
 {
-    BBox.lowerLeft = mins;
-    BBox.size      = maxs - mins;
+    Store_BBox_Axis(BBox, X, mins.x(), maxs.x());
+    Store_BBox_Axis(BBox, Y, mins.y(), maxs.y());
+    Store_BBox_Axis(BBox, Z, mins.z(), maxs.z());
 }
 
-/// @relates BoundingBox
-inline void Make_BBox_from_min_max(BoundingBox& BBox, const Vector3d& mins, const Vector3d& maxs)
-{
-    BBox.lowerLeft = BBoxVector3d(mins);
-    BBox.size      = BBoxVector3d(maxs - mins);
-}
+// (the Vector3d overload is the one above, now that BBoxVector3d is Vector3d)
 
 /// @relates BoundingBox
 inline void Make_min_max_from_BBox(BBoxVector3d& mins, BBoxVector3d& maxs, const BoundingBox& BBox)
 {
-    mins = BBox.lowerLeft;
-    maxs = mins + BBox.size;
+    mins = BBoxVector3d(BBox.pmin);
+    maxs = BBoxVector3d(BBox.pmax);
 }
 
-/// @relates BoundingBox
-inline void Make_min_max_from_BBox(Vector3d& mins, Vector3d& maxs, const BoundingBox& BBox)
-{
-    mins = Vector3d(BBox.lowerLeft);
-    maxs = mins + Vector3d(BBox.size);
-}
+// (likewise for the Vector3d overload)
 
 /// @relates BoundingBox
 inline bool Inside_BBox(const Vector3d& point, const BoundingBox& bbox)
 {
-    if (point.x() < (DBL)bbox.lowerLeft.x())
+    if (point.x() < (DBL)bbox.pmin.x())
         return(false);
-    if (point.y() < (DBL)bbox.lowerLeft.y())
+    if (point.y() < (DBL)bbox.pmin.y())
         return(false);
-    if (point.z() < (DBL)bbox.lowerLeft.z())
+    if (point.z() < (DBL)bbox.pmin.z())
         return(false);
-    if (point.x() > (DBL)bbox.lowerLeft.x() + (DBL)bbox.size.x())
+    if (point.x() > (DBL)bbox.pmax.x())
         return(false);
-    if (point.y() > (DBL)bbox.lowerLeft.y() + (DBL)bbox.size.y())
+    if (point.y() > (DBL)bbox.pmax.y())
         return(false);
-    if (point.z() > (DBL)bbox.lowerLeft.z() + (DBL)bbox.size.z())
+    if (point.z() > (DBL)bbox.pmax.z())
         return(false);
 
     return(true);
@@ -156,8 +215,9 @@ inline bool Inside_BBox(const Vector3d& point, const BoundingBox& bbox)
 ///
 struct MinMaxBoundingBox
 {
-    BBoxVector3d pmin;
-    BBoxVector3d pmax;
+    // NB single precision whatever BBoxScalar is: only the BSP tree uses this, and it keeps its planes in float
+    GenericVector3d<SNGL> pmin;
+    GenericVector3d<SNGL> pmax;
 };
 
 typedef struct BBox_Tree_Struct BBOX_TREE;
@@ -181,8 +241,14 @@ class Rayinfo
         BBoxVector3d invDirection;  ///< Per-dimension inverse of the ray's direction.
         VECTORB nonzero;
         VECTORB positive;
+        BBoxScalar minDepth;        ///< Least depth at which a hit can be accepted.
 
-        explicit Rayinfo(const BasicRay& ray)
+        /// @param[in]  ray         The ray.
+        /// @param[in]  mindepth    The least depth at which the caller accepts a hit. A box that the ray
+        ///                         leaves before this depth is not entered, as no hit inside it could be
+        ///                         accepted. The default rejects only boxes at or behind the ray's origin.
+        explicit Rayinfo(const BasicRay& ray, BBoxScalar mindepth = EPSILON) :
+            minDepth(mindepth)
         {
             DBL t;
 
@@ -286,7 +352,7 @@ void Destroy_BBox_Tree(BBOX_TREE *Node);
 // Calculate the volume of a bounding box. [DB 8/94]
 inline void BOUNDS_VOLUME(DBL& a, const BoundingBox& b)
 {
-    a = b.size[X] * b.size[Y] * b.size[Z];
+    a = (DBL(b.pmax[X]) - DBL(b.pmin[X])) * (DBL(b.pmax[Y]) - DBL(b.pmin[Y])) * (DBL(b.pmax[Z]) - DBL(b.pmin[Z]));
 }
 
 /// @}
