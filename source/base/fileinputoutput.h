@@ -126,8 +126,9 @@ class IStream : public IOBase
         virtual bool read(void *buffer, size_t count) = 0;
 
         virtual int Read_Byte() = 0;
-        inline bool Read_Byte(char& c) { c =(char) Read_Byte(); return !fail; }
-        inline bool Read_Byte(unsigned char& c) { c =(unsigned char) Read_Byte(); return !fail; }
+        // NB: Reaching the end of a file gives EOF without necessarily putting the stream into the failed state.
+        inline bool Read_Byte(char& c) { int i = Read_Byte(); c =(char) i; return !fail && (i != EOF); }
+        inline bool Read_Byte(unsigned char& c) { int i = Read_Byte(); c =(unsigned char) i; return !fail && (i != EOF); }
 
         /// Step back in the stream by a single byte.
         /// @attention

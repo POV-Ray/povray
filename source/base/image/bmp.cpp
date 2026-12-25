@@ -94,20 +94,24 @@ namespace Bmp
 
 static inline unsigned char Read_Safe_Char (IStream& in)
 {
-    unsigned char ch;
+    int ch;
 
+    // NB: Reaching the end of the file gives EOF without putting the stream into the failed state.
     ch = in.Read_Byte();
-    if (!in)
+    if (!in || (ch == EOF))
         throw POV_EXCEPTION(kFileDataErr, "Error reading data from BMP image.") ;
 
-    return (ch) ;
+    return ((unsigned char) ch) ;
 }
 
 // skip forward without using seekg
 static bool Skip (IStream *file, int bytes)
 {
-    while (*file && bytes--)
-        file->Read_Byte () ;
+    while (*file && (bytes-- > 0))
+    {
+        if (file->Read_Byte () == EOF)
+            break ;
+    }
     return (*file) ;
 }
 
@@ -585,6 +589,10 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         ((file_depth==8) && (compression==BI_RLE4)))
         throw POV_EXCEPTION(kFileDataErr, "Invalid or unsupported BMP file");
 
+    /* the fields above were read as those of a header of at least 40 bytes */
+    if ((info != WIN_OS2_OLD) && (info < WIN_NEW))
+        throw POV_EXCEPTION(kFileDataErr, "Invalid or unsupported BMP file");
+
     /* seek to colormap */
     if (info != WIN_OS2_OLD)
         Skip (file, info - 40) ;
@@ -597,11 +605,11 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
         for (int i=0; i<color_map_length; i++)
         {
-            entry.blue  = IntDecode(gamma, file->Read_Byte (), 255);
-            entry.green = IntDecode(gamma, file->Read_Byte (), 255);
-            entry.red   = IntDecode(gamma, file->Read_Byte (), 255);
+            entry.blue  = IntDecode(gamma, Read_Safe_Char (*file), 255);
+            entry.green = IntDecode(gamma, Read_Safe_Char (*file), 255);
+            entry.red   = IntDecode(gamma, Read_Safe_Char (*file), 255);
             if (info != WIN_OS2_OLD)
-                file->Read_Byte() ;
+                Read_Safe_Char (*file) ;
             colormap.push_back (entry) ;
         }
         gamma.reset(); // gamma has been taken care of by transforming the color table.
