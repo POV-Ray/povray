@@ -2219,7 +2219,9 @@ void Parser::Parse_Tnormal (TNORMAL **Tnormal_Ptr)
     }
     Parse_Pattern<GenericNormalBlendMap>(*Tnormal_Ptr,kBlendMapType_Normal);
 
-    if ((*Tnormal_Ptr)->Type == NO_PATTERN)
+    // In `#default` a normal may come without a type, to set the bump size or other values for the normals to follow
+    // (as for pigments, see Parse_Pigment).
+    if (Not_In_Default && ((*Tnormal_Ptr)->Type == NO_PATTERN))
         Error ("No normal type given.");
 }
 
