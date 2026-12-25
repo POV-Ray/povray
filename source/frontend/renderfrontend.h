@@ -904,13 +904,18 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::HandleRenderMessag
 
         if(ident == kPOVMsgIdent_Done)
         {
+            // a view that was asked to stop after its last pixel had been sent reports "done", not "failed";
+            // the caller will then not write the image, so the (complete) state file must be kept for a continue
+            bool stopRequested = (vhi->second.data.state == ViewData::View_Stopping);
+
             vhi->second.data.state = ViewData::View_Rendered;
 
             // close the state file if it's open
             if (vhi->second.data.imageBackup != nullptr)
             {
                 vhi->second.data.imageBackup.reset();
-                pov_base::Filesystem::DeleteFile(vhi->second.data.imageBackupFile());
+                if (!stopRequested)
+                    pov_base::Filesystem::DeleteFile(vhi->second.data.imageBackupFile());
             }
         }
         else if(ident == kPOVMsgIdent_Failed)
