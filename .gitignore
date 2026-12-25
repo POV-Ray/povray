@@ -188,6 +188,8 @@ $RECYCLE.BIN/
 /platform/Makefile.in
 /source/Makefile.am
 /source/Makefile.in
+/tests/Makefile.am
+/tests/Makefile.in
 /unix/Makefile.am
 /unix/Makefile.in
 /unix/config.h.in
@@ -213,6 +215,7 @@ $RECYCLE.BIN/
 # Files created by configure script in specific subdirectories
 /platform/Makefile
 /source/Makefile
+/tests/Makefile
 /unix/Makefile
 /unix/config.h
 /unix/stamp-h1
@@ -225,6 +228,7 @@ $RECYCLE.BIN/
 .dirstamp
 # Files created by make check
 /povray.ini
+/tests/povtests
 
 # ===========================
 # POV-Ray meta-build detritus

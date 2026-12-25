@@ -71,6 +71,13 @@ jobs:
     - name: 'Sanity-Check Working Tree'
       uses: ./.github/actions/git_check_repo
 
+    - name: 'Build and Run Unit Tests'
+      uses: ./.github/actions/unix_make
+      with:
+        make-target: unit-tests
+    - name: 'Sanity-Check Working Tree'
+      uses: ./.github/actions/git_check_repo
+
     - name: 'Check Functionality'
       uses: ./.github/actions/unix_make
       with:
@@ -173,6 +180,23 @@ jobs:
       with:
         pov-ray-build-id: gh${{github.run_number}}
         solution: vs2015
+        configuration: Release
+        platform: x64
+        toolset: v143
+        msbuild-options: '/p:WindowsTargetPlatformVersion=10.0.19041.0'
+    - name: 'Sanity-Check Working Tree'
+      uses: ./.github/actions/git_check_repo
+
+    # The unit tests are not part of any solution configuration, so they are built on their own;
+    # the libraries they need are already up to date from the step above. The project runs the
+    # tests after linking and fails the build if a test fails.
+    - name: 'Build and Run Unit Tests'
+      uses: ./.github/actions/windows_build
+      with:
+        pov-ray-build-id: gh${{github.run_number}}
+        solution: vs2015
+        project: tests.vcxproj
+        target: Build
         configuration: Release
         platform: x64
         toolset: v143

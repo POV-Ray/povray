@@ -606,7 +606,7 @@ povowner = @povowner@
 povgroup = @povgroup@
 
 # Directories to build.
-SUBDIRS = source vfe platform unix
+SUBDIRS = source vfe platform unix tests
 
 # Additional files to distribute.
 EXTRA_DIST = \\
@@ -618,9 +618,15 @@ EXTRA_DIST = \\
 DISTCLEANFILES = \$(top_builddir)/povray.ini
 CONFIG_CLEAN_FILES = 
 
-# Render a test scene for 'make check'.
+# Build and run the unit tests (tests/source) for 'make unit-tests' and 'make check'.
+# The test program is built in tests/ and is never installed.
+.PHONY: unit-tests
+unit-tests: all
+	cd \$(top_builddir)/tests && \$(MAKE) \$(AM_MAKEFLAGS) check
+
+# Run the unit tests and render a test scene for 'make check'.
 # This is meant to run before 'make install'.
-check: all
+check: unit-tests
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/scenes/advanced/biscuit.pov -f +d +p +v +w320 +h240 +a0.3 +L\$(top_srcdir)/include
 
 # Install scripts in povlibdir.
@@ -1472,6 +1478,87 @@ DEFS = \\
   -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_BASE@\" \\
   -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_BASE@\" \\
   -DPOVCONFDIR_BACKWARD=\"@sysconfdir@\"
+pbEOF
+  ;;
+esac
+
+
+
+
+##### Unit tests ##############################################################
+
+###
+### ../tests/Makefile.am
+###
+
+dir="../tests"
+makefile="$dir/Makefile"
+
+case "$1" in
+  clean)
+  for file in $makefile.am $makefile.in; do
+    rm $file 2> /dev/null  &&  echo "Cleanup $file"
+  done
+  ;;
+
+  doc*)
+  ;;
+
+  *)
+  files=`find $dir/source -name "*.cpp" -or -name "*.h" | sed s,"$dir/",,g | sort`
+
+  echo "Create $makefile.am"
+  cat Makefile.header > $makefile.am
+  cat << pbEOF >> $makefile.am
+
+# Makefile.am for the source distribution of POV-Ray $pov_version_base for UNIX
+# Please report bugs to $pov_config_bugreport
+
+# Programs to build for 'make check' only; they are not installed.
+check_PROGRAMS = povtests
+
+# Source files.
+povtests_SOURCES = \\
+  `echo $files`
+
+cppflags_platformcpu =
+ldadd_platformcpu =
+if BUILD_x86
+cppflags_platformcpu += -I\$(top_srcdir)/platform/x86
+ldadd_platformcpu += \$(top_builddir)/platform/libx86.a
+endif
+if BUILD_x86avx
+ldadd_platformcpu += \$(top_builddir)/platform/libx86avx.a
+endif
+if BUILD_x86avxfma4
+ldadd_platformcpu += \$(top_builddir)/platform/libx86avxfma4.a
+endif
+if BUILD_x86avx2fma3
+ldadd_platformcpu += \$(top_builddir)/platform/libx86avx2fma3.a
+endif
+
+# Include paths for headers.
+AM_CPPFLAGS = \\
+  -I\$(top_srcdir)/unix/povconfig \\
+  -I\$(top_srcdir)/source \\
+  -I\$(top_builddir)/source \\
+  -I\$(top_srcdir)/platform/unix \\
+  \$(cppflags_platformcpu) \\
+  -I\$(top_srcdir)/vfe \\
+  -I\$(top_srcdir)/vfe/unix \\
+  -I\$(top_srcdir)/unix \\
+  -I\$(top_srcdir)/tests/source
+
+# Libraries to link with.
+# Beware: order does matter!
+LDADD = \\
+  \$(top_builddir)/source/libpovray.a \\
+  \$(top_builddir)/platform/libplatform.a \\
+  \$(ldadd_platformcpu)
+
+# Run the unit tests; a failing test makes 'make check' fail.
+check-local: povtests\$(EXEEXT)
+	./povtests\$(EXEEXT) --report_level=short
 pbEOF
   ;;
 esac
