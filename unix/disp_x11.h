@@ -62,6 +62,7 @@ namespace pov_frontend
             virtual bool OpenWindow(unsigned int width, unsigned int height, std::string& error) override;
             virtual void Store(const unsigned char *rgba, unsigned int width, unsigned int x, unsigned int y, unsigned int w, unsigned int h) override;
             virtual void Show(unsigned int x, unsigned int y, unsigned int w, unsigned int h) override;
+            virtual void Sync() override;
             virtual Event NextEvent() override;
             virtual void SetTitle(const std::string& title) override;
 
