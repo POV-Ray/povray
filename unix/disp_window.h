@@ -225,7 +225,7 @@ namespace pov_frontend
             static std::mutex sFrameMutex;
             static std::condition_variable sFrameEvent;
             static bool sFrameFinished;             ///< under sFrameMutex: a frame was finished since the last wait
-            static std::chrono::steady_clock::time_point sFrameTaken;  ///< main thread only: when the last frame was taken
+            static std::chrono::steady_clock::time_point sFrameTaken;  ///< main thread only: when the last frame was taken, before the work on it
 
             static void FrameFinished(void *);
 
