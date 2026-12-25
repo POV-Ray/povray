@@ -206,8 +206,10 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     // [CLi] TIFF provides alpha mode information in the TIFFTAG_EXTRASAMPLES field, so that's the preferred mode to use
     // for the image container unless the user overrides (e.g. to handle a non-compliant file).
     // If TIFFTAG_EXTRASAMPLES information is absent or inconclusive, we presume associated (= premultiplied) alpha.
+    // RGB data with unassociated alpha is no exception: we get it by way of `TIFFReadRGBAImage()`, which has multiplied
+    // the colour by the alpha already (it does not do so for greyscale data).
     bool premul = true;
-    if ((ExtraSamples > 0) && (ExtraSampleInfo[0] == EXTRASAMPLE_UNASSALPHA))
+    if ((ExtraSamples > 0) && (ExtraSampleInfo[0] == EXTRASAMPLE_UNASSALPHA) && (PhotometricInterpretation != PHOTOMETRIC_RGB))
         premul = false;
     if (options.premultipliedOverride)
         premul = options.premultiplied;
