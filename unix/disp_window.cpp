@@ -43,6 +43,7 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <thread>
 
 // this must be the last file included
 #include "syspovdebug.h"
@@ -73,6 +74,54 @@ namespace pov_frontend
     unsigned long UnixWindowDisplay::sShownSerial = 0;
     std::string UnixWindowDisplay::sTitle;
     std::atomic<unsigned long> UnixWindowDisplay::sNextSerial(1);
+    std::atomic<bool> UnixWindowDisplay::sRealTime(false);
+    std::mutex UnixWindowDisplay::sFrameMutex;
+    std::condition_variable UnixWindowDisplay::sFrameEvent;
+    bool UnixWindowDisplay::sFrameFinished = false;
+    std::chrono::steady_clock::time_point UnixWindowDisplay::sFrameTaken;
+
+    /// While the frames of a real-time render come in: the longest the window is left alone,
+    /// frame or none, as its keys, its close button and the signals are served between the waits;
+    /// and the shortest time from one frame taken to the next, which keeps the main thread and
+    /// the window system from being busy with more frames than anyone could see (125 a second)
+    /// when the render is not limited to fewer. Both in milliseconds.
+    const int kRealTimeLongestWait = 15;
+    const int kRealTimeShortestFrame = 8;
+
+    int UnixWindowDisplay::PollInterval()
+    {
+        return Connected() ? 50 : 200;
+    }
+
+    // The mailbox's notify function. It is called on a render thread, with the mailbox locked and
+    // the other render threads waiting, each time a frame has been finished, and once more when
+    // the mailbox is closed. So it only wakes the main thread, which then takes the frame. The
+    // lock taken here is never held while the mailbox is called.
+    void UnixWindowDisplay::FrameFinished(void *)
+    {
+        {
+            std::lock_guard<std::mutex> lock(sFrameMutex);
+            sFrameFinished = true;
+        }
+        sFrameEvent.notify_one();
+    }
+
+    void UnixWindowDisplay::WaitForFrame()
+    {
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::time_point earliest = sFrameTaken + std::chrono::milliseconds(kRealTimeShortestFrame);
+
+        {
+            std::unique_lock<std::mutex> lock(sFrameMutex);
+            sFrameEvent.wait_until(lock, start + std::chrono::milliseconds(kRealTimeLongestWait), [] { return sFrameFinished; });
+            sFrameFinished = false;
+        }
+
+        // (the mailbox keeps only the newest frame, so one that is finished meanwhile is not lost
+        // but shown in place of this one)
+        if (std::chrono::steady_clock::now() < earliest)
+            std::this_thread::sleep_until(earliest);
+    }
 
     bool UnixWindowDisplay::Register(vfeUnixSession *session)
     {
@@ -121,7 +170,8 @@ namespace pov_frontend
         m_Shown(false),
         m_Paused(false),
         m_Dirty(false),
-        m_DirtyX1(0), m_DirtyY1(0), m_DirtyX2(0), m_DirtyY2(0)
+        m_DirtyX1(0), m_DirtyY1(0), m_DirtyX2(0), m_DirtyY2(0),
+        m_SharedOpen(false)
     {
         if ((sBackend == nullptr) || (w == 0) || (h == 0))
             return;
@@ -170,13 +220,49 @@ namespace pov_frontend
     {
         // The window is the backend's, not ours: there is nothing to close here, on whichever
         // thread the last reference to this display happens to go.
+        if (m_Mailbox != nullptr)
+        {
+            m_Mailbox->SetNotify(nullptr, nullptr);
+            sRealTime = false;
+        }
     }
 
     void UnixWindowDisplay::Initialise()
     {
         InitialiseSharedBuffer();
+        {
+            std::lock_guard<std::mutex> lock(m_SharedMutex);
+            m_SharedOpen = HasSharedBuffer();
+        }
         if (m_VisibleOnCreation)
             Show();
+    }
+
+    bool UnixWindowDisplay::WantsFrameMailbox()
+    {
+        // only where there is a window to show the frames in
+        return (sBackend != nullptr) && !m_Picture.empty();
+    }
+
+    void UnixWindowDisplay::AttachFrameMailbox(const std::shared_ptr<pov_base::FrameMailbox>& mailbox)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            m_Mailbox = mailbox;
+            sRealTime = (mailbox != nullptr);
+        }
+        // From here on the main thread is woken for each frame (see WaitForFrame()). A frame that
+        // was finished before this is found when that wait next gives up, which is soon.
+        if (mailbox != nullptr)
+            mailbox->SetNotify(&FrameFinished, nullptr);
+    }
+
+    void UnixWindowDisplay::SharedBufferUnmapping()
+    {
+        // The frontend thread unmaps the +SM buffer as soon as this returns, while the main
+        // thread may be about to write a frame into it: from here on it may not.
+        std::lock_guard<std::mutex> lock(m_SharedMutex);
+        m_SharedOpen = false;
     }
 
     void UnixWindowDisplay::Close()
@@ -388,6 +474,138 @@ namespace pov_frontend
         return (sBackend != nullptr) && !sWindowFailed && !m_Picture.empty();
     }
 
+    bool UnixWindowDisplay::RealTime()
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        return m_Mailbox != nullptr;
+    }
+
+    bool UnixWindowDisplay::TakeFrame()
+    {
+        std::shared_ptr<pov_base::FrameMailbox> mailbox;
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            mailbox = m_Mailbox;
+        }
+        if (mailbox == nullptr)
+            return false;
+
+        // Once the mailbox is closed no frame follows, but the last one may not have been taken
+        // yet: take once more, then let the mailbox go.
+        bool closed = mailbox->IsClosed();
+        const pov_base::RGBAFloat *frame = mailbox->TakeFrame();
+        bool taken = false;
+
+        if ((frame != nullptr) && (mailbox->GetWidth() == GetWidth()) && (mailbox->GetHeight() == GetHeight()))
+        {
+            size_t size = size_t(GetWidth()) * GetHeight() * 4;
+
+            if (m_Frame.size() != size)
+            {
+                try
+                {
+                    m_Frame.assign(size, 0);
+                }
+                catch (std::bad_alloc&)
+                {
+                    std::vector<unsigned char>().swap(m_Frame);
+                }
+            }
+            if (!m_Frame.empty())
+            {
+                // the pixels the draw calls would have brought: the same gamma and dithering
+                mailbox->EncodeRGBA8(frame, m_Frame.data());
+                {
+                    std::lock_guard<std::mutex> lock(m_SharedMutex);
+                    if (m_SharedOpen)
+                        SharedBufferDrawPixelBlock(0, 0, GetWidth() - 1, GetHeight() - 1, reinterpret_cast<const RGBA8 *>(m_Frame.data()));
+                }
+                std::lock_guard<std::mutex> lock(m_Mutex);
+                PutFrame();
+                taken = true;
+            }
+        }
+
+        if (closed)
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            if (m_Mailbox == mailbox)
+            {
+                m_Mailbox.reset();
+                sRealTime = false;
+            }
+        }
+        return taken;
+    }
+
+    void UnixWindowDisplay::PutFrame()
+    {
+        if (m_Picture.empty())
+            return;
+
+        const unsigned int w = GetWidth(), h = GetHeight();
+        const unsigned char *s = m_Frame.data();
+
+        if (!m_Scaled)
+        {
+            // the picture is at image size, in the same layout
+            std::memcpy(m_Picture.data(), s, m_Picture.size());
+        }
+        else
+        {
+            // Each picture pixel gets the average of the image pixels that land on it, as Put()
+            // gives it pixel by pixel; the counts are kept for any draw call that follows.
+            const size_t n = size_t(m_PictureWidth) * m_PictureHeight;
+
+            try
+            {
+                m_Sum.assign(n * 5, 0);
+            }
+            catch (std::bad_alloc&)
+            {
+                std::vector<unsigned int>().swap(m_Sum);
+                return;
+            }
+
+            std::vector<unsigned int> column(w);
+
+            for (unsigned int x = 0; x < w; x++)
+                column[x] = ToPictureX(x);
+            for (unsigned int y = 0; y < h; y++)
+            {
+                unsigned int *row = &m_Sum[size_t(ToPictureY(y)) * m_PictureWidth * 5];
+
+                for (unsigned int x = 0; x < w; x++, s += 4)
+                {
+                    unsigned int *t = row + size_t(column[x]) * 5;
+
+                    t[0] += s[0];
+                    t[1] += s[1];
+                    t[2] += s[2];
+                    t[3] += s[3];
+                    t[4]++;
+                }
+            }
+
+            unsigned char *p = m_Picture.data();
+            const unsigned int *t = m_Sum.data();
+
+            for (size_t i = 0; i < n; i++, p += 4, t += 5)
+            {
+                unsigned int count = t[4];
+
+                if (count == 0)
+                    continue;
+                p[0] = (unsigned char)((t[0] + count / 2) / count);
+                p[1] = (unsigned char)((t[1] + count / 2) / count);
+                p[2] = (unsigned char)((t[2] + count / 2) / count);
+                p[3] = (unsigned char)((t[3] + count / 2) / count);
+                m_Count[i] = (unsigned short)std::min(count, 65535u);
+            }
+        }
+        Touch(0, 0, w - 1, h - 1);
+    }
+
     bool UnixWindowDisplay::EnsureWindow()
     {
         if (!HasWindow() || !m_Shown)
@@ -471,16 +689,34 @@ namespace pov_frontend
 
     void UnixWindowDisplay::UpdateScreen(bool Force)
     {
+        // a frame is taken also when the window has gone, for the +SM buffer
+        bool frame = TakeFrame();
+
+        if (frame)
+            sFrameTaken = std::chrono::steady_clock::now();
         if (!EnsureWindow())
             return;
         SetTitle(m_Paused);
         Present(false);
+        // Send the next frame only once the window system has dealt with this one. Over a
+        // network the frames would otherwise pile up in the connection, and the keys with them.
+        if (frame)
+            sBackend->Sync();
     }
 
     bool UnixWindowDisplay::HandleEvents()
     {
         if (!EnsureWindow())
+        {
+            // A real-time render goes on until it is stopped, and it is stopped from the window.
+            // Once the window has gone, stop the render, rather than leave it running unseen.
+            if (sWindowFailed && RealTime())
+            {
+                fprintf(stderr, "%s: the preview window is gone; stopping the real-time render.\n", PACKAGE);
+                return true;
+            }
             return false;
+        }
 
         for (;;)
         {

@@ -85,7 +85,8 @@ namespace pov_frontend
         {
             if (!gConnectionLost)
 #ifdef HAVE_XSETIOERROREXITHANDLER
-                fprintf(stderr, "\n%s: the connection to the X server is lost, and the preview window with it. Rendering continues.\n", PACKAGE);
+                fprintf(stderr, "\n%s: the connection to the X server is lost, and the preview window with it.%s\n", PACKAGE,
+                        UnixWindowDisplay::RealTimeRender() ? "" : " Rendering continues.");
 #else
                 // this Xlib (before 1.7.0) ends the program once we return, and offers no way round it
                 fprintf(stderr, "\n%s: the connection to the X server is lost; the X library in use ends the program now.\n", PACKAGE);
@@ -441,6 +442,13 @@ namespace pov_frontend
         h = std::min(h, (unsigned int) m->image->height - y);
         XPutImage(m->display, m->window, m->gc, m->image, x, y, x, y, w, h);
         XFlush(m->display);
+    }
+
+    void X11PreviewBackend::Sync()
+    {
+        // one round trip: the server has taken the picture before the next one is sent
+        if (m->Usable())
+            XSync(m->display, False);
     }
 
     PreviewBackend::Event X11PreviewBackend::NextEvent()

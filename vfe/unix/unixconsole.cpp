@@ -336,6 +336,19 @@ static void PauseWhenDone(vfeSession *session, UnixDisplay *window)
     window->PauseWhenDoneNotifyEnd();
 }
 
+// The main loop's wait for something to do: an event of the session, or the time to look after the
+// preview window again. While the frames of a real-time render come in, the wait is for the next
+// frame instead, so that it is shown as soon as it is finished, and the session is only asked.
+static vfeStatusFlags WaitForStatus(vfeSession *session)
+{
+    if (UnixWindowDisplay::RealTimeRender())
+    {
+        UnixWindowDisplay::WaitForFrame();
+        return session->GetStatus(true, 0);
+    }
+    return session->GetStatus(true, UnixWindowDisplay::PollInterval());
+}
+
 // Chooses the preview window and connects to its window system. This is done here, on the main
 // thread and before the render starts, because the main thread is the one that opens the window,
 // shows the picture and reads the keys, and because the frontend thread needs the size of the
@@ -675,6 +688,28 @@ int main (int argc, char **argv)
     }
     if (!running_benchmark)
         ConnectPreview(session);
+
+    // A real-time render goes on until it is stopped, and shows its frames in the preview window.
+    // Without one (the text display, -D, no screen) it would run unseen and could be stopped only
+    // by a signal, so it is not started, unless its frames go to a shared display buffer (+SM).
+    if (!running_benchmark && session->GetBoolOption("Real_Time_Raytracing", false))
+    {
+#ifdef RTR_HACK
+        if (!UnixWindowDisplay::Connected() && !session->OptionPresent("Shared_Memory_File"))
+        {
+            fprintf(stderr, "%s: real-time raytracing (+RTR) shows its frames in the preview window, and there is none; not rendering.\n", PACKAGE);
+            session->Shutdown();
+            UnixWindowDisplay::Disconnect();
+            TerminateSignalHandler(sigthread);
+            delete sigthread;
+            delete session;
+            return RETURN_ERROR;
+        }
+#else
+        fprintf(stderr, "%s: this build has no real-time raytracing; +RTR renders the scene once.\n", PACKAGE);
+#endif
+    }
+
     if (session->StartRender() != vfeNoError)
         ErrorExit(session);
 
@@ -684,8 +719,9 @@ int main (int argc, char **argv)
 
     // main render loop
     session->SetEventMask(stBackendStateChanged);  // immediately notify this event
-    // with a preview window open, look after it often enough for the picture and the keys to feel live
-    while (((flags = session->GetStatus(true, UnixWindowDisplay::Connected() ? 50 : 200)) & stRenderShutdown) == 0)
+    // with a preview window open, look after it often enough for the picture and the keys to feel
+    // live, and for each frame while the frames of a real-time render come in
+    while (((flags = WaitForStatus(session)) & stRenderShutdown) == 0)
     {
         ProcessSignal();
         if (gCancelRender)
