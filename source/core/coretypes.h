@@ -38,6 +38,7 @@
 
 #include "core/configcore.h"
 
+#include <atomic>
 #include <stack>
 
 #include "base/colour.h"
@@ -598,7 +599,7 @@ class GenericFunctionContextFactory
         virtual GenericFunctionContextPtr CreateFunctionContext(TraceThreadData* pTd) = 0;
 
     private:
-        mutable size_t mRefCounter;
+        mutable std::atomic<size_t> mRefCounter; // render threads acquire and release references concurrently
         friend void intrusive_ptr_add_ref(GenericFunctionContextFactory* f);
         friend void intrusive_ptr_release(GenericFunctionContextFactory* f);
 };
