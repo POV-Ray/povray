@@ -76,9 +76,10 @@ TraceThreadData::TraceThreadData(std::shared_ptr<SceneData> sd, size_t seed) :
     Blob_Coefficients = reinterpret_cast<DBL *>(POV_MALLOC(sizeof(DBL) * Blob_Coefficient_Count, "Blob Coefficients"));
     Blob_Intervals = new Blob_Interval_Struct [Blob_Interval_Count];
 
+    // BCyl_RInt and BCyl_HInt are indexed, not appended to: they need their size, not just the memory
     BCyl_Intervals.reserve(4*sceneData->Max_Bounding_Cylinders);
-    BCyl_RInt.reserve(2*sceneData->Max_Bounding_Cylinders);
-    BCyl_HInt.reserve(2*sceneData->Max_Bounding_Cylinders);
+    BCyl_RInt.resize(2*sceneData->Max_Bounding_Cylinders);
+    BCyl_HInt.resize(2*sceneData->Max_Bounding_Cylinders);
 
     Facets_Last_Seed = 0x80000000;
 

@@ -329,6 +329,14 @@ Miscellaneous:
     three seconds, after which the request was dropped. It now takes effect at
     once.
 
+  - A scene with a lathe or a surface of revolution (`sor`) crashed as soon
+    as a ray reached such an object's bounds, when POV-Ray was built with a
+    C++ standard library that checks container indices: FreeBSD 15's
+    (illegal instruction), or the GNU one with `_GLIBCXX_ASSERTIONS`
+    defined (failed assertion). Two per-thread work arrays of the bounding
+    cylinders had been given capacity but no size. Builds without such
+    checks were not visibly affected; v3.7.0 does not have the fault.
+
 Development Related
 -------------------
 
