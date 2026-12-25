@@ -368,6 +368,16 @@ namespace pov_frontend
         XSetWMHints(m->display, m->window, &wmHints);
         XSetIconName(m->display, m->window, PACKAGE_NAME);
 
+        // The icon in colour and in several sizes, for the desktops that take a window's icon
+        // from this property (most do, for their task lists and window switchers). Xlib wants
+        // the 32-bit values of a property as longs, whatever the size of a long.
+        std::size_t iconCount;
+        const unsigned int *iconValues = PreviewIcon(iconCount);
+        std::vector<unsigned long> iconLongs(iconValues, iconValues + iconCount);
+
+        XChangeProperty(m->display, m->window, XInternAtom(m->display, "_NET_WM_ICON", False), XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char *>(iconLongs.data()), int(iconLongs.size()));
+
         // ask to be told when the user closes the window, rather than have the connection cut
         XSetWMProtocols(m->display, m->window, &m->wmDeleteWindow, 1);
 

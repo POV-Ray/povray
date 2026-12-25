@@ -111,6 +111,22 @@ namespace pov_frontend
             m_display = nullptr;
         }
 
+        // The program icon, which SDL 1.2 takes only before the window is made. Its pixels are
+        // 0xAARRGGBB words, and SDL makes its own copy of them.
+        const unsigned int kIconSize = 32;
+        const unsigned int *iconPixels = PreviewIconPixels(kIconSize);
+
+        if ((m_screen == nullptr) && (iconPixels != nullptr))
+        {
+            SDL_Surface *icon = SDL_CreateRGBSurfaceFrom(const_cast<unsigned int *>(iconPixels), kIconSize, kIconSize, 32, kIconSize * 4,
+                                                         0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
+            if (icon != nullptr)
+            {
+                SDL_WM_SetIcon(icon, nullptr);
+                SDL_FreeSurface(icon);
+            }
+        }
+
         m_screen = SDL_SetVideoMode(width, height, 0, 0);
         if (m_screen == nullptr)
         {
