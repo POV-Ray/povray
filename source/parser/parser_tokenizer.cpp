@@ -2096,7 +2096,11 @@ void Parser::Invoke_Macro()
         POV_FREE(Table_Entries);
     }
 
-    if ((PMac->Cache != nullptr) || (PMac->source.fileName != mTokenizer.GetInputStreamName()))
+    // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds
+    // only its own body; a macro without a cache cannot be reached by a seek in that stream, same name or not.
+    bool readingFromCache = (std::dynamic_pointer_cast<const IMemStream>(mTokenizer.GetInputStream()) != nullptr);
+
+    if ((PMac->Cache != nullptr) || readingFromCache || (PMac->source.fileName != mTokenizer.GetInputStreamName()))
     {
         UCS2String ign;
         /* Not in same file */
