@@ -223,6 +223,62 @@ class Timer final
 
 #endif // POV_USE_DEFAULT_TIMER
 
+#if POV_USE_DEFAULT_PRECISE_DELAY
+
+/// A wait that is exact to well under a millisecond and that another thread can end.
+///
+/// It is for places that hold something back for a few milliseconds and must not be late, on
+/// platforms where a timed wait on a condition variable is too coarse for that. The frame barrier
+/// of a real-time render holds each frame with it until the frame is due (see
+/// `RTRData::HoldFrame()` in the back end): on Windows a wait on a condition ends only on the
+/// steps of the system's clock, 15.6 ms apart, which is nearly the whole time from one frame to
+/// the next at 60 frames a second.
+///
+/// @note
+///     This is the default implementation, for platforms that have no need of the class or cannot
+///     provide it: it reports that it is not available, and whoever uses it then waits by other
+///     means.
+///
+class PreciseDelay final
+{
+    public:
+
+        /// Whether the object can be used.
+        ///
+        /// An implementation may find this out only when the object is made, so the answer can
+        /// differ from one system to another that run the same program.
+        ///
+        /// @return     `false` if @ref Wait() and @ref Wake() do nothing, in which case the caller
+        ///             is to wait by other means.
+        ///
+        inline bool IsAvailable() const { return false; }
+
+        /// Wait for the given time, or until @ref Wake() is called, whichever comes first.
+        ///
+        /// A call of @ref Wake() that no wait was in progress for is remembered, once, and ends
+        /// the next wait at once. So a caller that releases a mutex before it waits loses no
+        /// wake-up sent by a thread that takes that mutex in between.
+        ///
+        /// @note
+        ///     The function may return early for other reasons as well: the caller is to look at
+        ///     its own clock and state afterwards, and to wait again if need be.
+        ///
+        /// @attention
+        ///     Only one thread at a time may wait on an object. Implementations must not throw.
+        ///
+        /// @param[in]  time    The longest time to wait.
+        ///
+        inline void Wait(std::chrono::nanoseconds time) {}
+
+        /// End the wait in progress on this object at once, or else the next one.
+        ///
+        /// May be called from any thread. Implementations must not throw.
+        ///
+        inline void Wake() {}
+};
+
+#endif // POV_USE_DEFAULT_PRECISE_DELAY
+
 /// @}
 ///
 //##############################################################################
@@ -231,7 +287,7 @@ class Timer final
 // end of namespace pov_base
 
 // Need to include this last because it may require definitions from this file.
-#if !POV_USE_DEFAULT_TIMER
+#if !POV_USE_DEFAULT_TIMER || !POV_USE_DEFAULT_PRECISE_DELAY
 #include "syspovtimer.h"
 #endif
 

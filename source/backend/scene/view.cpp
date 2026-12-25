@@ -1680,6 +1680,8 @@ void RTRData::Stop()
     if (mailbox != nullptr)
         mailbox->Close();
     event.notify_all();
+    // (the thread that holds a frame back may be waiting by the platform's own means instead)
+    holdDelay.Wake();
 }
 
 /// Keeps the thread that has just completed a frame at the frame barrier until that frame is due,
@@ -1709,12 +1711,39 @@ bool RTRData::HoldFrame(std::unique_lock<std::mutex>& lock)
 
         // The wait is on the condition the other threads wait on, so that Stop() ends it, and in
         // steps, as theirs is, so that nothing hangs should a notification ever be missed.
+        //
+        // A platform on which a wait on a condition is too coarse to hold a frame for a few
+        // milliseconds provides a wait of its own (see pov_base::PreciseDelay). That one cannot
+        // be tied to the mutex, so the mutex is released for it, as a wait on the condition
+        // releases it too, and Stop() ends it through Wake(), which is remembered if it comes
+        // between the release and the wait. The other threads go on waiting on the condition
+        // meanwhile, and stay there because holdingFrame is set.
+        const std::chrono::nanoseconds longestStep = std::chrono::milliseconds(kFrameBarrierWaitMilliseconds);
         holdingFrame = true;
         try
         {
             while (!stopping && (now < frameDue))
             {
-                event.wait_until(lock, std::min(frameDue, now + std::chrono::milliseconds(kFrameBarrierWaitMilliseconds)));
+                if (holdDelay.IsAvailable())
+                {
+                    std::chrono::nanoseconds step = std::chrono::duration_cast<std::chrono::nanoseconds>(frameDue - now);
+                    if (step > longestStep)
+                        step = longestStep;
+                    lock.unlock();
+                    try
+                    {
+                        holdDelay.Wait(step);
+                    }
+                    catch(...)
+                    {
+                        // it is not to throw, but what follows needs the mutex whatever happens
+                        lock.lock();
+                        throw;
+                    }
+                    lock.lock();
+                }
+                else
+                    event.wait_until(lock, std::min(frameDue, now + std::chrono::milliseconds(kFrameBarrierWaitMilliseconds)));
                 now = std::chrono::steady_clock::now();
             }
         }

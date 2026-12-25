@@ -128,6 +128,8 @@ class RTRData final
         bool frameDueKnown;
         /// set while the thread that completed a frame keeps all of them waiting until it is due
         bool holdingFrame;
+        /// the platform's own wait for that, where it has one and needs one; see HoldFrame()
+        PreciseDelay holdDelay;
 
         bool HoldFrame(std::unique_lock<std::mutex>& lock);
 };
