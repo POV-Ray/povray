@@ -50,6 +50,10 @@
 #include <boost/thread/condition.hpp>
 #endif
 
+// POV-Ray header files (base module)
+#include "base/framemailbox.h"
+#include "base/timer.h"
+
 // POV-Ray header files (core module)
 #include "core/bounding/bsptree.h"
 #include "core/lighting/radiosity.h"
@@ -78,10 +82,17 @@ class RTRData
 
         /// wait for other threads to complete the current frame. returns the new camera if it's to change.
         const Camera *CompletedFrame();
+        /// the render is being stopped: release the threads waiting for the current frame to
+        /// complete, and don't make any thread wait from here on.
+        void Stop();
         /// number of frames rendered in real-time raytracing mode
         unsigned int numRTRframes;
-        /// this holds the pixels rendered in real-time-raytracing mode
+        /// this holds the pixels rendered in real-time-raytracing mode, unless a mailbox is used
         vector<POVMSFloat> rtrPixels;
+
+        /// the mailbox the display takes finished frames from, if it has registered one;
+        /// the frames are then written straight into it, and no pixels are sent as messages
+        shared_ptr<FrameMailbox> mailbox;
         /// the number of render threads to wait for
         int numRenderThreads;
         /// the number of render threads that have completed the current RTR frame
@@ -95,6 +106,11 @@ class RTRData
         int width;
         int height;
         unsigned int numPixelsCompleted;
+        /// set once the render is being stopped
+        bool stopping;
+        /// used to limit the rate of progress messages when a mailbox is used
+        Timer progressTimer;
+        POV_LONG lastProgressTime;
 };
 
 /**

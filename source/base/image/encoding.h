@@ -225,6 +225,39 @@ inline unsigned int IntEncode(const GammaCurvePtr& g, float x, unsigned int max,
     return IntEncode(g, x, max, qOff, err);
 }
 
+/// Generic encoding function, for encoding many values with one transfer function.
+///
+/// This function gives exactly the results of
+/// @ref IntEncode(const GammaCurvePtr&,float,unsigned int,float), but takes the decoded values
+/// of the two integers a value lies between from a table, where that function computes both
+/// with the transfer function for every single value.
+///
+/// @param[in]      g       Transfer function (gamma curve) to use.
+/// @param[in]      table   The table of that transfer function for `max`, as returned by
+///                         @ref GammaCurve::GetLookupTable(); not used if the transfer function
+///                         is neutral.
+/// @param[in]      x       Value to encode.
+/// @param[in]      max     Encoded value representing 1.0.
+/// @param[in]      qOff    Offset to add before quantization.
+///
+inline unsigned int IntEncode(const GammaCurvePtr& g, const float* table, float x, unsigned int max, float qOff = 0.0f)
+{
+    if (GammaCurve::IsNeutral(g))
+    {
+        float err = 0.0f;
+        return IntEncode(x, max, qOff, err);
+    }
+
+    float xEff = clip(x, 0.0f, 1.0f);
+    unsigned int v = IntEncodeDown(GammaCurve::Encode(g, xEff), max);
+    if (v >= max)
+        return v;
+    float threshold = (0.5 - qOff) * table[v] + (0.5 + qOff) * table[v + 1];
+    if (xEff > threshold)
+        ++v;
+    return v;
+}
+
 /// @}
 ///
 //*****************************************************************************

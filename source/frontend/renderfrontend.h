@@ -39,12 +39,14 @@
 // Module config header file must be the first file included within POV-Ray unit header files
 #include "frontend/configfrontend.h"
 
+#include <new>
 #include <set>
 #include <string>
 
 #include "povms/povmscpp.h"
 #include "povms/povmsid.h"
 
+#include "base/framemailbox.h"
 #include "base/path.h"
 #include "base/platformbase.h"
 #include "base/image/image.h"
@@ -620,6 +622,25 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
             if (viewhandler[vid].data.display != nullptr)
                 viewhandler[vid].data.display->Initialise();
 
+            // a display may take the frames of a real-time render from a mailbox, instead of being
+            // sent each of them as a message; the back end finds the mailbox by the view's identifier
+            // (under which none must be left from an earlier view that was not closed properly)
+            FrameMailbox::Unregister(vid.GetIdentifier());
+            if ((viewhandler[vid].data.display != nullptr) && obj.TryGetBool(kPOVAttrib_RealTimeRaytracing, false) &&
+                viewhandler[vid].data.display->WantsFrameMailbox())
+            {
+                try
+                {
+                    shared_ptr<FrameMailbox> mailbox(new FrameMailbox(width, height, vh.data.workingGamma, vh.data.displayGamma, vh.data.greyscaleDisplay));
+                    FrameMailbox::Register(vid.GetIdentifier(), mailbox);
+                    viewhandler[vid].data.display->AttachFrameMailbox(mailbox);
+                }
+                catch(std::bad_alloc&)
+                {
+                    // no memory for the three frames: the frames are sent as messages instead
+                }
+            }
+
             shi->second.data.state = SceneData::Scene_Viewing;
             viewhandler[vid].data.state = ViewData::View_Created;
         }
@@ -652,6 +673,8 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::CloseView(ViewId v
             throw POV_EXCEPTION_STRING("TODO"); // TODO FIXME
 
         RenderFrontendBase::CloseView(data, vid);
+
+        FrameMailbox::Unregister(vid.GetIdentifier());
 
         scene2views[view2scene[vid]].erase(vid);
         if(scene2views[view2scene[vid]].empty() == true)

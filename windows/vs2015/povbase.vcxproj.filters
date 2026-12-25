@@ -102,6 +102,9 @@
     <ClCompile Include="..\..\source\base\fileutil.cpp">
       <Filter>Base source</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\source\base\framemailbox.cpp">
+      <Filter>Base source</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\source\base\precomp.cpp">
       <Filter>Base source</Filter>
     </ClCompile>
@@ -228,6 +231,9 @@
       <Filter>Base Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\..\source\base\fileutil.h">
+      <Filter>Base Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\source\base\framemailbox.h">
       <Filter>Base Headers</Filter>
     </ClInclude>
     <ClInclude Include="..\povconfig\syspovconfigbase.h">
