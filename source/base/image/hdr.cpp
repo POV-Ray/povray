@@ -123,22 +123,16 @@ void ReadOldLine(unsigned char *scanline, int width, IStream *file)
 
     while(width > 0)
     {
-        scanline[0] = file->Read_Byte();
-        scanline[1] = file->Read_Byte();
-        scanline[2] = file->Read_Byte();
-
-        // NB EOF won't be set at this point even if the last read obtained the
-        // final byte in the file (we need to read another byte for that to happen).
-        if(!*file)
+        if(!file->Read_Byte(scanline[0]) || !file->Read_Byte(scanline[1]) || !file->Read_Byte(scanline[2]) || !file->Read_Byte(b))
             throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (unexpected EOF)");
-
-        if(!file->Read_Byte(b))
-            return;
 
         scanline[3] = b;
 
         if((scanline[0] == 1) && (scanline[1] == 1) && (scanline[2] == 1))
         {
+            if((scanline[3] << rshift) > width)
+                throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
+
             for(int i = scanline[3] << rshift; i > 0; i--)
             {
                 memcpy(scanline, scanline - 4, 4);
@@ -264,11 +258,17 @@ Image *Read(IStream *file, const ImageReadOptions& options)
                     if(file->Read_Byte(val) == false)
                         throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (unexpected EOF)");
 
+                    if((unsigned int) b > width - j)
+                        throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
+
                     while(b--)
                         scanline[j++ * 4 + i] = (unsigned char) val;
                 }
                 else
                 {
+                    if((unsigned int) b > width - j)
+                        throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
+
                     while(b--)
                     {
                         if(file->Read_Byte(val) == false)
