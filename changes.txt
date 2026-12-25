@@ -411,6 +411,12 @@ Miscellaneous:
     three seconds, after which the request was dropped. It now takes effect at
     once.
 
+  - Windows: a Debug build made with Visual Studio 2017 or later ended the
+    moment it was started, with exit code 255 and no message. The cause was in
+    the bundled Boost library, which declared three start-up hooks otherwise
+    than the C runtime calls them; such a build starts again. Release builds
+    were not affected.
+
 
 Other Noteworthy
 ----------------
