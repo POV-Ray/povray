@@ -7553,7 +7553,18 @@ void Parser::Parse_Global_Settings()
                 END_CASE
 
                 CASE (MAX_TRACE_LEVEL_TOKEN)
-                    sceneData->photonSettings.Max_Trace_Level = Parse_Float();
+                    {
+                        DBL photonTraceLevel = Parse_Float();
+                        if(photonTraceLevel > MAX_TRACE_LEVEL_LIMIT)
+                        {
+                            Warning("Maximum photons max_trace_level is %d but %g was specified.\n"
+                                       "Going to use max_trace_level %d.",
+                                       MAX_TRACE_LEVEL_LIMIT, photonTraceLevel, MAX_TRACE_LEVEL_LIMIT);
+                            photonTraceLevel = MAX_TRACE_LEVEL_LIMIT;
+                        }
+                        // any negative value means "use the global max_trace_level" (see View::StartRender)
+                        sceneData->photonSettings.Max_Trace_Level = (int)max(-1.0, photonTraceLevel);
+                    }
                 END_CASE
 
                 CASE(LOAD_FILE_TOKEN)
