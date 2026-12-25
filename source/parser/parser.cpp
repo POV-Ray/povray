@@ -7208,7 +7208,8 @@ void Parser::Parse_Frame ()
                     if (!sceneData->outputAlpha)
                     {
                         // if we're not outputting an alpha channel, precompose the scene background against a black "background behind the background"
-                        sceneData->backgroundColour.colour() *= sceneData->backgroundColour.Opacity();
+                        // (NB: We're deliberately ignoring filter here, as v3.7 did.)
+                        sceneData->backgroundColour.colour() *= (1.0f - sceneData->backgroundColour.transm());
                         sceneData->backgroundColour.SetFT(0.0f, 0.0f);
                     }
                 }
