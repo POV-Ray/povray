@@ -303,6 +303,13 @@ const int NULL=0;
     // Autoconf is convinced that there's no unsigned integer type exactly 64 bits wide. We won't pick a type here.
 #endif
 
+// Real-time raytracing (+RTR): the render is repeated until it is stopped, and the preview window
+// (unix/disp_window.cpp) shows its frames as they are finished. Left out of the web build, which
+// reads this file too and has no such window, and with NO_RTR, as on Windows.
+#if !defined(NO_RTR) && !defined(__EMSCRIPTEN__)
+    #define RTR_HACK
+#endif
+
 // Pull in additional settings depending on Unix flavor
 
 #if defined(_AIX)
