@@ -2276,6 +2276,7 @@ void Parser::Parse_Finish (FINISH **Finish_Ptr)
     TransColour Temp_Colour;
     FINISH *New;
     Vector3d Local_Vector;
+    bool diffuseSet = false;
     bool diffuseAdjust = false;
     bool phongAdjust = false;
     bool specularAdjust = false;
@@ -2323,6 +2324,7 @@ void Parser::Parse_Finish (FINISH **Finish_Ptr)
         END_CASE
 
         CASE (DIFFUSE_TOKEN)
+            diffuseSet = true;
             EXPECT
                 CASE (ALBEDO_TOKEN)
                     diffuseAdjust = true;
@@ -2589,11 +2591,13 @@ void Parser::Parse_Finish (FINISH **Finish_Ptr)
         New->BrillianceAdjust    = (New->Brilliance + 1.0) / 2.0;
         New->BrillianceAdjustRad = 1.0;
     }
-    else
+    else if (diffuseSet || (New->BrillianceAdjust == 1.0))
     {
         New->BrillianceAdjust    = 1.0;
         New->BrillianceAdjustRad = 2.0 / (New->Brilliance + 1.0);
     }
+    // Otherwise this block has no `diffuse` statement, and the finish it started from (a finish identifier, the
+    // texture's own finish or the default finish) had its diffuse value adjusted: we leave that as it is.
     if (phongAdjust)
         New->Phong *= (New->Phong_Size + 1.0) / 2.0;
     if (specularAdjust)
