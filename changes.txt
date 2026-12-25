@@ -241,6 +241,16 @@ New Features
     `WAYLAND_DISPLAY` is set) and no preview was asked for with `--preview`,
     as on a server.
 
+  - On Unix, real-time raytracing (`+RTR`) works: the render is repeated
+    until it is stopped, and the preview window shows each frame as it is
+    finished (with `+KLA`, stepping through the cameras of the scene). `q`,
+    `p` and the close button of the window frame work as during any render.
+    The window takes the newest frame up to about 60 times a second, and over
+    a network as fast as the X server takes them. As such a render can only
+    be seen and stopped from its window, `+RTR` is refused where there is no
+    preview window, unless `+SM` gives its frames to another program, and is
+    stopped if the window goes. Video capture is not available on Unix yet.
+
 Performance Improvements
 ------------------------
 
