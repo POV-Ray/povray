@@ -2412,9 +2412,10 @@ void Trace::ComputeShadowColour(const LightSource &lightsource, Intersection& is
 
     lightColorCacheIndex--;
 
-    if(fabs(temp_Colour.Weight()) < lightsourceray.GetTicket().adcBailout)
+    // NB: We must not compare against the ADC bailout here, as the light may be arbitrarily bright.
+    if(temp_Colour.IsZero())
     {
-        // close enough to full shadow - bail out to avoid media computations
+        // full shadow - bail out to avoid media computations
         colour.Clear();
         return;
     }
