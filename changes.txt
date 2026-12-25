@@ -275,6 +275,12 @@ Reported via GitHub:
     and rendered only the background for a camera without `up`. The Unix build
     now uses `-fno-finite-math-only`.
 
+  - #265 ("Incomplete variable re-declaration may cause hard crash."): a
+    `#declare` or `#local` whose variable was undefined with `#undef`, or
+    went out of scope at the end of a macro or of an include file, while
+    its new value was still being read made the parser use freed memory.
+    That is now a parse error which names the variable.
+
 Miscellaneous:
 
   - Unix builds made with newer versions of GCC (seen with 11.2 and 15.2)
@@ -424,6 +430,15 @@ Miscellaneous:
     defined (failed assertion). Two per-thread work arrays of the bounding
     cylinders had been given capacity but no size. Builds without such
     checks were not visibly affected; v3.7.0 does not have the fault.
+
+  - A macro that gives one of its local functions, splines, colours, 4D
+    vectors or UV vectors as the value of a `#declare` or `#local` made the
+    parser read a symbol table that had already been freed. Ordinary builds
+    showed nothing; a build with an address checker stopped on it.
+
+  - A spline made from the local spline of a macro, as in
+    `spline { M() cubic_spline }`, was copied from memory that had been
+    freed when the macro ended: a parse error "std::bad_alloc", or a crash.
 
 
 Other Noteworthy

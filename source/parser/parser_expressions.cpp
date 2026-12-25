@@ -3684,6 +3684,21 @@ GenericSpline *Parser::Parse_Spline()
     GenericSpline * Old = nullptr;
     GenericSpline * New = nullptr;
     bool keepOld = false;
+
+    // The spline of a spline identifier is used below after more tokens have been read, and reading on may end
+    // the macro that the identifier is local to, which destroys the identifier. A reference keeps the spline
+    // itself until this function is done (the destructor sees to it also when a parse error ends it).
+    struct SplineHold
+    {
+        GenericSpline* spline;
+        SplineHold() : spline(nullptr) {}
+        ~SplineHold()
+        {
+            try { Release_Spline_Reference(spline); }
+            catch (...) {}
+        }
+    };
+    SplineHold heldIdentifier;
     int i = 0;
     EXPRESS Express;
     int Terms, MaxTerms;
@@ -3697,6 +3712,8 @@ GenericSpline *Parser::Parse_Spline()
     EXPECT_ONE
         CASE(SPLINE_ID_TOKEN)
             Old = reinterpret_cast<GenericSpline *>(Token.Data);
+            Acquire_Spline_Reference(Old);
+            heldIdentifier.spline = Old;
             i = Old->SplineEntries.size();
             MaxTerms = Old->Terms;
             keepOld = true;
