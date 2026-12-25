@@ -37,6 +37,8 @@
 #define POVRAY_UNIX_DISP_WINDOW_H
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -143,13 +145,18 @@ namespace pov_frontend
 
             static bool Connected() { return sBackend != nullptr; }
 
-            /// How long the main loop may wait between two looks at the window, in milliseconds:
-            /// short while the frames of a real-time render come in.
+            /// How long the main loop may wait between two looks at the window, in milliseconds.
             static int PollInterval();
 
             /// Whether a real-time render is showing its frames in the window. A real-time render
             /// is stopped when the window goes, as nothing else would show it or stop it.
             static bool RealTimeRender() { return sRealTime; }
+
+            /// The main loop's wait while a real-time render shows its frames in the window: for
+            /// the next frame to be finished, so that it is shown at once, but no longer than the
+            /// window may be left alone, and long enough not to show more frames than can be seen.
+            /// Main thread.
+            static void WaitForFrame();
 
             UnixWindowDisplay(unsigned int w, unsigned int h, vfeSession *session, bool visible);
             virtual ~UnixWindowDisplay() override;
@@ -215,6 +222,12 @@ namespace pov_frontend
             static std::string sTitle;              ///< main thread only
             static std::atomic<unsigned long> sNextSerial;
             static std::atomic<bool> sRealTime;     ///< a display has a mailbox it has not let go yet
+            static std::mutex sFrameMutex;
+            static std::condition_variable sFrameEvent;
+            static bool sFrameFinished;             ///< under sFrameMutex: a frame was finished since the last wait
+            static std::chrono::steady_clock::time_point sFrameTaken;  ///< main thread only: when the last frame was taken
+
+            static void FrameFinished(void *);
 
             const unsigned long m_Serial;
             unsigned int m_PictureWidth;            ///< size of the picture and of the window

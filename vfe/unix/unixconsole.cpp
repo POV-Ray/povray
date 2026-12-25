@@ -336,6 +336,19 @@ static void PauseWhenDone(vfeSession *session, UnixDisplay *window)
     window->PauseWhenDoneNotifyEnd();
 }
 
+// The main loop's wait for something to do: an event of the session, or the time to look after the
+// preview window again. While the frames of a real-time render come in, the wait is for the next
+// frame instead, so that it is shown as soon as it is finished, and the session is only asked.
+static vfeStatusFlags WaitForStatus(vfeSession *session)
+{
+    if (UnixWindowDisplay::RealTimeRender())
+    {
+        UnixWindowDisplay::WaitForFrame();
+        return session->GetStatus(true, 0);
+    }
+    return session->GetStatus(true, UnixWindowDisplay::PollInterval());
+}
+
 // Chooses the preview window and connects to its window system. This is done here, on the main
 // thread and before the render starts, because the main thread is the one that opens the window,
 // shows the picture and reads the keys, and because the frontend thread needs the size of the
@@ -707,8 +720,8 @@ int main (int argc, char **argv)
     // main render loop
     session->SetEventMask(stBackendStateChanged);  // immediately notify this event
     // with a preview window open, look after it often enough for the picture and the keys to feel
-    // live, and more often while the frames of a real-time render come in
-    while (((flags = session->GetStatus(true, UnixWindowDisplay::PollInterval())) & stRenderShutdown) == 0)
+    // live, and for each frame while the frames of a real-time render come in
+    while (((flags = WaitForStatus(session)) & stRenderShutdown) == 0)
     {
         ProcessSignal();
         if (gCancelRender)
