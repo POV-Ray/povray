@@ -4832,7 +4832,7 @@ void Parser::Parse_PatternFunction(TPATTERN *New)
 
         CASE (SPIRAL1_TOKEN)
             New->Type = GENERIC_PATTERN;
-            New->pattern = ParseSpiralPattern<Spiral2Pattern>();
+            New->pattern = ParseSpiralPattern<Spiral1Pattern>();
         END_CASE
 
         CASE (SPIRAL2_TOKEN)

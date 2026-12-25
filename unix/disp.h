@@ -40,6 +40,7 @@
 #define POVRAY_UNIX_DISP_H
 
 #include <memory>
+#include <mutex>
 
 #include "vfe.h"
 
@@ -47,7 +48,10 @@ namespace pov_frontend
 {
     using namespace vfe;
 
+    /// The current render window. It is set on the vfe frontend thread and used on the main
+    /// thread: read it with GetRenderWindow() and set it with SetRenderWindow(), never directly.
     extern std::shared_ptr<Display> gDisplay;
+    extern std::mutex gDisplayMutex;
 
     class UnixDisplay : public vfeDisplay
     {
@@ -61,6 +65,9 @@ namespace pov_frontend
             virtual void Hide() override = 0;
 
             virtual bool TakeOver(UnixDisplay *display) = 0;
+
+            /// Whether this display has, or is about to open, a window that shows the render and takes keys.
+            virtual bool HasWindow() { return false; }
 
             /**
                  To read all pending events in an interactive display system
@@ -93,12 +100,23 @@ namespace pov_frontend
             virtual void PauseWhenDoneNotifyEnd() = 0;
     };
 
-    inline UnixDisplay *GetRenderWindow (void)
+    /// Returns the current render window, or a null pointer if there is none.
+    /// The caller gets a reference of its own, so the display cannot be destroyed under it
+    /// when the frontend thread replaces it between the frames of an animation.
+    inline std::shared_ptr<UnixDisplay> GetRenderWindow (void)
     {
-        Display *p = gDisplay.get();
-        if (p == nullptr)
-            return nullptr;
-        return dynamic_cast<UnixDisplay *>(p) ;
+        std::lock_guard<std::mutex> lock(gDisplayMutex);
+        return std::dynamic_pointer_cast<UnixDisplay>(gDisplay);
+    }
+
+    /// Makes a display the current render window.
+    inline void SetRenderWindow (std::shared_ptr<Display> display)
+    {
+        {
+            std::lock_guard<std::mutex> lock(gDisplayMutex);
+            display.swap(gDisplay);
+        }
+        // the previous render window, now in `display`, is released here, outside the lock
     }
 }
 // end of namespace pov_frontend

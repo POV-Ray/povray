@@ -47,6 +47,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <new>
 #include <set>
 #include <string>
 #include <vector>
@@ -57,6 +58,7 @@
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
 #include "base/filesystem.h"
+#include "base/framemailbox.h"
 #include "base/path.h"
 #include "base/platformbase.h"
 #include "base/stringutilities.h"
@@ -204,6 +206,10 @@ struct ViewData final
     mutable std::shared_ptr<Display> display;
     mutable std::shared_ptr<OStream> imageBackup;
     GammaCurvePtr displayGamma;
+    /// Gamma curve the pixel values from the back end are encoded with, as far as the display
+    /// is concerned: the working gamma, or, where gamma handling is off and the values are
+    /// shown as they are, the display gamma. Decoding with it gives linear values.
+    GammaCurvePtr workingGamma;
     bool greyscaleDisplay;
 
     Path imageBackupFile;
@@ -578,6 +584,7 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
                     obj.SetInt      (kPOVAttrib_WorkingGammaType,   dispGammaType);
                     obj.SetFloat    (kPOVAttrib_WorkingGamma,       dispGamma);
                     gamma = NeutralGammaCurve::Get();
+                    vh.data.workingGamma = GetGammaCurve(dispGammaType, dispGamma);
                     break;
 
                 case kPOVList_GammaMode_AssumedGamma36:
@@ -589,6 +596,7 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
                     obj.SetFloat    (kPOVAttrib_WorkingGamma,       shi->second.data.backwardCompatibilityData.workingGamma);
                     gamma = TranscodingGammaCurve::Get(GetGammaCurve(shi->second.data.backwardCompatibilityData.workingGammaType, shi->second.data.backwardCompatibilityData.workingGamma),
                                                        GetGammaCurve(dispGammaType, dispGamma));
+                    vh.data.workingGamma = GetGammaCurve(shi->second.data.backwardCompatibilityData.workingGammaType, shi->second.data.backwardCompatibilityData.workingGamma);
                     break;
 
                 default:
@@ -631,6 +639,25 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
             if (viewhandler[vid].data.display != nullptr)
                 viewhandler[vid].data.display->Initialise();
 
+            // a display may take the frames of a real-time render from a mailbox, instead of being
+            // sent each of them as a message; the back end finds the mailbox by the view's identifier
+            // (under which none must be left from an earlier view that was not closed properly)
+            FrameMailbox::Unregister(vid.GetIdentifier());
+            if ((viewhandler[vid].data.display != nullptr) && obj.TryGetBool(kPOVAttrib_RealTimeRaytracing, false) &&
+                viewhandler[vid].data.display->WantsFrameMailbox())
+            {
+                try
+                {
+                    std::shared_ptr<FrameMailbox> mailbox(new FrameMailbox(width, height, vh.data.workingGamma, vh.data.displayGamma, vh.data.greyscaleDisplay));
+                    FrameMailbox::Register(vid.GetIdentifier(), mailbox);
+                    viewhandler[vid].data.display->AttachFrameMailbox(mailbox);
+                }
+                catch(std::bad_alloc&)
+                {
+                    // no memory for the three frames: the frames are sent as messages instead
+                }
+            }
+
             shi->second.data.state = SceneData::Scene_Viewing;
             viewhandler[vid].data.state = ViewData::View_Created;
         }
@@ -663,6 +690,8 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::CloseView(ViewId v
             throw POV_EXCEPTION_STRING("TODO"); // TODO FIXME
 
         RenderFrontendBase::CloseView(data, vid);
+
+        FrameMailbox::Unregister(vid.GetIdentifier());
 
         scene2views[view2scene[vid]].erase(vid);
         if(scene2views[view2scene[vid]].empty() == true)

@@ -392,6 +392,7 @@
     <ClCompile Include="..\..\source\base\fileinputoutput.cpp" />
     <ClCompile Include="..\..\source\base\filesystem.cpp" />
     <ClCompile Include="..\..\source\base\fileutil.cpp" />
+    <ClCompile Include="..\..\source\base\framemailbox.cpp" />
     <ClCompile Include="..\..\source\base\image\dither.cpp" />
     <ClCompile Include="..\..\source\base\image\metadata.cpp" />
     <ClCompile Include="..\..\source\base\mathutil.cpp" />
@@ -456,6 +457,7 @@
     <ClInclude Include="..\..\source\base\filesystem.h" />
     <ClInclude Include="..\..\source\base\filesystem_fwd.h" />
     <ClInclude Include="..\..\source\base\fileutil.h" />
+    <ClInclude Include="..\..\source\base\framemailbox.h" />
     <ClInclude Include="..\..\source\base\image\colourspace_fwd.h" />
     <ClInclude Include="..\..\source\base\image\dither.h" />
     <ClInclude Include="..\..\source\base\image\dither_fwd.h" />

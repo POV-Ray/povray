@@ -14,18 +14,28 @@ inputs:
     description: 'C++ Compiler to invoke'
     required: false
     default: ''
+  preview:
+    description: 'Set to `true` to build with the preview window (X11 and SDL, whichever `configure` finds)'
+    required: false
+    default: 'false'
 
 runs:
   using: composite
   steps:
   - shell: bash
     run: |
-      # TODO: Figure out a neat way to compile with SDL to check the build,
-      # but have `make check` pass -D instead of +D to POV-Ray
+      # By default the preview window is left out of the build. With `preview: true`
+      # it is built; `make check`, which runs POV-Ray with `+D`, still works on a
+      # machine without a screen, where POV-Ray then opens no window.
       if test -n "${{inputs.c-compiler}}" ; then
         export CC="${{inputs.c-compiler}}"
       fi
       if test -n "${{inputs.cxx-compiler}}" ; then
         export CXX="${{inputs.cxx-compiler}}"
       fi
-      ./configure --without-libsdl --without-x ${{inputs.configure-options}} COMPILED_BY="GitHub"
+      if test "${{inputs.preview}}" = "true" ; then
+        preview_options=""
+      else
+        preview_options="--without-libsdl --without-x"
+      fi
+      ./configure ${preview_options} ${{inputs.configure-options}} COMPILED_BY="GitHub"

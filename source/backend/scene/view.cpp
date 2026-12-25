@@ -407,7 +407,22 @@ bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial, BlockInfo*&
 
 void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, const vector<RGBTColour>& pixels, unsigned int size, bool relevant, bool complete, float completion, BlockInfo* blockInfo)
 {
-    if (realTimeRaytracing == true)
+    if ((realTimeRaytracing == true) && (rtrData->mailbox != nullptr))
+    {
+        // the display takes finished frames from a mailbox: put the block into the frame in
+        // progress, as the pixels the display wants
+        POV_RTR_ASSERT(pixels.size() == rect.GetArea());
+        FrameMailbox& mailbox = *rtrData->mailbox;
+        RGBAFloat *frame = mailbox.GetWriteBuffer();
+        vector<RGBTColour>::const_iterator i(pixels.begin());
+        for(unsigned int y = rect.top; y <= rect.bottom; y++)
+        {
+            RGBAFloat *pixel = frame + (size_t(y) * width + rect.left);
+            for(unsigned int x = rect.left; x <= rect.right; x++)
+                *pixel++ = ToRGBAFloat(mailbox.GetWorkingGamma(), mailbox.GetGreyscale(), *i++);
+        }
+    }
+    else if (realTimeRaytracing == true)
     {
         POV_RTR_ASSERT(pixels.size() == rect.GetArea());
         int y = rect.top - 1;
@@ -477,6 +492,28 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, cons
 
 void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, const vector<Vector2d>& positions, const vector<RGBTColour>& colors, unsigned int size, bool relevant, bool complete, float completion, BlockInfo* blockInfo)
 {
+    if ((realTimeRaytracing == true) && (rtrData->mailbox != nullptr))
+    {
+        // the display takes finished frames from a mailbox (see the overload above): each pixel
+        // given stands for a square of `size` pixels in the frame in progress, and nothing is sent
+        FrameMailbox& mailbox = *rtrData->mailbox;
+        RGBAFloat *frame = mailbox.GetWriteBuffer();
+        vector<RGBTColour>::const_iterator c(colors.begin());
+        for(vector<Vector2d>::const_iterator p(positions.begin()); (p != positions.end()) && (c != colors.end()); p++, c++)
+        {
+            RGBAFloat pixel = ToRGBAFloat(mailbox.GetWorkingGamma(), mailbox.GetGreyscale(), *c);
+            unsigned int left = (unsigned int)(p->x());
+            unsigned int top  = (unsigned int)(p->y());
+            for(unsigned int y = top; (y < top + size) && (y < height); y++)
+                for(unsigned int x = left; (x < left + size) && (x < width); x++)
+                    frame[size_t(y) * width + x] = pixel;
+        }
+
+        // update render progress information
+        CompletedRectangle(rect, serial, completion, blockInfo);
+        return;
+    }
+
     try
     {
         if(positions.size() != colors.size())
@@ -1154,7 +1191,9 @@ void View::StartRender(POVMS_Object& renderOptions)
     }
 
     // do render with mosaic preview
-    if(previewstartsize > 1)
+    // (not in real-time raytracing, where every frame is a whole picture anyway, and where the
+    // tasks of the first preview pass would start again forever, so no whole picture ever came)
+    if((previewstartsize > 1) && (viewData.realTimeRaytracing == false))
     {
         // If the mosaic preview goes all the way down to single-pixel size and no anti-aliasing is required,
         // we don't need a dedicated final render pass.
@@ -1236,6 +1275,9 @@ void View::StartRender(POVMS_Object& renderOptions)
 
 void View::StopRender()
 {
+    if (viewData.rtrData != nullptr)
+        viewData.rtrData->Stop();
+
     renderTasks.Stop();
 
     RenderBackend::SendViewFailedResult(viewData.viewId, kUserAbortErr, viewData.sceneData->frontendAddress);
@@ -1494,22 +1536,53 @@ void View::RenderControlThread()
     }
 }
 
+/// How long a render thread waits at a time for the other threads to complete a real-time frame,
+/// before it looks whether the render is to go on at all; see @ref RTRData::CompletedFrame().
+const int kFrameBarrierWaitMilliseconds = 250;
+
 RTRData::RTRData(ViewData& v, int mrt) :
     viewData(v),
     numRTRframes(0),
     numRenderThreads(mrt),
     numRenderThreadsCompleted(0),
-    numPixelsCompleted(0)
+    numPixelsCompleted(0),
+    stopping(false),
+    lastProgressTime(0)
 {
     width = viewData.GetWidth();
     height = viewData.GetHeight();
-    rtrPixels.resize(size_t(width) * size_t(height) * 5);
+
+    // a display that takes finished frames when it is ready for them has registered a mailbox
+    // (which takes a front end in this process); otherwise each frame is sent as a message
+    mailbox = FrameMailbox::Find(viewData.GetViewId());
+    if ((mailbox != nullptr) && ((int(mailbox->GetWidth()) != width) || (int(mailbox->GetHeight()) != height)))
+        mailbox.reset();
+
+    if (mailbox != nullptr)
+        mailbox->Open();
+    else
+        rtrPixels.resize(size_t(width) * size_t(height) * 5);
 }
 
 RTRData::~RTRData()
 {
+    if (mailbox != nullptr)
+        mailbox->Close();
     event.notify_all();
 };
+
+void RTRData::Stop()
+{
+    std::lock_guard<std::mutex> lock (counterMutex);
+
+    // threads that have completed their part of the current frame wait for the others, which
+    // will never arrive once they have seen the stop request; without this, each of them would
+    // only find out when its wait times out.
+    stopping = true;
+    if (mailbox != nullptr)
+        mailbox->Close();
+    event.notify_all();
+}
 
 // TODO: it will be more efficient using atomic operators on numRenderThreadsCompleted.
 // as it stands, we only use counterMutex to avoid a race condition that exists (or
@@ -1526,6 +1599,11 @@ const Camera *RTRData::CompletedFrame()
     vector<Camera>& cameras = viewData.GetSceneData()->cameras;
     bool ca = viewData.GetSceneData()->clocklessAnimation;
 
+    // the render is being stopped: no frame is completed any more and nobody waits; the
+    // caller's next Cooperate() ends its thread once the stop request has reached it.
+    if (stopping)
+        return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
+
     if(true) // yes I know it's not needed, but I prefer this over headless code blocks
     {
         // test >= in case of weirdness due to the timed wait we use with the std::condition_variable
@@ -1534,6 +1612,36 @@ const Camera *RTRData::CompletedFrame()
             viewData.SetNextRectangle(ViewData::BlockIdSet(), 0);
             try
             {
+                if (mailbox != nullptr)
+                {
+                    // the frame just finished becomes the newest one in the mailbox, for the display
+                    // to take or to miss, and the next frame is written into another buffer; no
+                    // pixels are sent, so nothing can queue up however fast frames are finished.
+                    mailbox->Publish();
+
+                    // we can release the other threads now.
+                    numRenderThreadsCompleted = 0;
+                    numRTRframes++;
+                    event.notify_all();
+
+                    numPixelsCompleted += width * height;
+
+                    // progress is reported a few times a second, not once per frame
+                    // (the second test is for a clock that has been set back)
+                    POV_LONG now = progressTimer.ElapsedRealTime();
+                    if ((now - lastProgressTime >= 250) || (now < lastProgressTime))
+                    {
+                        lastProgressTime = now;
+                        POVMS_Object obj(kPOVObjectClass_RenderProgress);
+                        obj.SetInt(kPOVAttrib_Pixels, width * height);
+                        obj.SetInt(kPOVAttrib_PixelsPending, 0);
+                        obj.SetInt(kPOVAttrib_PixelsCompleted, numPixelsCompleted);
+                        RenderBackend::SendViewOutput(viewData.GetViewId(), viewData.GetSceneData()->frontendAddress, kPOVMsgIdent_Progress, obj);
+                    }
+
+                    return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
+                }
+
                 POVMS_Message pixelblockmsg(kPOVObjectClass_PixelData, kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet);
                 POVMS_Attribute pixelattr(rtrPixels);
 
@@ -1575,11 +1683,22 @@ const Camera *RTRData::CompletedFrame()
         }
     }
 
-    // this will cause us to wait until the other threads are done.
-    // we use a timed lock so that we eventually pick up a render cancel request.
-    // if we do exit as a result of a timeout, and there is not a cancel pending,
-    // things could get out of whack.
-    if (event.wait_for(lock, std::chrono::seconds(3)) == std::cv_status::timeout)
+    // Wait for the frame to be completed, which the last thread to arrive does, counting it in
+    // numRTRframes, or for the render to be stopped. What has happened is told by that state,
+    // not by the way the wait ended: a wait can end without cause, and it can time out just as
+    // the frame is completed, by which time the count of threads belongs to the next frame.
+    //
+    // The wait is given up after a short time, with this thread taken out of the count again,
+    // so that the caller reaches its next Cooperate(): that is how it finds out that the render
+    // has failed in another thread, which will then never arrive here. If all is well the caller
+    // finds nothing left to render in this frame and comes straight back.
+    //
+    // (The form of wait_for() that takes a condition keeps to one time limit however often the
+    // wait ends early, which it does a lot on Windows.)
+    const unsigned int frame = numRTRframes;
+
+    if (!event.wait_for(lock, std::chrono::milliseconds(kFrameBarrierWaitMilliseconds),
+                        [&] { return (numRTRframes != frame) || stopping; }))
         numRenderThreadsCompleted--;
 
     return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);

@@ -102,6 +102,40 @@ void Display::DrawPixelBlock(unsigned int x1, unsigned int y1, unsigned int x2, 
             DrawPixel(x, y, colour[i]);
 }
 
+bool Display::WantsFloatPixels()
+{
+    return false;
+}
+
+void Display::DrawPixelFloat(unsigned int x, unsigned int y, const RGBAFloat& colour)
+{
+    // nothing to do
+}
+
+void Display::DrawFilledRectangleFloat(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBAFloat& colour)
+{
+    for(unsigned int y = y1; y <= y2; y++)
+        for(unsigned int x = x1; x <= x2; x++)
+            DrawPixelFloat(x, y, colour);
+}
+
+void Display::DrawPixelBlockFloat(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBAFloat *colour)
+{
+    for(unsigned int y = y1, i = 0; y <= y2; y++)
+        for(unsigned int x = x1; x <= x2; x++, i++)
+            DrawPixelFloat(x, y, colour[i]);
+}
+
+bool Display::WantsFrameMailbox()
+{
+    return false;
+}
+
+void Display::AttachFrameMailbox(const std::shared_ptr<pov_base::FrameMailbox>& mailbox)
+{
+    // nothing to do
+}
+
 void Display::Clear()
 {
     RGBA8 colour;

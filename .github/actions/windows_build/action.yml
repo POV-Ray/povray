@@ -20,6 +20,14 @@ inputs:
   solution:
     description: 'subdirectory of `windows` in which `povray.sln` is located'
     required: true
+  project:
+    description: 'solution or project file to build, in the `solution` subdirectory'
+    required: false
+    default: 'povray.sln'
+  target:
+    description: 'MSBuild target to run'
+    required: false
+    default: 'Rebuild'
   configuration:
     description: 'solution configuration to build'
     required: false
@@ -47,9 +55,9 @@ runs:
       $env:PovBuildDefs += 'BUILT_BY="${{ inputs.built-by }}";'
       $env:PovBuildDefs += '${{ inputs.pov-ray-special-sauce }}'
       msbuild `
-        /t:Rebuild /m `
+        /t:${{ inputs.target }} /m `
         /p:Configuration=${{ inputs.configuration }} `
         /p:Platform=${{ inputs.platform }} `
         /p:PlatformToolset=${{ inputs.toolset }} `
         ${{ inputs.msbuild-options }} `
-        windows/${{ inputs.solution }}/povray.sln
+        windows/${{ inputs.solution }}/${{ inputs.project }}

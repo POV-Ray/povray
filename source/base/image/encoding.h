@@ -207,6 +207,23 @@ inline unsigned int IntEncode(const GammaCurvePtr& g, float x, unsigned int max,
     return IntEncode(g, x, max, qOff, err);
 }
 
+/// Generic encoding function, for encoding many values with one transfer function.
+///
+/// This function gives exactly the results of
+/// @ref IntEncode(const GammaCurvePtr&,float,unsigned int,float), but takes the decoded values
+/// of the two integers a value lies between from a table, where that function computes both
+/// with the transfer function for every single value.
+///
+/// @param[in]      g       Transfer function (gamma curve) to use.
+/// @param[in]      table   The table of that transfer function for `max`, as returned by
+///                         @ref GammaCurve::GetLookupTable(); not used if the transfer function
+///                         is neutral.
+/// @param[in]      x       Value to encode.
+/// @param[in]      max     Encoded value representing 1.0.
+/// @param[in]      qOff    Offset to add before quantization.
+///
+unsigned int IntEncode(const GammaCurvePtr& g, const float* table, float x, unsigned int max, float qOff = 0.0f);
+
 /// @}
 ///
 //*****************************************************************************
@@ -253,6 +270,39 @@ void AlphaUnPremultiply(RGBTColour& colour);
 /// @param[in]      alpha   alpha the colour is premultiplied with
 ///
 void AlphaUnPremultiply(RGBColour& colour, float alpha);
+
+/// @}
+///
+//*****************************************************************************
+///
+/// @name High Dynamic Range Display
+///
+/// The following are provided for displays that can show more than 8 bits per channel.
+///
+/// @{
+
+/// A pixel for a display that can show more than 8 bits per channel.
+///
+/// The colour is linear (the gamma of the working colour space is decoded), has the primaries
+/// and white point the 8-bit display path assumes, and is relative to the same white as that
+/// path: 1.0 is what an 8-bit display is given as 255. It is not clipped: a channel may exceed
+/// 1.0, may be negative, and may in rare cases not be a finite number. Alpha is in the range
+/// 0..1 and the colour is not premultiplied by it, as on the 8-bit display path; where alpha
+/// is 0 the colour has no meaning.
+///
+struct RGBAFloat final
+{
+    float red, green, blue, alpha;
+};
+
+/// Converts a pixel as the render back end delivers it into one for a high dynamic range display.
+///
+/// @param[in]  workingGamma    Gamma curve the delivered pixel values are encoded with.
+/// @param[in]  greyscale       Whether the display is to show shades of grey.
+/// @param[in]  colour          The pixel as delivered: premultiplied by alpha, not clipped.
+/// @return                     The pixel for the display; see @ref RGBAFloat.
+///
+RGBAFloat ToRGBAFloat(const GammaCurvePtr& workingGamma, bool greyscale, const RGBTColour& colour);
 
 /// @}
 ///

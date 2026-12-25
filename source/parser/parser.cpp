@@ -3125,8 +3125,8 @@ ObjectPtr Parser::Parse_Lathe()
         TraceThreadData *td = GetParserDataPtr();
         sceneData->Max_Bounding_Cylinders = Object->Spline->BCyl->number;
         td->BCyl_Intervals.reserve(4*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_RInt.reserve(2*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_HInt.reserve(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_RInt.resize(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_HInt.resize(2*sceneData->Max_Bounding_Cylinders);
     }
 
     return (Object);
@@ -5851,8 +5851,8 @@ ObjectPtr Parser::Parse_Sor()
         TraceThreadData *td = GetParserDataPtr();
         sceneData->Max_Bounding_Cylinders = Object->Spline->BCyl->number;
         td->BCyl_Intervals.reserve(4*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_RInt.reserve(2*sceneData->Max_Bounding_Cylinders);
-        td->BCyl_HInt.reserve(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_RInt.resize(2*sceneData->Max_Bounding_Cylinders);
+        td->BCyl_HInt.resize(2*sceneData->Max_Bounding_Cylinders);
     }
 
     return (Object);
@@ -8134,6 +8134,54 @@ ObjectPtr Parser::Parse_Object_Id ()
 void Parser::Parse_Declare(bool is_local, bool after_hash)
 {
     vector<LValue> lvalues;
+    // The symbol table entries this declaration is about to assign to. The right-hand side is parsed while
+    // pointers into them are held, and a directive met on the way may remove such an entry from its table:
+    // `#undef`, or the end of the macro or include file that a local variable lives in. A reference on each
+    // keeps the entry itself alive until the assignment is done or given up (the destructor sees to it also
+    // when a parse error ends this function), and shows afterwards whether the table has let go of it.
+    struct LValueClaims
+    {
+        struct Claim { SYM_ENTRY* entry; SymTableEntryRefCount count; };
+        Claim first;            // nearly every declaration has one lvalue: that one needs no allocation
+        vector<Claim> more;
+        LValueClaims() { first.entry = nullptr; first.count = 0; }
+        ~LValueClaims()
+        {
+            Release(first.entry);
+            for (vector<Claim>::iterator i = more.begin(); i != more.end(); ++i)
+                Release(i->entry);
+        }
+        void Release(SYM_ENTRY* entry)
+        {
+            if (entry == nullptr)
+                return;
+            try { SymbolTable::Release_Entry_Reference(entry); }
+            catch (...) {}
+        }
+        void Add(SYM_ENTRY* entry)
+        {
+            SymbolTable::Acquire_Entry_Reference(entry);
+            Claim claim;
+            claim.entry = entry;
+            claim.count = entry->ref_count;
+            if (first.entry == nullptr)
+                first = claim;
+            else
+                more.push_back(claim);
+        }
+        const SYM_ENTRY* Lost() const
+        {
+            if ((first.entry != nullptr) && (first.entry->ref_count < first.count))
+                return first.entry;
+            for (vector<Claim>::const_iterator i = more.begin(); i != more.end(); ++i)
+            {
+                if (i->entry->ref_count < i->count)
+                    return i->entry;
+            }
+            return nullptr;
+        }
+    };
+    LValueClaims claims;
     bool deprecated = false;
     bool deprecated_once = false;
     TokenId Previous;
@@ -8357,6 +8405,21 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         lvalue.optional = optional;
         lvalues.push_back(lvalue);
 
+        if (Temp_Entry != nullptr)
+        {
+            // a new symbol (the stand-in for an omitted identifier is in no table, and needs no claim)
+            if (Temp_Entry->Token_Number != DUMMY_SYMBOL_TOKEN)
+                claims.Add(Temp_Entry);
+        }
+        else if ((dataPtr != nullptr) && !CurrentTokenIsArrayElement() && (mToken.table != nullptr))
+        {
+            // an existing symbol: the token does not say which entry it is, so it is looked up by name, as
+            // Parse_RValue does, and taken only if it is the entry our pointers lead into
+            SYM_ENTRY* entry = mToken.table->Find_Symbol(CurrentTokenText().c_str());
+            if ((entry != nullptr) && (&(entry->Data) == dataPtr))
+                claims.Add(entry);
+        }
+
         if (lvectorDeclare && (lvalues.size() >= 5))
             more = false;
         else if (tupleDeclare || lvectorDeclare || larrayDeclare)
@@ -8492,6 +8555,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             Parse_Paren_End();
         }
     }
+
+    // A symbol that left its table while its value was being read has been assigned to all the same, into an
+    // entry that nothing refers to any more. Say so, rather than let the value vanish.
+    if (const SYM_ENTRY* lost = claims.Lost())
+        Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lost->name.c_str());
 
     // discard any dummy symbol entries we may have created as stand-in for omitted identifiers
     // in tuple-style declarations

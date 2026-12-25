@@ -18,8 +18,9 @@ povray \- POV\-Ray: The Persistence of Vision Ray Tracer
 .SH DESCRIPTION
 \fBPOV\-Ray\fP is a free, full\-featured ray tracer, written and maintained
 by a team of volunteers on the Internet.  On the UNIX platform \fBPOV\-Ray\fP
-can be compiled with support for preview capabilities using the Simple
-DirectMedia Layer V1.2 library (https://www.libsdl.org).
+can be compiled with support for a render preview window, on the X Window
+System directly or using the Simple DirectMedia Layer V1.2 library
+(https://www.libsdl.org).
 .LP
 This manual page only lists the basic \fBPOV\-Ray\fP and UNIX specific
 features and command\-line options for this version of \fBPOV\-Ray\fP.
@@ -148,7 +149,9 @@ Set warning level to \fIn\fP.
 .SS Output options \- display related:
 .TP
 \fBD\fP or \fBDisplay\fP=\fIbool\fP
-Turns graphic display on/off, if program built with Simple DirectMedia Layer library.
+Turns the render preview window on/off, if the program was built with X11 or
+Simple DirectMedia Layer support. The UNIX option \fB\-\-preview\fP \fIx11\fP|\fIsdl\fP|\fItext\fP
+chooses which of them is used.
 .TP
 \fBSP\fP\fIn\fP or \fBPreview_Start_Size\fP=\fIinteger\fP
 Start mosaic preview with blocks \fIn\fP pixels square.
@@ -163,8 +166,8 @@ integers in native byte order (version 1, width, height, pixels written, pixels
 read), then width\(muheight pixels of 8-bit red, green, blue and alpha, top row
 first. The file is created or grown as needed and kept after the render; the
 reading program deletes it. Also works with the display off (\fB\-D\fP): then no
-preview is shown and only the file is written. The file is subject to the I/O
-restrictions like any output file. \fB+SM\fP without a file name is an error;
+preview is shown and only the file is written. \fB+SM\fP without a file name
+is an error;
 \fBShared_Memory_File=\fP with an empty value turns the option off.
 .TP
 \fBUD\fP or \fBDraw_Vistas\fP=\fIbool\fP
@@ -304,6 +307,15 @@ In \fBPOV-Ray\fP 3.7 the format of these configuration files has changed,
 and no backward compatibility is retained with the configuration files
 in \fBPOV-Ray\fP 3.5. See the documentation for further details and
 examples of I/O Restriction settings.
+.LP
+In this version only the shell\-out part of these settings takes effect:
+the \fB[Shellout Security]\fP setting decides whether shell\-out commands
+such as \fBPost_Frame_Command\fP may be run. The \fB[File I/O Security]\fP
+setting and the \fB[Permitted Paths]\fP list are read but not enforced, so
+\fBPOV\-Ray\fP reads and writes any file that the user running it may read
+or write. Do not rely on them to protect a machine from a scene file that is
+not trusted; use the means of the operating system for that, such as
+a separate user account, file permissions, a container or a virtual machine.
 
 .SH SEE ALSO
 kill(1) and Full documentation at:

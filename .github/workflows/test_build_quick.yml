@@ -71,6 +71,13 @@ jobs:
     - name: 'Sanity-Check Working Tree'
       uses: ./.github/actions/git_check_repo
 
+    - name: 'Build and Run Unit Tests'
+      uses: ./.github/actions/unix_make
+      with:
+        make-target: unit-tests
+    - name: 'Sanity-Check Working Tree'
+      uses: ./.github/actions/git_check_repo
+
     - name: 'Check Functionality'
       uses: ./.github/actions/unix_make
       with:
@@ -94,6 +101,69 @@ jobs:
 
     # TODO: Maybe do some basic installation checking.
 
+  preview_unix:
+    # Builds with the preview window, which the job above leaves out, and shows
+    # a render in the X11 window and in the SDL window on a virtual X server.
+    name: 'Unix Preview Window Test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+
+    - name: 'Check out Repository'
+      uses: actions/checkout@v7
+
+    - name: 'Install Prerequisites'
+      uses: ./.github/actions/unix_getlibs
+
+    - name: 'Install Virtual X Server and Test Tools'
+      shell: bash
+      run: sudo apt-get install -y --no-upgrade xvfb xauth xdotool x11-apps
+
+    - name: 'Prebuild'
+      uses: ./.github/actions/unix_prebuild
+
+    - name: 'Configure'
+      uses: ./.github/actions/unix_configure
+      with:
+        preview: 'true'
+
+    - name: 'Bundle Artifacts for Diagnostics'
+      if: ${{ always() }}
+      uses: ./.github/actions/git_bundle_ignored
+      with:
+        name: artifact_diag_unix_preview.tar.gz
+
+    - name: 'Check that Both Preview Windows are Built'
+      shell: bash
+      run: |
+        grep 'Preview window: *X11, SDL' config.log
+
+    - name: 'Build'
+      uses: ./.github/actions/unix_make
+
+    - name: 'Check Functionality without a Screen'
+      uses: ./.github/actions/unix_make
+      with:
+        make-target: check
+
+    - name: 'Test X11 Preview Window'
+      shell: bash
+      run: xvfb-run -a -s '-screen 0 1280x960x24' python3 tools/unix/preview-test.py x11
+
+    - name: 'Test SDL Preview Window'
+      shell: bash
+      run: xvfb-run -a -s '-screen 0 1280x960x24' python3 tools/unix/preview-test.py sdl
+
+    - name: 'Sanity-Check Working Tree'
+      uses: ./.github/actions/git_check_repo
+
+    - name: 'Upload Artifacts for Diagnostics'
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: artifact_diag_unix_preview
+        path: artifact_diag_unix_preview.tar.gz
+
   build_windows:
     name: 'Windows Build Test'
     runs-on: windows-2022
@@ -110,6 +180,23 @@ jobs:
       with:
         pov-ray-build-id: gh${{github.run_number}}
         solution: vs2015
+        configuration: Release
+        platform: x64
+        toolset: v143
+        msbuild-options: '/p:WindowsTargetPlatformVersion=10.0.19041.0'
+    - name: 'Sanity-Check Working Tree'
+      uses: ./.github/actions/git_check_repo
+
+    # The unit tests are not part of any solution configuration, so they are built on their own;
+    # the libraries they need are already up to date from the step above. The project runs the
+    # tests after linking and fails the build if a test fails.
+    - name: 'Build and Run Unit Tests'
+      uses: ./.github/actions/windows_build
+      with:
+        pov-ray-build-id: gh${{github.run_number}}
+        solution: vs2015
+        project: tests.vcxproj
+        target: Build
         configuration: Release
         platform: x64
         toolset: v143
