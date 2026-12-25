@@ -4029,7 +4029,14 @@ RAINBOW *Parser::Parse_Rainbow()
     Parse_Begin();
 
     if (AllowToken(RAINBOW_ID_TOKEN))
+    {
         Rainbow = Copy_Rainbow(CurrentTokenDataPtr<RAINBOW*>());
+        // The copy's angle and width have been through the adjustment at the end of this function already;
+        // we undo that here, as it is going to be applied (again) to whatever we end up with.
+        Rainbow->Width /= M_PI_180;
+        Rainbow->Angle /= M_PI_180;
+        Rainbow->Angle += 0.5 * Rainbow->Width;
+    }
     else
         Rainbow = Create_Rainbow();
 
