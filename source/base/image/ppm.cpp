@@ -224,7 +224,8 @@ inline static int ReadNetpbmAsciiChar (IStream *file, bool allowComments)
 }
 
 /// Read an plain ASCII numeric value from a Netpbm file, potentially skipping comments.
-static POV_UINT32 ReadNetpbmAsciiValue (IStream *file, bool allowComments)
+/// If `terminator` is given, it receives the character that ended the value.
+static POV_UINT32 ReadNetpbmAsciiValue (IStream *file, bool allowComments, int *terminator = nullptr)
 {
     POV_UINT32 value = 0;
     int c;
@@ -256,6 +257,9 @@ static POV_UINT32 ReadNetpbmAsciiValue (IStream *file, bool allowComments)
         throw POV_EXCEPTION(kFileDataErr, "Invalid data in Netpbm (PGM/PPM) file");
 
     // TODO - we may want to warn in case we just encountered a CR.
+
+    if (terminator != nullptr)
+        *terminator = c;
 
     return value;
 }
@@ -301,6 +305,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     NetpbmDataFormat    dataFormat;
     POV_UINT16          maxImageVal;
     POV_UINT16          r,g,b;
+    int                 headerEnd;
 
     // PGM files may or may not be gamma-encoded.
     GammaCurvePtr gamma;
@@ -346,12 +351,30 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     width  = ReadNetpbmAsciiValue (file, true);
     height = ReadNetpbmAsciiValue (file, true);
-    maxval = ReadNetpbmAsciiValue (file, true);
+    maxval = ReadNetpbmAsciiValue (file, true, &headerEnd);
 
     if ((maxval > 65535) || (maxval < 1))
         throw POV_EXCEPTION(kFileDataErr, "Unsupported number of brightness levels in Netpbm (PGM/PPM) file");
 
     is16BitData = (maxval > 255);
+
+    // The header of a "raw" file ends with a single whitespace character, and we have just read that. Files whose header
+    // was written in text mode on Windows end it with CR LF instead, and v3.7 took the two together. We do the same
+    // where the file is longer than its raster needs; in a file of the exact size the LF is the first raster byte.
+    if (!isAsciiData && (headerEnd == '\r'))
+    {
+        POV_OFF_T rasterStart = file->tellg();
+        file->seekg (0, IOBase::seek_end);
+        POV_OFF_T fileEnd = file->tellg();
+        file->seekg (rasterStart, IOBase::seek_set);
+        double rasterSize = double(width) * double(height) * (isMonochrome ? 1 : 3) * (is16BitData ? 2 : 1);
+        if (double(fileEnd - rasterStart) > rasterSize)
+        {
+            int c = file->Read_Byte();
+            if ((c != '\n') && (c != EOF))
+                file->UnRead_Byte (c);
+        }
+    }
 
     dataFormat  = (isAsciiData ? kNetpbmDataFormat_ASCII : (is16BitData ? kNetpbmDataFormat_16bit : kNetpbmDataFormat_8bit));
     maxImageVal = (is16BitData ? 65535 : 255);
