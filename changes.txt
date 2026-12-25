@@ -337,6 +337,18 @@ Reported via GitHub:
     its new value was still being read made the parser use freed memory.
     That is now a parse error which names the variable.
 
+  - #315 ("Broken quadric bounding in CSG intersection and difference."): an
+    object with a quadric cut out of it, by `difference` or by an inverted
+    quadric in an `intersection`, could have its bounding box cut down to
+    that of the quadric, so that whatever lay outside that box was not
+    rendered. Of a sphere with a `Cylinder_Y` from `shapes.inc` taken out of
+    it, only a strip as wide as the hole was drawn, and the rooks of the
+    sample scene `scenes/advanced/chess2.pov` had no battlements. An
+    inverted quadric no longer narrows the bounding box of the object it is
+    part of. The boxes of paraboloids moved off their axis and of
+    hyperboloids with a constant term other than 1 are corrected as well.
+    Contributed by Matt Lawless.
+
 Miscellaneous:
 
   - Unix builds made with newer versions of GCC (seen with 11.2 and 15.2)
