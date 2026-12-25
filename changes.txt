@@ -264,6 +264,29 @@ New Features
     removing them afterwards, and no longer says that it needs POV-Ray to be
     installed.
 
+  - On Unix, the render preview has a native X11 window again, as POV-Ray 3.6
+    had. It needs only the X11 library (libX11), not SDL, and is the default
+    preview where it has been built. The SDL 1.2 preview remains as the
+    alternative, and no longer needs the X11 headers to be found first.
+
+    The new Unix option `--preview x11`, `--preview sdl` or `--preview text`
+    (environment variable `POV_DISPLAY_PREVIEW`) chooses the preview for one
+    run; `text` means no window. `povray --version` lists the previews of a
+    build under "Preview window".
+
+    Both previews now have a window title, which says when the render is
+    paused and by how much the picture is scaled down, and answer the close
+    button of the window frame by cancelling the render (during the pause at
+    the end, by ending the pause). With X11, a render carries on when the
+    connection to the X server is lost, and gives up waiting for an X server
+    that does not answer after twenty seconds. Where no X display is named
+    (`DISPLAY` is not set), the SDL preview is tried instead, which finds the
+    screen of a Wayland desktop that runs no X server. If no preview window
+    can be opened, one line says why and the render continues without it;
+    nothing is said where no screen is named at all (neither `DISPLAY` nor
+    `WAYLAND_DISPLAY` is set) and no preview was asked for with `--preview`,
+    as on a server.
+
 
 Fixed or Mitigated Bugs
 -----------------------
@@ -492,6 +515,10 @@ Other Noteworthy
   - The Windows source now builds with the Visual Studio 2022 (v143) toolset.
 
   - The Unix source can be configured for Emscripten builds.
+
+  - The Unix build no longer looks for the Xpm library, which it linked
+    without using it. The `./configure` option `--enable-watch-cursor`, which
+    has had no effect since v3.7, is gone.
 
   - The four fonts used by `text` objects given as `internal 0` to
     `internal 3` are now read from the built-in standard include files, so the
