@@ -176,4 +176,91 @@ bool Timer::HasValidProcessCPUTime () const
     return mCPUTimeSupported;
 }
 
+//******************************************************************************
+
+#if !POV_USE_DEFAULT_PRECISE_DELAY
+
+PreciseDelay::PreciseDelay () :
+    mTimer (nullptr),
+    mWake (nullptr)
+{
+    // CreateWaitableTimerEx() came with Windows Vista and its high-resolution flag with Windows 10
+    // version 1803, and the headers this is built with need know neither. So the function is
+    // looked up by name and the flag is given as a number. A system that has the function but
+    // not the flag fails the call, and there is then no timer, as on one without the function.
+    typedef HANDLE (WINAPI *CreateTimerFunction) (LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+    const DWORD highResolution = 0x00000002; // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+    HMODULE kernel = GetModuleHandleW (L"kernel32.dll");
+    CreateTimerFunction create = nullptr;
+
+    if (kernel != nullptr)
+        create = reinterpret_cast<CreateTimerFunction>(GetProcAddress (kernel, "CreateWaitableTimerExW"));
+    if (create != nullptr)
+        mTimer = create (nullptr, nullptr, highResolution, TIMER_ALL_ACCESS);
+
+    if (mTimer != nullptr)
+    {
+        // an event that resets itself once it has ended a wait: a call of Wake() ends one wait only
+        mWake = CreateEventW (nullptr, FALSE, FALSE, nullptr);
+        if (mWake == nullptr)
+        {
+            CloseHandle (mTimer);
+            mTimer = nullptr;
+        }
+    }
+}
+
+PreciseDelay::~PreciseDelay ()
+{
+    if (mTimer != nullptr)
+        CloseHandle (mTimer);
+    if (mWake != nullptr)
+        CloseHandle (mWake);
+}
+
+bool PreciseDelay::IsAvailable () const
+{
+    return (mTimer != nullptr);
+}
+
+void PreciseDelay::Wait (std::chrono::nanoseconds time)
+{
+    if ((mTimer == nullptr) || (time <= std::chrono::nanoseconds::zero ()))
+        return;
+
+    // a due time below zero counts from now, in units of 100 ns
+    LARGE_INTEGER due;
+    due.QuadPart = time.count () / 100;
+    if (due.QuadPart < 1)
+        due.QuadPart = 1;
+    due.QuadPart = -due.QuadPart;
+
+    // The wait has a time limit of its own, so that a timer that should never fire cannot hang
+    // the caller. Such a limit goes by the steps of the system clock and can end up to one step
+    // early, so it is set well beyond the timer's time.
+    long long limit = time.count () / 1000000 + 100;
+    if (limit > 0x7FFFFFFF)
+        limit = 0x7FFFFFFF;
+
+    if (SetWaitableTimer (mTimer, &due, 0, nullptr, nullptr, FALSE))
+    {
+        HANDLE handles[2] = { mWake, mTimer };
+
+        // woken before the time is over: the timer is not waited for any longer
+        if (WaitForMultipleObjects (2, handles, FALSE, static_cast<DWORD>(limit)) == WAIT_OBJECT_0)
+            CancelWaitableTimer (mTimer);
+    }
+    else
+        // cannot happen with a valid timer; the wait is then as coarse as any other timed wait
+        WaitForSingleObject (mWake, static_cast<DWORD>(limit - 100));
+}
+
+void PreciseDelay::Wake ()
+{
+    if (mWake != nullptr)
+        SetEvent (mWake);
+}
+
+#endif // !POV_USE_DEFAULT_PRECISE_DELAY
+
 }
