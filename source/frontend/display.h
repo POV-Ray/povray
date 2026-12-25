@@ -40,10 +40,13 @@
 #include "frontend/configfrontend.h"
 
 // C++ variants of C standard header files
-// C++ standard header files
 //  (none at the moment)
 
+// C++ standard header files
+#include <memory>
+
 // POV-Ray header files (base module)
+#include "base/framemailbox.h"
 #include "base/image/encoding.h"
 
 // POV-Ray header files (POVMS module)
@@ -99,6 +102,31 @@ class Display
         virtual void DrawPixelFloat(unsigned int x, unsigned int y, const RGBAFloat& colour);
         virtual void DrawFilledRectangleFloat(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBAFloat& colour);
         virtual void DrawPixelBlockFloat(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBAFloat *colour);
+
+        /// @}
+
+        /// @name Real-time raytracing frames from a mailbox
+        ///
+        /// A display that overrides @ref WantsFrameMailbox() to return `true` is given a
+        /// @ref pov_base::FrameMailbox for each real-time render, and takes the newest finished
+        /// frame from it whenever it is ready to show one. No draw call, 8-bit or other, is
+        /// made for the frames of that render, so whatever depends on the 8-bit calls is up
+        /// to the display: a derived class's own copy of the picture, for instance, or the
+        /// shared display buffer of `+SM` (@ref pov_base::FrameMailbox::EncodeRGBA8() gives
+        /// the 8-bit pixels of a frame). Any other display is given each frame by
+        /// @ref DrawPixelBlock().
+        ///
+        /// @{
+
+        /// Tells whether the display takes the frames of a real-time render from a mailbox.
+        /// Asked once for each such render, after @ref Initialise().
+        virtual bool WantsFrameMailbox();
+
+        /// Gives the display the mailbox of the real-time render about to start. The display
+        /// keeps the pointer for as long as it shows frames taken from the mailbox. Should
+        /// this not be called although the display wants a mailbox (there was no memory for
+        /// one), the frames are drawn with @ref DrawPixelBlock() after all.
+        virtual void AttachFrameMailbox(const std::shared_ptr<pov_base::FrameMailbox>& mailbox);
 
         /// @}
 
