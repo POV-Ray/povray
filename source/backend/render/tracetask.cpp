@@ -406,19 +406,19 @@ void TraceTask::Finish()
 
 void TraceTask::SimpleSamplingM0()
 {
-    POVRect rect;
-    vector<RGBTColour> pixels;
-    unsigned int serial;
+    unsigned int y;
 
-    while(GetViewData()->GetNextRectangle(rect, serial) == true)
+    // Which rows are taken over by another thread depends on timing, so don't do it if the result must be reproducible.
+    while(auto part = GetViewData()->GetNextPart(!highReproducibility))
     {
-        radiosity.BeforeTile(highReproducibility? serial : 0);
+        const POVRect& rect = part->block->rect;
 
-        pixels.clear();
-        pixels.reserve(rect.GetArea());
+        radiosity.BeforeTile(highReproducibility? part->block->serial : 0);
 
-        for(DBL y = DBL(rect.top); y <= DBL(rect.bottom); y++)
+        while(GetViewData()->GetNextRow(*part, y))
         {
+            RGBTColour* pixel = &part->block->pixels[size_t(y - rect.top) * rect.GetWidth()];
+
             for(DBL x = DBL(rect.left); x <= DBL(rect.right); x++)
             {
 #ifdef PROFILE_INTERSECTIONS
@@ -442,7 +442,7 @@ void TraceTask::SimpleSamplingM0()
                 trace(x+0.5, y+0.5, GetViewData()->GetWidth(), GetViewData()->GetHeight(), col);
                 GetViewDataPtr()->Stats()[Number_Of_Pixels]++;
 
-                pixels.push_back(col);
+                *(pixel++) = col;
 
                 Cooperate();
             }
@@ -451,7 +451,7 @@ void TraceTask::SimpleSamplingM0()
         radiosity.AfterTile();
 
         GetViewDataPtr()->AfterTile();
-        GetViewData()->CompletedRectangle(rect, serial, pixels, 1, passContributesToImage, passCompletesImage);
+        GetViewData()->CompletedPart(part, passContributesToImage, passCompletesImage);
 
         Cooperate();
     }
@@ -607,45 +607,58 @@ void TraceTask::NonAdaptiveSupersamplingM1()
 
 void TraceTask::AdaptiveSupersamplingM2()
 {
-    POVRect rect;
-    unsigned int serial;
+    unsigned int y;
+    vector<RGBTColour> upper;
+    vector<RGBTColour> lower;
     size_t subsize = (size_t(1) << aaDepth);
     SubdivisionBuffer buffer(subsize + 1);
 
     jitterScale = jitterScale / DBL((1 << aaDepth) + 1);
 
-    while(GetViewData()->GetNextRectangle(rect, serial) == true)
+    // Which rows are taken over by another thread depends on timing, so don't do it if the result must be reproducible.
+    while(auto part = GetViewData()->GetNextPart(!highReproducibility))
     {
-        radiosity.BeforeTile(highReproducibility? serial : 0);
+        const POVRect& rect = part->block->rect;
+        const unsigned int width = rect.GetWidth();
 
-        SmartBlock pixels(rect.left, rect.top, rect.GetWidth(), rect.GetHeight());
+        // Colours at the upper-left corners of the pixels in the current and the next row;
+        // the additional entry is the upper-right corner of the last pixel.
+        upper.resize(width + 1);
+        lower.resize(width + 1);
 
-        for(int y = rect.top; y <= rect.bottom + 1; y++)
+        auto traceCorners = [&](unsigned int cornerY, vector<RGBTColour>& corners)
         {
-            for(int x = rect.left; x <= rect.right + 1; x++)
+            for(unsigned int i = 0; i <= width; i++)
             {
-                // trace upper-left corners of all pixels
-                trace(x, y, GetViewData()->GetWidth(), GetViewData()->GetHeight(), pixels(x, y));
+                trace(rect.left + i, cornerY, GetViewData()->GetWidth(), GetViewData()->GetHeight(), corners[i]);
                 GetViewDataPtr()->Stats()[Number_Of_Pixels]++;
 
                 Cooperate();
             }
-        }
+        };
 
-        // note that the bottom and/or right corner are the
-        // upper-left corner of the bottom and/or right pixels
-        for(int y = rect.top; y <= rect.bottom; y++)
+        radiosity.BeforeTile(highReproducibility? part->block->serial : 0);
+
+        for(bool firstRow = true; GetViewData()->GetNextRow(*part, y); firstRow = false)
         {
-            for(int x = rect.left; x <= rect.right; x++)
+            RGBTColour* pixel = &part->block->pixels[size_t(y - rect.top) * width];
+
+            if(firstRow)
+                traceCorners(y, upper);
+            else
+                upper.swap(lower);
+            traceCorners(y + 1, lower);
+
+            for(unsigned int i = 0; i < width; i++)
             {
                 buffer.Clear();
 
-                buffer.SetSample(0, 0, pixels(x, y));
-                buffer.SetSample(0, subsize, pixels(x, y + 1));
-                buffer.SetSample(subsize, 0, pixels(x + 1, y));
-                buffer.SetSample(subsize, subsize, pixels(x + 1, y + 1));
+                buffer.SetSample(0, 0, upper[i]);
+                buffer.SetSample(0, subsize, lower[i]);
+                buffer.SetSample(subsize, 0, upper[i + 1]);
+                buffer.SetSample(subsize, subsize, lower[i + 1]);
 
-                SubdivideOnePixel(DBL(x), DBL(y), 0.5, 0, 0, subsize, buffer, pixels(x, y), aaDepth - 1);
+                SubdivideOnePixel(DBL(rect.left + i), DBL(y), 0.5, 0, 0, subsize, buffer, pixel[i], aaDepth - 1);
 
                 Cooperate();
             }
@@ -654,7 +667,7 @@ void TraceTask::AdaptiveSupersamplingM2()
         radiosity.AfterTile();
 
         GetViewDataPtr()->AfterTile();
-        GetViewData()->CompletedRectangle(rect, serial, pixels.GetPixels(), 1, passContributesToImage, passCompletesImage);
+        GetViewData()->CompletedPart(part, passContributesToImage, passCompletesImage);
 
         Cooperate();
     }

@@ -45,6 +45,7 @@
 
 // C++ standard header files
 #include <condition_variable>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -147,6 +148,51 @@ class ViewData final
          *  @return                 True if there is another rectangle to be dispatched, false otherwise.
          */
         bool GetNextRectangle(POVRect& rect, unsigned int& serial);
+
+        /// A block that may be rendered by more than one thread.
+        struct SharedBlock final
+        {
+            POVRect rect;
+            unsigned int serial;
+            /// Pixels of the entire block. Each thread writes only the rows it has claimed.
+            std::vector<RGBTColour> pixels;
+            /// Number of parts not completed yet.
+            unsigned int pendingParts;
+        };
+
+        /// A contiguous run of rows of a block, rendered by a single thread.
+        struct BlockPart final
+        {
+            std::shared_ptr<SharedBlock> block;
+            /// Next row to be claimed by the thread rendering this part.
+            unsigned int nextRow;
+            /// First row beyond this part. Decreases when another thread takes over some rows.
+            unsigned int endRow;
+        };
+
+        /**
+         *  Get the next part of the view to render (if any).
+         *  This is an entire block as long as there are any left. After that, it is half of the unclaimed
+         *  rows of whichever part has the most of them, so that no thread is idle while others still have
+         *  rows to spare.
+         *  @param  share           Whether to take over rows from other threads.
+         *  @return                 The part to render, or `nullptr` if there is nothing left to do.
+         */
+        std::shared_ptr<BlockPart> GetNextPart(bool share);
+
+        /**
+         *  Claim the next row of a part.
+         *  @param  part            Part obtained from @ref GetNextPart.
+         *  @param  row             Row to render.
+         *  @return                 True if there is another row to be rendered, false otherwise.
+         */
+        bool GetNextRow(BlockPart& part, unsigned int& row);
+
+        /**
+         *  Called by the render threads when they have rendered all rows of a part.
+         *  Once all parts of a block are completed, the block is passed on to @ref CompletedRectangle.
+         */
+        void CompletedPart(const std::shared_ptr<BlockPart>& part, bool relevant, bool complete);
 
         /**
          *  Get the next sub-rectangle of the view to render (if any).
@@ -344,6 +390,8 @@ class ViewData final
         BlockIdSet blockSkipList;
         /// list of blocks currently rendering
         BlockIdSet blockBusyList;
+        /// list of block parts currently rendering
+        std::list<std::shared_ptr<BlockPart>> activeParts;
         /// list of blocks postponed for some reason
         BlockIdSet blockPostponedList;
         /// list of additional block information
@@ -363,6 +411,9 @@ class ViewData final
         bool realTimeRaytracing;
         /// data specifically associated with the RTR feature
         RTRData *rtrData;
+
+        /// Get the next block to render, if any. @ref nextBlockMutex must be locked by the caller.
+        bool DispatchNextBlock(POVRect& rect, unsigned int& serial);
 
         /// functions to compute the X & Y block
         void getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &y);
