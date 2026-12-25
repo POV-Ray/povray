@@ -245,8 +245,9 @@ bool HField::Inside(const Vector3d& IPoint, TraceThreadData *Thread) const
 
     // This deals with fringe cases that could slip through the above floating-point tests,
     // and would cause out-of-bounds array accesses (most notably #IND values).
-    px = clip(px, 0, this->Data->max_x - 2);
-    pz = clip(pz, 0, this->Data->max_z - 2);
+    // (max_x and max_z are the indices of the last cell in each direction, not the numbers of samples.)
+    px = clip(px, 0, this->Data->max_x);
+    pz = clip(pz, 0, this->Data->max_z);
 
     x = Test[X] - (DBL)px;
     z = Test[Z] - (DBL)pz;
@@ -1397,9 +1398,7 @@ HField::~HField()
 
 void HField::Compute_BBox()
 {
-    BBox.lowerLeft = BBoxVector3d(bounding_corner1);
-
-    BBox.size = BBoxVector3d(bounding_corner2 - bounding_corner1);
+    Make_BBox_from_min_max(BBox, BBoxVector3d(bounding_corner1), BBoxVector3d(bounding_corner2));
 
     if (Trans != nullptr)
     {

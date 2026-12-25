@@ -198,6 +198,7 @@ void Scene::StartParser(POVMS_Object& parseOptions)
     sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(new BoundingTask(
         sceneData,
         clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingThreshold, DEFAULT_AUTO_BOUNDINGTHRESHOLD),1,SIGNED16_MAX),
+        clip<int>(parseOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1),1,512), // the BSP tree is built with as many threads as render
         seed
         ))));
 

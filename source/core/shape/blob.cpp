@@ -2359,8 +2359,8 @@ void Blob::get_element_bounding_sphere(const Blob_Element *Element, Vector3d& Ce
 
         Make_BBox(local_BBox, 0, 0, 0, r, r, r);
         Recompute_BBox(&local_BBox, Element->Trans);
-        r = max(max(fabs(local_BBox.size[X]), fabs(local_BBox.size[Y])),
-                   fabs(local_BBox.size[Z]));
+        r = max(max(fabs(DBL(local_BBox.pmax[X]) - DBL(local_BBox.pmin[X])), fabs(DBL(local_BBox.pmax[Y]) - DBL(local_BBox.pmin[Y]))),
+                   fabs(DBL(local_BBox.pmax[Z]) - DBL(local_BBox.pmin[Z])));
 
         r2 = Sqr(r) + EPSILON;
     }

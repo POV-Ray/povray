@@ -195,10 +195,33 @@ void vfeDisplay::InitialiseSharedBuffer()
   StoreHeaderField(header->Version, 1);
 }
 
+const vfeDisplayBufferHeader *vfeDisplay::GetSharedBuffer() const
+{
+  if (m_SharedBuffer == nullptr)
+    return nullptr;
+  return static_cast<const vfeDisplayBufferHeader*>(m_SharedBuffer->GetData());
+}
+
 void vfeDisplay::CloseSharedBuffer()
 {
-  // Unmapping keeps the file and its content for any reader.
+  if (m_SharedBuffer == nullptr)
+    return;
+  // Tell the display while the buffer is still mapped, then unmap it even if
+  // the display throws. Unmapping keeps the file and its content for any reader.
+  try
+  {
+    SharedBufferUnmapping();
+  }
+  catch (...)
+  {
+    m_SharedBuffer.reset();
+    throw;
+  }
   m_SharedBuffer.reset();
+}
+
+void vfeDisplay::SharedBufferUnmapping()
+{
 }
 
 void vfeDisplay::SharedBufferAdvance(std::uint_least64_t count)

@@ -111,6 +111,28 @@ void AlphaUnPremultiply(RGBTColour& colour)
 }
 
 
+RGBAFloat ToRGBAFloat(const GammaCurvePtr& workingGamma, bool greyscale, const RGBTColour& colour)
+{
+    RGBAFloat result;
+    RGBTColour col(colour);
+
+    // as on the 8-bit display path
+    AlphaUnPremultiply(col);
+
+    if (greyscale)
+        result.red = result.green = result.blue = GammaCurve::Decode(workingGamma, col.Greyscale());
+    else
+    {
+        result.red   = GammaCurve::Decode(workingGamma, col.red());
+        result.green = GammaCurve::Decode(workingGamma, col.green());
+        result.blue  = GammaCurve::Decode(workingGamma, col.blue());
+    }
+    result.alpha = col.alpha();
+
+    return result;
+}
+
+
 void SetEncodedGrayValue(Image* img, unsigned int x, unsigned int y, const GammaCurvePtr& g, unsigned int max, unsigned int gray)
 {
     if (!img->IsIndexed() && img->GetMaxIntValue() == max && GammaCurve::IsNeutral(g))

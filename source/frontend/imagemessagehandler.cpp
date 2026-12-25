@@ -100,6 +100,12 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
     if((pixelpositions.size() / 2) != (pixelcolors.size() / 5))
         throw POV_EXCEPTION(kInvalidDataSizeErr, "Number of pixel colors and pixel positions does not match!");
 
+    // the display gamma's table of decoded levels, with which the pixels below are encoded faster
+    const float* displayTable = (GammaCurve::IsNeutral(vd.displayGamma) ? nullptr : vd.displayGamma->GetLookupTable(255));
+
+    // a display that can show more than 8 bits per channel is given each pixel unclipped as well, first
+    const bool wantFloat = (vd.display != nullptr) && vd.display->WantsFloatPixels();
+
     for(int i = 0, ii = 0; (i < pixelcolors.size()) && (ii < pixelpositions.size()); i += 5, ii += 2)
     {
         RGBTColour col(pixelcolors[i], pixelcolors[i + 1], pixelcolors[i + 2], pixelcolors[i + 4]); // NB pixelcolors[i + 3] is an unused channel
@@ -117,21 +123,24 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
 
             if (vd.greyscaleDisplay)
             {
-                rgba.red  = IntEncode(vd.displayGamma, gcol.Greyscale(), 255, dither);
+                rgba.red  = IntEncode(vd.displayGamma, displayTable, gcol.Greyscale(), 255, dither);
                 rgba.green = rgba.red;
                 rgba.blue  = rgba.red;
             }
             else
             {
-                rgba.red   = IntEncode(vd.displayGamma, gcol.red(),   255, dither);
-                rgba.green = IntEncode(vd.displayGamma, gcol.green(), 255, dither);
-                rgba.blue  = IntEncode(vd.displayGamma, gcol.blue(),  255, dither);
+                rgba.red   = IntEncode(vd.displayGamma, displayTable, gcol.red(),   255, dither);
+                rgba.green = IntEncode(vd.displayGamma, displayTable, gcol.green(), 255, dither);
+                rgba.blue  = IntEncode(vd.displayGamma, displayTable, gcol.blue(),  255, dither);
             }
             rgba.alpha = IntEncode(gcol.alpha(), 255, dither);
         }
 
         if(psize == 1)
         {
+            if (wantFloat)
+                vd.display->DrawPixelFloat(x, y, ToRGBAFloat(vd.workingGamma, vd.greyscaleDisplay, col));
+
             if (vd.display != nullptr)
                 vd.display->DrawPixel(x, y, rgba);
 
@@ -140,6 +149,9 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
         }
         else
         {
+            if (wantFloat)
+                vd.display->DrawFilledRectangleFloat(x, y, x + psize - 1, y + psize - 1, ToRGBAFloat(vd.workingGamma, vd.greyscaleDisplay, col));
+
             if (vd.display != nullptr)
                 vd.display->DrawFilledRectangle(x, y, x + psize - 1, y + psize - 1, rgba);
 
@@ -174,8 +186,17 @@ void ImageMessageHandler::DrawPixelBlockSet(const SceneData& sd, const ViewData&
 
     vector<POVMSFloat> pixelvector(pixelattr.GetFloatVector());
 
+    // the display gamma's table of decoded levels, with which the pixels below are encoded faster
+    const float* displayTable = (GammaCurve::IsNeutral(vd.displayGamma) ? nullptr : vd.displayGamma->GetLookupTable(255));
+
+    // a display that can show more than 8 bits per channel is given the pixels unclipped as well, first
+    const bool wantFloat = (vd.display != nullptr) && vd.display->WantsFloatPixels();
+    vector<Display::RGBAFloat> rgbafs;
+
     cols.reserve(rect.GetArea());
     rgbas.reserve(rect.GetArea());
+    if (wantFloat)
+        rgbafs.reserve(rect.GetArea());
 
     for(i = 0; i < rect.GetArea() *  5; i += 5)
     {
@@ -194,21 +215,39 @@ void ImageMessageHandler::DrawPixelBlockSet(const SceneData& sd, const ViewData&
 
             if (vd.greyscaleDisplay)
             {
-                rgba.red    = IntEncode(vd.displayGamma, gcol.Greyscale(), 255, dither);
+                rgba.red    = IntEncode(vd.displayGamma, displayTable, gcol.Greyscale(), 255, dither);
                 rgba.green  = rgba.red;
                 rgba.blue   = rgba.red;
             }
             else
             {
-                rgba.red    = IntEncode(vd.displayGamma, gcol.red(),   255, dither);
-                rgba.green  = IntEncode(vd.displayGamma, gcol.green(), 255, dither);
-                rgba.blue   = IntEncode(vd.displayGamma, gcol.blue(),  255, dither);
+                rgba.red    = IntEncode(vd.displayGamma, displayTable, gcol.red(),   255, dither);
+                rgba.green  = IntEncode(vd.displayGamma, displayTable, gcol.green(), 255, dither);
+                rgba.blue   = IntEncode(vd.displayGamma, displayTable, gcol.blue(),  255, dither);
             }
             rgba.alpha = IntEncode(gcol.alpha(), 255, dither);
 
             rgbas.push_back(rgba);
+
+            if (wantFloat)
+                rgbafs.push_back(ToRGBAFloat(vd.workingGamma, vd.greyscaleDisplay, col));
         }
         cols.push_back(col);
+    }
+
+    if (wantFloat)
+    {
+        if(psize == 1)
+            vd.display->DrawPixelBlockFloat(rect.left, rect.top, rect.right, rect.bottom, &rgbafs[0]);
+        else
+        {
+            // (one pixel for all the rectangles, as in the 8-bit calls below)
+            for(unsigned int y = rect.top; y <= rect.bottom; y += psize)
+            {
+                for(unsigned int x = rect.left; x <= rect.right; x += psize)
+                    vd.display->DrawFilledRectangleFloat(x, y, x + psize - 1, y + psize - 1, rgbafs[0]);
+            }
+        }
     }
 
     if (vd.display != nullptr)

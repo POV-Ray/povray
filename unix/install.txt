@@ -136,7 +136,10 @@ recommanded to generate a fully-featured POV-Ray executable.
 - OpenEXR version 1.2 or above
   http://www.openexr.com
 
-- SDL version 1.2 or above (used for the display preview)
+- the X11 library, libX11 (used for the display preview)
+  https://www.x.org
+
+- SDL version 1.2 or above (an alternative display preview)
   http://www.libsdl.org
 
 
@@ -315,6 +318,7 @@ relevant when building POV-Ray from sources:
     X Window System allows to display the image POV-Ray is rendering in a
     seperate graphics window.  In order to use the X Window System, the
     POV-Ray binary is linked with the X11 library installed on your system.
+    This is the default preview display; see also --with-libsdl below.
 
 CXX="C++ compiler (path)name"
 CXXFLAGS="C++ compiler flags"
@@ -390,8 +394,8 @@ Additional POV-Ray specific options are:
     preview display that uses this library.  DIR is for instance /path/lib
     or /path/lib64.  The library headers are assumed to be located under the
     DIR/../include directory.
-    BETA: support for libSDL is required for the preview display but will
-    become optional in the final source release.
+    The SDL preview display is optional. Where the X Window System is used
+    as well, run "povray --preview sdl" to get the SDL display.
 
 --with-libmkl=DIR or --without-libmkl
     requests to use the Intel(R) Math Kernel Library (in directory DIR).
@@ -405,10 +409,6 @@ Additional POV-Ray specific options are:
     machine.  You might also use the --disable-shared option with it; see
     below.
     BETA: support for the cygwin environment hasn't been tested much.
-
---enable-watch-cursor
-    enables the mouse pointer to show up as a watch cursor over the X Window
-    display while rendering the image.
 
 --enable-debug
     enables compiler debugging mode, i.e. ask the compiler to insert debug
@@ -465,11 +465,11 @@ Additional POV-Ray specific options are:
     specifying the debugging and/or profiling mode described above.
 
 --disable-io-restrictions
-    disables all file input/output restrictions, meaning that POV-Ray will
-    never try to check whether it is allowed or not to perform file and/or
-    shellout operations.  For more details about I/O restrictions, please
-    refer to chapter 1 of the documentation.  Use this option at your own
-    risk.
+    compiles the checks of the file input/output restrictions out.  It does
+    not change the shellout checks, which always follow the [Shellout
+    Security] setting of povray.conf.  In this version the file
+    restrictions are not enforced in any case (see the note at the top of
+    povray.conf), so the option makes no difference to what POV-Ray does.
 
 COMPILED_BY="your name <email@address>"
     this option is highly recommended when configuring the source package.

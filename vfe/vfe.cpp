@@ -617,6 +617,12 @@ VirtualFrontEnd::VirtualFrontEnd(vfeSession& session, POVMSContext ctx, POVMSAdd
 
 VirtualFrontEnd::~VirtualFrontEnd()
 {
+  // a render may still be open if the session shuts down abnormally; unmap the
+  // shared display buffer while the display is whole, rather than leaving it to
+  // the display's destructor, which cannot tell a derived display.
+  try { CloseSharedDisplayBuffer(); }
+  catch (...) { /* Ignore any error here! */ }
+
   // file-backed images may require a reference to PlatformBase to delete temporary files
   // we need to explicitly delete it here since otherwise PlatformBase will have been destroyed
   // before the shared_ptr does its cleanup
@@ -789,9 +795,11 @@ void VirtualFrontEnd::CheckSharedDisplayBuffer()
   }
 }
 
-// Unmap the shared display buffer when the render ends. The file and its content
-// stay for the reader; some front-ends keep their display (and with it the
-// mapping) alive after the render to repaint the preview.
+// Unmap the shared display buffer when the render or a frame of an animation
+// ends, before the view (and with it the display) is closed. The file and its
+// content stay for the reader. Some front-ends keep their display alive after
+// the render to repaint the preview, and the destructor of vfeDisplay cannot
+// tell a derived display that the buffer goes, so this must not be left to it.
 void VirtualFrontEnd::CloseSharedDisplayBuffer()
 {
   shared_ptr<vfeDisplay> display(std::dynamic_pointer_cast<vfeDisplay>(GetDisplay()));
@@ -831,8 +839,19 @@ bool VirtualFrontEnd::Stop()
         break;
 
       case kPostShelloutPause:
+        // The job is held between two steps, and what there is to stop depends on the step it would go on
+        // with. Only if that is the parse has a parser been started: the scene then becomes ready or failed,
+        // which is what kStopping waits for. Held before a frame's start or after its end there is neither a
+        // scene nor a view, and kStopping would wait for ever.
         m_Session->SetFailed();
-        state = kStopping;
+        if (m_PostPauseState == kParsing)
+        {
+          // the parser could be already in a finished state
+          try { renderFrontend.StopParser(sceneId); } catch (pov_base::Exception&) { }
+          state = kStopping;
+        }
+        else
+          state = kStopped;
         result = true;
         break;
 
@@ -899,6 +918,9 @@ bool VirtualFrontEnd::Pause()
         state = kPausedParsing;
         return true;
 
+      // kStarting is where a job begins and where each further frame of an animation begins: without it a
+      // quick animation could not be paused for a good part of its time
+      case kStarting:
       case kPreSceneShellout:
       case kPreFrameShellout:
       case kPostFrameShellout:
@@ -990,6 +1012,14 @@ State VirtualFrontEnd::Process()
   switch(state)
   {
     case kStarting:
+      // a pause asked for while the job, or the next frame of an animation, was about to start holds it here,
+      // before anything of the frame has been done
+      if (m_PauseRequested)
+      {
+        m_PostPauseState = kStarting;
+        m_PauseRequested = false;
+        return state = kPostShelloutPause;
+      }
       try
       {
         m_Session->SetSucceeded (false);
@@ -1321,6 +1351,7 @@ State VirtualFrontEnd::Process()
       /* [JG] the actions hereafter should be also done
        * when the image already existed: tidy up the data before next frame or stop
        */
+      CloseSharedDisplayBuffer();
       try { renderFrontend.CloseView(viewId); }
       catch (pov_base::Exception&) { /* Ignore any error here! */ }
       try { renderFrontend.CloseScene(sceneId); }
@@ -1347,7 +1378,9 @@ State VirtualFrontEnd::Process()
       return state = kDone;
 
     case kPostShelloutPause:
-      break;
+      // the job is held here until it is resumed or stopped. Like every other case this one has to return:
+      // the assertion after the switch would otherwise be met on each call in a debug build.
+      return state;
 
     case kStopping:
       if (renderFrontend.GetSceneState(sceneId) == SceneData::Scene_Ready || renderFrontend.GetSceneState(sceneId) == SceneData::Scene_Failed)
@@ -1416,6 +1449,7 @@ bool VirtualFrontEnd::IsPausable (void)
 {
   switch (GetState ())
   {
+    case kStarting :
     case kParsing :
     case kPausedParsing :
     case kRendering :
@@ -1440,6 +1474,7 @@ bool VirtualFrontEnd::Paused (void)
     case kPostShelloutPause:
          return (true) ;
 
+    case kStarting:
     case kPreSceneShellout:
     case kPreFrameShellout:
     case kPostFrameShellout:

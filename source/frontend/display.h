@@ -39,6 +39,10 @@
 // Module config header file must be the first file included within POV-Ray unit header files
 #include "frontend/configfrontend.h"
 
+// POV-Ray base header files
+#include "base/framemailbox.h"
+#include "base/image/encoding.h"
+
 namespace pov_frontend
 {
 
@@ -63,6 +67,56 @@ class Display
         virtual void DrawPixelBlock(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8 *colour);
 
         virtual void Clear();
+
+        /// @name Pixels for a display that can show more than 8 bits per channel
+        ///
+        /// A display that overrides @ref WantsFloatPixels() to return `true` is also given
+        /// every pixel as an @ref RGBAFloat: linear, relative to the same white as the 8-bit
+        /// calls (1.0 is 255 there) and not clipped. The calls below for a set of pixels come
+        /// first, and are followed by the corresponding 8-bit calls for the same pixels
+        /// (@ref DrawPixel(), @ref DrawFilledRectangle(), @ref DrawPixelBlock()), which are
+        /// always made, so a display may change its mind at any time. They are made on the
+        /// thread that makes the 8-bit calls.
+        ///
+        /// @{
+
+        /// A pixel as given to the calls below; see @ref pov_base::RGBAFloat for what the values mean.
+        typedef pov_base::RGBAFloat RGBAFloat;
+
+        /// Tells whether the display wants the calls below. Asked before each set of pixels.
+        virtual bool WantsFloatPixels();
+
+        virtual void DrawPixelFloat(unsigned int x, unsigned int y, const RGBAFloat& colour);
+        virtual void DrawFilledRectangleFloat(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBAFloat& colour);
+        virtual void DrawPixelBlockFloat(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBAFloat *colour);
+
+        /// @}
+
+        /// @name Real-time raytracing frames from a mailbox
+        ///
+        /// A display that overrides @ref WantsFrameMailbox() to return `true` is given a
+        /// @ref pov_base::FrameMailbox for each real-time render, and takes the newest finished
+        /// frame from it whenever it is ready to show one. No draw call, 8-bit or other, is
+        /// made for the frames of that render, so whatever depends on the 8-bit calls is up
+        /// to the display: a derived class's own copy of the picture, for instance, or the
+        /// shared display buffer of `+SM` (@ref pov_base::FrameMailbox::EncodeRGBA8() gives
+        /// the 8-bit pixels of a frame). Any other display is given each frame by
+        /// @ref DrawPixelBlock().
+        ///
+        /// @{
+
+        /// Tells whether the display takes the frames of a real-time render from a mailbox.
+        /// Asked once for each such render, after @ref Initialise().
+        virtual bool WantsFrameMailbox();
+
+        /// Gives the display the mailbox of the real-time render about to start. The display
+        /// keeps the pointer for as long as it shows frames taken from the mailbox. Should
+        /// this not be called although the display wants a mailbox (there was no memory for
+        /// one), the frames are drawn with @ref DrawPixelBlock() after all.
+        virtual void AttachFrameMailbox(const shared_ptr<pov_base::FrameMailbox>& mailbox);
+
+        /// @}
+
     private:
         /// display width
         unsigned int width;

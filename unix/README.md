@@ -24,12 +24,16 @@ following packages pre-installed:
     libtiff-dev
     libopenexr-dev
 
-To enable the render preview display also pre-install:
+To enable the render preview window also pre-install one or both of:
 
-    libsdl-dev
+    libx11-dev
+    libsdl1.2-dev
 
-The --with-x ./configure option is currently meaningless as no X11
-display option is presently implemented.
+With the X11 library the preview is a plain X11 window; this is the default
+where both are present. With SDL 1.2 (on current distributions provided by
+sdl12-compat) it is an SDL window. `povray --preview x11` or `--preview sdl`
+chooses between them for one run, and `--preview text` turns the window off.
+`./configure --without-x` and `--without-libsdl` leave one or the other out.
 
 Lastly, certain OSX environments do not install the program pkg-config
 with autoconf. The program is currently necessary when determining the

@@ -1464,8 +1464,8 @@ void ShootingDirection::recomputeForAreaLight(Ray& ray, int area_x, int area_y)
 void ShootingDirection::compute()
 {
     // find bounding sphere based on bounding box
-    Vector3d v = Vector3d(target->BBox.size) / 2.0;
-    ctr = Vector3d(target->BBox.lowerLeft) + v;
+    Vector3d v = (Vector3d(target->BBox.pmax) - Vector3d(target->BBox.pmin)) / 2.0;
+    ctr = Vector3d(target->BBox.pmin) + v;
     rad = v.length();
 
     // find direction from object to bounding sphere

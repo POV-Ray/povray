@@ -92,19 +92,19 @@ Changed Behaviour
     search for the scene file itself is unchanged.
 
   - Photon map files (`save_file` and `load_file` in the `photons` block of
-    `global_settings`) are now subject to the I/O restrictions on all
-    platforms, like the other files POV-Ray reads or writes (e.g. `#fopen`
-    files and output images); previously they bypassed them. Where writing is
-    restricted (the default both in POV-Ray for Windows and in the
-    `povray.conf` supplied for Unix), a photon map can now be saved only in the
-    directories that permit writing: in POV-Ray for Windows these include the
-    scene's own directory but not its subdirectories, and the default
-    `povray.conf` permits only `.` (again not its subdirectories) and `/tmp`.
+    `global_settings`) are now subject to the I/O restrictions, like
+    the other files POV-Ray reads or writes (e.g. `#fopen` files and output
+    images); previously they bypassed them. In practice this concerns POV-Ray
+    for Windows: on Unix the file restrictions of `povray.conf` are not
+    enforced in this version (see "Other Noteworthy" below). Where writing is
+    restricted (the default in POV-Ray for Windows), a photon map can now be
+    saved only in the directories that permit writing, which include the
+    scene's own directory but not its subdirectories.
 
     Elsewhere the save is refused and the render fails with "IO Restrictions
-    prohibit write access to '<file>'". Where reading is restricted (as with
-    the Unix `povray.conf`), loading is likewise limited to the permitted
-    directories. A relative name is still taken relative to the current
+    prohibit write access to '<file>'". Where reading is restricted as well,
+    loading is likewise limited to the permitted directories. A relative
+    name is still taken relative to the current
     directory, which in POV-Ray for Windows is the scene's directory only for a
     scene it renders as its own source file. On Windows, a drive-relative name
     such as `K:map.ph` is now refused like all other drive-relative paths.
@@ -174,6 +174,24 @@ Changed Behaviour
   - `file_exists()` now returns false for a file that is found but cannot be
     opened, as documented.
 
+  - Bounding boxes are now stored with their corners rounded outwards, so
+    that a stored box always contains the box of its object (see the fixes
+    below). `min_extent()` and `max_extent()` return the stored corners: for a
+    coordinate that single precision cannot hold exactly, they may now return
+    a value one single-precision step lower and higher, respectively, than
+    before.
+
+    Scenes with photons may differ by a few pixel values, as photons are
+    aimed at a sphere around the bounding box of each target. A scene whose
+    result depends on the order in which coincident surfaces are tested may
+    render differently, with either bounding method.
+
+  - BSP bounding (`+BM2`) builds its tree by a changed rule, so the trees,
+    their statistics and the render times differ from earlier versions. Each
+    object is now counted once when a split is weighed. Unless `BSP_MaxDepth`
+    is set, the tree is no deeper than 2 + 1.2 log2(N) levels for N objects,
+    and it holds at most 32 references per object.
+
 
 New Features
 ------------
@@ -186,6 +204,11 @@ New Features
     written, pixels read) followed by the pixels as 8-bit RGBA, top row first.
     Contributed by Leonardo Zide, who uses it for the live render preview of
     LeoCAD (#344).
+
+  - For front ends built on VFE: a display derived from `vfeDisplay` that
+    writes the shared display buffer of `+SM` is told just before the buffer
+    is unmapped, by a call of the new virtual `SharedBufferUnmapping()`, once
+    for each mapping, on every way a render or a frame of an animation ends.
 
   - The standard include files are built into the program: the 66 files of the
     `include` directory of the distribution (the `.inc` files, colour maps,
@@ -259,6 +282,39 @@ New Features
     removing them afterwards, and no longer says that it needs POV-Ray to be
     installed.
 
+  - On Unix, the render preview has a native X11 window again, as POV-Ray 3.6
+    had. It needs only the X11 library (libX11), not SDL, and is the default
+    preview where it has been built. The SDL 1.2 preview remains as the
+    alternative, and no longer needs the X11 headers to be found first.
+
+    The new Unix option `--preview x11`, `--preview sdl` or `--preview text`
+    (environment variable `POV_DISPLAY_PREVIEW`) chooses the preview for one
+    run; `text` means no window. `povray --version` lists the previews of a
+    build under "Preview window".
+
+    Both previews now have a window title, which says when the render is
+    paused and by how much the picture is scaled down, and answer the close
+    button of the window frame by cancelling the render (during the pause at
+    the end, by ending the pause). With X11, a render carries on when the
+    connection to the X server is lost, and gives up waiting for an X server
+    that does not answer after twenty seconds. Where no X display is named
+    (`DISPLAY` is not set), the SDL preview is tried instead, which finds the
+    screen of a Wayland desktop that runs no X server. If no preview window
+    can be opened, one line says why and the render continues without it;
+    nothing is said where no screen is named at all (neither `DISPLAY` nor
+    `WAYLAND_DISPLAY` is set) and no preview was asked for with `--preview`,
+    as on a server.
+
+
+Performance Improvements
+------------------------
+
+  - BSP bounding (`+BM2`): the tree is built several times faster, and on as
+    many threads as the render uses (`+WT`); it is the same tree whatever the
+    number of threads. During the render, the record of the objects that a
+    ray has been tested against is no longer cleared in full for every ray,
+    which took about half of the render time in scenes of a million objects.
+
 
 Fixed or Mitigated Bugs
 -----------------------
@@ -274,6 +330,12 @@ Reported via GitHub:
     or with recent versions of Clang, failed to parse a camera without `angle`
     and rendered only the background for a camera without `up`. The Unix build
     now uses `-fno-finite-math-only`.
+
+  - #265 ("Incomplete variable re-declaration may cause hard crash."): a
+    `#declare` or `#local` whose variable was undefined with `#undef`, or
+    went out of scope at the end of a macro or of an include file, while
+    its new value was still being read made the parser use freed memory.
+    That is now a parse error which names the variable.
 
 Miscellaneous:
 
@@ -292,6 +354,14 @@ Miscellaneous:
     the end of the string.
 
   - Negative area light sizes could cause writes outside the light's grid.
+
+  - A shadow could depend on what had been rendered before it: an opaque
+    object within 0.001 units of the shadowed surface, or of the light
+    source, cast its shadow only when the shadow cache happened to hold that
+    object. A pixel could therefore differ with the order of rendering, the
+    number of threads, or when part of the image was rendered alone. Such an
+    object is now never taken as blocking the light, which is how the full
+    shadow test has always treated it.
 
   - On Unix, a directory named like a file named in a scene (e.g. an include
     file) in the current directory or on a library path was taken for that
@@ -399,6 +469,95 @@ Miscellaneous:
     after Stop in "Stopping", and the program had to be restarted. The fault
     was in code that all front ends share.
 
+  - A job can now be paused at any moment, also while it is starting and
+    between two frames of an animation, where a Pause used to be refused.
+    POV-Ray for Windows shows a job held there as "Paused" (it read "Paused
+    after running shellout" for the one case that existed), and a Stop ends
+    such a job at once: a Stop on a job held between two steps used to wait
+    for ever.
+
+  - Windows: a Pause or Resume asked for at the moment the render window of an
+    animation's next frame was being made left the program not answering for
+    three seconds, after which the request was dropped. It now takes effect at
+    once.
+
+  - Windows: a Debug build made with Visual Studio 2017 or later ended the
+    moment it was started, with exit code 255 and no message. The cause was in
+    the bundled Boost library, which declared three start-up hooks otherwise
+    than the C runtime calls them; such a build starts again. Release builds
+    were not affected.
+
+  - A scene with a lathe or a surface of revolution (`sor`) crashed as soon
+    as a ray reached such an object's bounds, when POV-Ray was built with a
+    C++ standard library that checks container indices: FreeBSD 15's
+    (illegal instruction), or the GNU one with `_GLIBCXX_ASSERTIONS`
+    defined (failed assertion). Two per-thread work arrays of the bounding
+    cylinders had been given capacity but no size. Builds without such
+    checks were not visibly affected; v3.7.0 does not have the fault.
+
+  - A macro that gives one of its local functions, splines, colours, 4D
+    vectors or UV vectors as the value of a `#declare` or `#local` made the
+    parser read a symbol table that had already been freed. Ordinary builds
+    showed nothing; a build with an address checker stopped on it.
+
+  - A spline made from the local spline of a macro, as in
+    `spline { M() cubic_spline }`, was copied from memory that had been
+    freed when the macro ended: a parse error "std::bad_alloc", or a crash.
+
+  - A height field used in CSG, such as a terrain cut by a box, was drawn
+    wrong along its far edges (the last two columns and rows of cells),
+    and one of only two or three samples ended the program: the inside
+    test looked at the wrong cell. v3.7.0 was not affected.
+
+  - `slope { point_at ... }` gave little more than the two end colours of
+    its map, and its result depended on where the object stood relative to
+    the origin. It is a gradient again, as in v3.7.0.
+
+  - `spiral1` in a pattern function (`function { pattern { spiral1 N } }`)
+    gave the `spiral2` pattern.
+
+  - Stopping a real-time raytracing render (`+RTR`) could take three seconds
+    longer than needed: render threads that had finished their part of a frame
+    waited for the others, which had already stopped, until a timeout.
+
+  - A real-time raytracing render with a mosaic preview (`+RTR` with `+SP`)
+    showed a black picture: only the first preview pass was ever rendered,
+    over and over. The mosaic preview is now left out of real-time renders.
+
+  - A real-time raytracing render could stop completing frames for good, when
+    a render thread's wait for the others ended by its time limit just as the
+    frame was completed. A real-time render in which a render thread fails
+    now ends about half a second after the failure, instead of after three
+    seconds.
+
+  - The Unix SDL preview window had several faults. A preview scaled down to
+    fit the screen used counters that were never set up, and the picture was
+    drawn and shown by two threads with no lock between them, which crashed
+    some renders with `+D` where SDL 1.2 is provided by way of SDL 3 (pull
+    requests #526 and #527 by JC Benoist). The window of a finished animation
+    frame could be destroyed while it was still in use, and the picture was
+    not drawn again after the window had been covered. A window that cannot
+    be opened is now reported once, in one line, and the render continues
+    without it.
+
+  - On Unix, an animation rendered with `+P` and without a preview window
+    (`-D`, or a build without SDL) stopped after its first frame and waited
+    for a key that no window could take. It now carries on.
+
+  - A stored bounding box could end short of its object by a rounding step.
+    With the default bounding method, a nearer object could then be skipped
+    in favour of one behind it, and with either method an object reaching
+    across the origin from far away could be missed near its upper side.
+
+  - BSP bounding (`+BM2`) did not draw flat axis-aligned objects, such as
+    triangles, that lie at a coordinate of 256 or more.
+
+  - BSP bounding could miss objects along a ray: where the ray crossed a
+    split plane of the tree within single-precision rounding of the point at
+    which it entered that part of the tree, at the edge of the box around all
+    objects (also for a ray nearly parallel to an axis), and for a ray that
+    starts in a split plane and runs parallel to it.
+
 
 Other Noteworthy
 ----------------
@@ -407,12 +566,24 @@ Other Noteworthy
 
   - The Unix source can be configured for Emscripten builds.
 
+  - The Unix build no longer looks for the Xpm library, which it linked
+    without using it. The `./configure` option `--enable-watch-cursor`, which
+    has had no effect since v3.7, is gone.
+
   - The four fonts used by `text` objects given as `internal 0` to
     `internal 3` are now read from the built-in standard include files, so the
     program no longer holds a second, uncompressed copy of them.
 
   - The source now compiles with libc++ 19 and later, as found on FreeBSD 15,
     and on FreeBSD without a configuration header having to be edited first.
+
+  - On Unix the file restrictions of `povray.conf` (`[File I/O Security]` and
+    `[Permitted Paths]`) are not enforced, and have not been since v3.7.0:
+    POV-Ray reads and writes any file that the user running it may read or
+    write, whatever those settings say. Only `[Shellout Security]` takes
+    effect. The man page, `README.unix`, `install.txt` and the comments in
+    `povray.conf` said otherwise and have been corrected. Do not rely on
+    `povray.conf` to protect a machine from a scene file you do not trust.
 
 
 Changes between v3.8.0-beta.1 and v3.8.0-beta.2

@@ -58,12 +58,16 @@ const int BUNCHING_FACTOR = 4;
 const int INITIAL_PRIORITY_QUEUE_SIZE = 256;
 const int BBQ_FIRST_ELEMENT = 1;
 
+/// The areas that the hierarchy's build weighs its splits by are kept in single precision: there are two for
+/// every object while it is built, and they only rank the splits.
+typedef SNGL BBoxAreaScalar;
+
 BBOX_TREE *create_bbox_node(int size);
 
 int find_axis(BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t last);
 void calc_bbox(BoundingBox *BBox, BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t last);
-void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxScalar *areas);
-bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxScalar **areaCache);
+void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxAreaScalar *areas);
+bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxAreaScalar **areaCache);
 
 BBoxPriorityQueue::BBoxPriorityQueue()
 {
@@ -162,8 +166,8 @@ void Recompute_BBox(BoundingBox *bbox, const TRANSFORM *trans)
     if (trans == nullptr)
         return;
 
-    lower_left = Vector3d(bbox->lowerLeft);
-    lengths    = Vector3d(bbox->size);
+    lower_left = Vector3d(bbox->pmin);
+    lengths    = Vector3d(bbox->pmax) - lower_left;
 
     mins = Vector3d(BOUND_HUGE);
     maxs = Vector3d(-BOUND_HUGE);
@@ -206,8 +210,8 @@ void Recompute_Inverse_BBox(BoundingBox *bbox, const TRANSFORM *trans)
     if (trans == nullptr)
         return;
 
-    lower_left = Vector3d(bbox->lowerLeft);
-    lengths    = Vector3d(bbox->size);
+    lower_left = Vector3d(bbox->pmin);
+    lengths    = Vector3d(bbox->pmax) - lower_left;
 
     mins = Vector3d(BOUND_HUGE);
     maxs = Vector3d(-BOUND_HUGE);
@@ -263,7 +267,7 @@ void Build_BBox_Tree(BBOX_TREE **Root, size_t numOfFiniteObjects, BBOX_TREE **&F
         low = 0;
         high = numOfFiniteObjects;
 
-        BBoxScalar *areaCache = new BBoxScalar[numOfFiniteObjects*2];
+        BBoxAreaScalar *areaCache = new BBoxAreaScalar[numOfFiniteObjects*2];
 
         while (sort_and_split(Root, Finite, &numOfFiniteObjects, low, high, maxfinitecount, &areaCache))
         {
@@ -424,8 +428,9 @@ bool Intersect_BBox_Tree(BBoxPriorityQueue& pqueue, const BBOX_TREE *Root, const
     const BBOX_TREE *Node;
     Intersection New_Intersection;
 
-    // Create the direction vectors for this ray.
-    Rayinfo rayinfo(ray);
+    // Create the direction vectors for this ray. Find_Intersection discards a hit nearer than MIN_ISECT_DEPTH
+    // (except for subsurface rays), so a box that the ray leaves before that depth need not be entered.
+    Rayinfo rayinfo(ray, ray.IsSubsurfaceRay() ? EPSILON : MIN_ISECT_DEPTH);
 
     // Start with an empty priority queue.
     pqueue.Clear();
@@ -477,8 +482,9 @@ bool Intersect_BBox_Tree(BBoxPriorityQueue& pqueue, const BBOX_TREE *Root, const
     const BBOX_TREE *Node;
     Intersection New_Intersection;
 
-    // Create the direction vectors for this ray.
-    Rayinfo rayinfo(ray);
+    // Create the direction vectors for this ray. Find_Intersection discards a hit nearer than MIN_ISECT_DEPTH
+    // (except for subsurface rays), so a box that the ray leaves before that depth need not be entered.
+    Rayinfo rayinfo(ray, ray.IsSubsurfaceRay() ? EPSILON : MIN_ISECT_DEPTH);
 
     // Start with an empty priority queue.
     pqueue.Clear();
@@ -561,22 +567,22 @@ void Check_And_Enqueue(BBoxPriorityQueue& Queue, const BBOX_TREE *Node, const Bo
                 if (rayinfo->positive[dim])
                 {
                     // Far plane is "upper" plane, near plane is the "lower" one.
-                    tmax = (BBox->lowerLeft[dim] + BBox->size[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
-                    if(tmax < EPSILON)
-                        // The far plane is (at least almost) behind the observer,
-                        // so the ray is heading away from the box and can't possibly intersect it.
+                    tmax = (BBox->pmax[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
+                    if(tmax < rayinfo->minDepth)
+                        // The far plane is (at least almost) behind the observer, or so near in front of it
+                        // that no hit inside the box could be accepted: the box need not be entered.
                         return;
-                    tmin = (BBox->lowerLeft[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
+                    tmin = (BBox->pmin[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
                 }
                 else
                 {
                     // Far plane is "lower" plane, near plane is the "upper" one.
-                    tmax = (BBox->lowerLeft[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
-                    if(tmax < EPSILON)
-                        // The far plane is (at least almost) behind the observer,
-                        // so the ray is heading away from the box and can't possibly intersect it.
+                    tmax = (BBox->pmin[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
+                    if(tmax < rayinfo->minDepth)
+                        // The far plane is (at least almost) behind the observer, or so near in front of it
+                        // that no hit inside the box could be accepted: the box need not be entered.
                         return;
-                    tmin = (BBox->lowerLeft[dim] + BBox->size[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
+                    tmin = (BBox->pmax[dim] - rayinfo->origin[dim]) * rayinfo->invDirection[dim];
                 }
 
                 // The next portion of code is essentially the same as the following
@@ -616,7 +622,7 @@ void Check_And_Enqueue(BBoxPriorityQueue& Queue, const BBOX_TREE *Node, const Bo
                 // Special case: The ray runs parallel to this slab; there ray is either entirely inside the slab,
                 // or it is entirely outside; we can easily check this by testing the ray origin.
 
-                if (!IsInRange (rayinfo->origin[dim], BBox->lowerLeft[dim], BBox->lowerLeft[dim] + BBox->size[dim]))
+                if (!IsInRange (rayinfo->origin[dim], BBox->pmin[dim], BBox->pmax[dim]))
                     // The ray is entirely outside the slab, so it can't possibly hit the bounding box.
                     return;
 
@@ -664,8 +670,8 @@ int CDECL compboxes(const void *in_a, const void *in_b)
     a = &((*reinterpret_cast<const CONST_BBOX_TREE_PTR *>(in_a))->BBox);
     b = &((*reinterpret_cast<const CONST_BBOX_TREE_PTR *>(in_b))->BBox);
 
-    am = 2.0 * a->lowerLeft[Axis] + a->size[Axis];
-    bm = 2.0 * b->lowerLeft[Axis] + b->size[Axis];
+    am = BBoxScalar(a->pmin[Axis]) + BBoxScalar(a->pmax[Axis]); // twice the centre
+    bm = BBoxScalar(b->pmin[Axis]) + BBoxScalar(b->pmax[Axis]);
 
     if(am < bm)
         return -1;
@@ -693,23 +699,23 @@ int find_axis(BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t last)
     {
         bbox = &(Finite[i]->BBox);
 
-        if(bbox->lowerLeft[X] < mins[X])
-            mins[X] = bbox->lowerLeft[X];
+        if(bbox->pmin[X] < mins[X])
+            mins[X] = bbox->pmin[X];
 
-        if(bbox->lowerLeft[X] + bbox->size[X] > maxs[X])
-            maxs[X] = bbox->lowerLeft[X] + bbox->size[X];
+        if(bbox->pmax[X] > maxs[X])
+            maxs[X] = bbox->pmax[X];
 
-        if(bbox->lowerLeft[Y] < mins[Y])
-            mins[Y] = bbox->lowerLeft[Y];
+        if(bbox->pmin[Y] < mins[Y])
+            mins[Y] = bbox->pmin[Y];
 
-        if(bbox->lowerLeft[Y] + bbox->size[Y] > maxs[Y])
-            maxs[Y] = bbox->lowerLeft[Y] + bbox->size[Y];
+        if(bbox->pmax[Y] > maxs[Y])
+            maxs[Y] = bbox->pmax[Y];
 
-        if(bbox->lowerLeft[Z] < mins[Z])
-            mins[Z] = bbox->lowerLeft[Z];
+        if(bbox->pmin[Z] < mins[Z])
+            mins[Z] = bbox->pmin[Z];
 
-        if(bbox->lowerLeft[Z] + bbox->size[Z] > maxs[Z])
-            maxs[Z] = bbox->lowerLeft[Z] + bbox->size[Z];
+        if(bbox->pmax[Z] > maxs[Z])
+            maxs[Z] = bbox->pmax[Z];
     }
 
     e = maxs[X] - mins[X];
@@ -750,20 +756,20 @@ void calc_bbox(BoundingBox *BBox, BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t
     {
         bbox = &(Finite[i]->BBox);
 
-        tmin = bbox->lowerLeft[X];
-        tmax = tmin + bbox->size[X];
+        tmin = bbox->pmin[X];
+        tmax = bbox->pmax[X];
 
         if(tmin < bmin[X]) { bmin[X] = tmin; }
         if(tmax > bmax[X]) { bmax[X] = tmax; }
 
-        tmin = bbox->lowerLeft[Y];
-        tmax = tmin + bbox->size[Y];
+        tmin = bbox->pmin[Y];
+        tmax = bbox->pmax[Y];
 
         if(tmin < bmin[Y]) { bmin[Y] = tmin; }
         if(tmax > bmax[Y]) { bmax[Y] = tmax; }
 
-        tmin = bbox->lowerLeft[Z];
-        tmax = tmin + bbox->size[Z];
+        tmin = bbox->pmin[Z];
+        tmax = bbox->pmax[Z];
 
         if(tmin < bmin[Z]) { bmin[Z] = tmin; }
         if(tmax > bmax[Z]) { bmax[Z] = tmax; }
@@ -772,7 +778,7 @@ void calc_bbox(BoundingBox *BBox, BBOX_TREE **Finite, ptrdiff_t first, ptrdiff_t
     Make_BBox_from_min_max(*BBox, bmin, bmax);
 }
 
-void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxScalar *areas)
+void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxAreaScalar *areas)
 {
     ptrdiff_t i, imin, dir;
     BBoxScalar tmin, tmax;
@@ -795,31 +801,31 @@ void build_area_table(BBOX_TREE **Finite, ptrdiff_t a, ptrdiff_t b, BBoxScalar *
     {
         bbox = &(Finite[i]->BBox);
 
-        tmin = bbox->lowerLeft[X];
-        tmax = tmin + bbox->size[X];
+        tmin = bbox->pmin[X];
+        tmax = bbox->pmax[X];
 
         if (tmin < bmin[X]) { bmin[X] = tmin; }
         if (tmax > bmax[X]) { bmax[X] = tmax; }
 
-        tmin = bbox->lowerLeft[Y];
-        tmax = tmin + bbox->size[Y];
+        tmin = bbox->pmin[Y];
+        tmax = bbox->pmax[Y];
 
         if (tmin < bmin[Y]) { bmin[Y] = tmin; }
         if (tmax > bmax[Y]) { bmax[Y] = tmax; }
 
-        tmin = bbox->lowerLeft[Z];
-        tmax = tmin + bbox->size[Z];
+        tmin = bbox->pmin[Z];
+        tmax = bbox->pmax[Z];
 
         if (tmin < bmin[Z]) { bmin[Z] = tmin; }
         if (tmax > bmax[Z]) { bmax[Z] = tmax; }
 
         len = bmax - bmin;
 
-        areas[i - imin] = len[X] * (len[Y] + len[Z]) + len[Y] * len[Z];
+        areas[i - imin] = BBoxAreaScalar(len[X] * (len[Y] + len[Z]) + len[Y] * len[Z]);
     }
 }
 
-bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxScalar **areaCache)
+bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteObjects, ptrdiff_t first, ptrdiff_t last, size_t& maxfinitecount, BBoxAreaScalar **areaCache)
 {
     ptrdiff_t i, best_loc = -1;
     ptrdiff_t size = last - first;
@@ -830,7 +836,7 @@ bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteOb
     // Don't bother to do any further examinations if the BUNCHING_FACTOR is reached.
     if (size > BUNCHING_FACTOR)
     {
-        BBoxScalar *area_left, *area_right;
+        BBoxAreaScalar *area_left, *area_right;
         BBoxScalar best_index, new_index;
 
         int Axis = find_axis(Finite, first, last);
@@ -897,7 +903,7 @@ bool sort_and_split(BBOX_TREE **Root, BBOX_TREE **&Finite, size_t *numOfFiniteOb
             // TODO MESSAGE      Debug_Info("Reallocing Finite to %d\n", maxfinitecount);
             Finite = reinterpret_cast<BBOX_TREE **>(POV_REALLOC(Finite, maxfinitecount * sizeof(BBOX_TREE *), "bounding boxes"));
             delete[] *areaCache;
-            *areaCache = new BBoxScalar[maxfinitecount];
+            *areaCache = new BBoxAreaScalar[maxfinitecount];
         }
 
         Finite[*numOfFiniteObjects] = cd;

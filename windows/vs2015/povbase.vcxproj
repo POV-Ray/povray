@@ -391,6 +391,7 @@
     <ClCompile Include="..\..\source\base\builtinfiles_data.cpp" />
     <ClCompile Include="..\..\source\base\fileinputoutput.cpp" />
     <ClCompile Include="..\..\source\base\fileutil.cpp" />
+    <ClCompile Include="..\..\source\base\framemailbox.cpp" />
     <ClCompile Include="..\..\source\base\image\dither.cpp" />
     <ClCompile Include="..\..\source\base\image\metadata.cpp" />
     <ClCompile Include="..\..\source\base\mathutil.cpp" />
@@ -450,6 +451,7 @@
     <ClInclude Include="..\..\source\base\builtinfiles.h" />
     <ClInclude Include="..\..\source\base\fileinputoutput.h" />
     <ClInclude Include="..\..\source\base\fileutil.h" />
+    <ClInclude Include="..\..\source\base\framemailbox.h" />
     <ClInclude Include="..\..\source\base\image\dither.h" />
     <ClInclude Include="..\..\source\base\mathutil.h" />
     <ClInclude Include="..\..\source\base\messenger.h" />

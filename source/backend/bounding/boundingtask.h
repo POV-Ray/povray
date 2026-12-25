@@ -59,7 +59,7 @@ class TraceThreadData;
 class BoundingTask : public SceneTask
 {
     public:
-        BoundingTask(shared_ptr<BackendSceneData> sd, unsigned int bt, size_t seed);
+        BoundingTask(shared_ptr<BackendSceneData> sd, unsigned int bt, unsigned int threads, size_t seed);
         virtual ~BoundingTask();
 
         virtual void Run();
@@ -70,8 +70,13 @@ class BoundingTask : public SceneTask
 
         inline TraceThreadData *GetSceneDataPtr() { return reinterpret_cast<TraceThreadData *>(GetDataPtr()); }
     private:
+        /// runs the jobs of the BSP tree build on a pool of threads
+        class BSPBuildPool;
+
         shared_ptr<BackendSceneData> sceneData;
         unsigned int boundingThreshold;
+        /// number of threads the BSP tree may be built with
+        unsigned int buildThreads;
 
         void SendFatalError(pov_base::Exception& e);
 };

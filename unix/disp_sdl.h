@@ -40,76 +40,36 @@
 
 #ifdef HAVE_LIBSDL
 
-#include "vfe.h"
-#include "unixoptions.h"
-#include "disp.h"
+#include <string>
+
+#include "disp_window.h"
 
 #include <SDL/SDL.h>
 
 namespace pov_frontend
 {
-    using namespace vfe;
-    using namespace vfePlatform;
-
-    class UnixSDLDisplay : public UnixDisplay
+    /// The preview window by way of libSDL 1.2.
+    /// Every method is called on the main thread only (see PreviewBackend).
+    class SDLPreviewBackend final : public PreviewBackend
     {
         public:
-            static const UnixOptionsProcessor::Option_Info Options[];
-            static bool Register(vfeUnixSession *session);
+            SDLPreviewBackend();
+            virtual ~SDLPreviewBackend() override;
 
-            UnixSDLDisplay(unsigned int w, unsigned int h, vfeSession *session, bool visible);
-            virtual ~UnixSDLDisplay();
-            void Initialise();
-            void Close();
-            void Show();
-            void Hide();
-            bool TakeOver(UnixDisplay *display);
-            void DrawPixel(unsigned int x, unsigned int y, const RGBA8& colour);
-            void DrawRectangleFrame(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8& colour);
-            void DrawFilledRectangle(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8& colour);
-            void DrawPixelBlock(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8 *colour);
-            void Clear();
-            bool HandleEvents();
-            void UpdateScreen(bool Force);
-            void PauseWhenDoneNotifyStart();
-            bool PauseWhenDoneResumeIsRequested();
-            void PauseWhenDoneNotifyEnd();
+            virtual const char *Name() const override { return "SDL"; }
+            virtual bool Connect(std::string& error) override;
+            virtual bool Alive() override { return m_Connected; }
+            virtual bool ScreenSize(unsigned int& width, unsigned int& height) override;
+            virtual bool OpenWindow(unsigned int width, unsigned int height, std::string& error) override;
+            virtual void Store(const unsigned char *rgba, unsigned int width, unsigned int x, unsigned int y, unsigned int w, unsigned int h) override;
+            virtual void Show(unsigned int x, unsigned int y, unsigned int w, unsigned int h) override;
+            virtual Event NextEvent() override;
+            virtual void SetTitle(const std::string& title) override;
 
-        protected:
-            /// Number of Pixels before the display is updated
-            static const unsigned int UpdateInterval = 100;
-
-            void SetCaption(bool paused);
-
-            /// Sets the color of a pixel in a non-scaled image.
-            inline void SetPixel(unsigned int x, unsigned int y, const RGBA8& colour);
-            /**
-                 @brief Sets the color of a pixel in a scaled-down image.
-
-                 If the pixel is already filled the color is mixed.
-            */
-            inline void SetPixelScaled(unsigned int x, unsigned int y, const RGBA8& colour);
-            /// Makes a pixel coordinate part of the update rectangle
-            void UpdateCoord(unsigned int x, unsigned int y);
-            /// Makes a rectangle part of the update rectangle
-            void UpdateCoord(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2);
-            /// Makes a pixel coordinate part of the update rectangle (scaled down image version)
-            void UpdateCoordScaled(unsigned int x, unsigned int y);
-            /// Makes a rectangle part of the update rectangle (scaled down image version)
-            void UpdateCoordScaled(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2);
-
-            bool m_Initialized;
-            bool m_valid;
-            bool m_display_scaled;
-            float m_display_scale;
-            /// for update interval
-            unsigned int m_PxCnt;
-            SDL_Surface *m_screen;
-            SDL_Surface *m_display;
-            SDL_Rect m_screen_rect;
-            SDL_Rect m_update_rect;
-            /// for mixing colors in scaled down display
-            vector<unsigned char> m_PxCount;
+        private:
+            bool m_Connected;
+            SDL_Surface *m_screen;   ///< the window
+            SDL_Surface *m_display;  ///< the window's own copy of the picture, in the screen's pixel format
     };
 }
 

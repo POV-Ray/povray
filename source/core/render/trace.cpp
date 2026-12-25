@@ -229,7 +229,8 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray)
 
             mailbox.clear();
 
-            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth);
+            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
+            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH);
 
             // test infinite objects
             for(vector<ObjectPtr>::iterator it = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; it != sceneData->objects.end(); it++)
@@ -284,7 +285,8 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray, const RayO
 
             mailbox.clear();
 
-            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth);
+            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
+            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH);
 
             // test infinite objects
             for(vector<ObjectPtr>::iterator it = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; it != sceneData->objects.end(); it++)
@@ -1990,7 +1992,12 @@ void Trace::TracePointLightShadowRay(const LightSource &lightsource, double& lig
         // if there was an object in the light source shadow cache, check that first
         if (cacheObject != nullptr)
         {
-            if(FindIntersection(cacheObject, boundedIntersection, lightsourceray, lightsourcedepth - projectedDepth) == true)
+            // The cached object counts as a blocker only where the search below would accept it: farther than
+            // SMALL_TOLERANCE from the ray's origin (postcond) and more than SHADOW_TOLERANCE short of the light.
+            // Without these limits an object within that distance of either end of the ray cast a shadow only
+            // when it happened to be in the cache, and a pixel could depend on what had been shaded before it.
+            if((FindIntersection(cacheObject, boundedIntersection, lightsourceray, postcond, lightsourcedepth - projectedDepth) == true) &&
+               (boundedIntersection.Depth < lightsourcedepth - SHADOW_TOLERANCE))
             {
                 if(!Test_Flag(boundedIntersection.Object, NO_SHADOW_FLAG))
                 {

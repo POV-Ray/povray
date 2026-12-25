@@ -534,7 +534,7 @@ const char *vfeSession::GetBackendStateName (void) const
     case kStopped:                 return ("Stopped") ;
     case kPostFrameShellout:       return ("Running post-frame shellout");
     case kPostSceneShellout:       return ("Running post-scene shellout");
-    case kPostShelloutPause:       return ("Paused after running shellout");
+    case kPostShelloutPause:       return ("Paused");
     case kFailed:                  return ("Failed") ;
     case kDone:                    return ("Done") ;
     default :                      return ("Invalid State") ;
