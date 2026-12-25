@@ -38,6 +38,9 @@
 #include <cstdlib>
 #include <cstring>
 
+// C++ standard header files
+#include <atomic>
+
 // Other library header files
 #include <termios.h>
 #include <unistd.h>
@@ -95,20 +98,46 @@ static bool gCancelRender = false;
 static sigset_t gSignalsReceived;
 static boost::mutex gSignalMutex;
 
+// the thread that waits for the signals, and the word to it to end (given by TerminateSignalHandler() only)
+static boost::thread *gSignalThread = nullptr;
+static std::atomic<bool> gTerminateSignalHandler(false);
+
 
 static void SignalHandler (void)
 {
     sigset_t sigset;
     int      signum;
 
-    while(true)
+    while(!gTerminateSignalHandler)
     {
         sigfillset(&sigset);
         if (sigwait(&sigset, &signum) != 0)  // wait till a signal is caught
             continue;
+        if (gTerminateSignalHandler)
+            break;  // only TerminateSignalHandler() waking this thread: not a signal to keep
         boost::mutex::scoped_lock lock(gSignalMutex);
         sigaddset(&gSignalsReceived, signum);
     }
+}
+
+
+// Ends the signal thread and waits until it has ended. main() registers this with atexit() as soon as
+// the thread runs, so that it is called on every way out of the program, and before the static objects
+// above are destroyed. (The thread used to be left waiting: a signal that arrived while exit() was at
+// work made it lock a mutex that no longer existed, and the program aborted with a boost::lock_error
+// after a render that had succeeded.)
+static void TerminateSignalHandler (void)
+{
+    if (gSignalThread == nullptr)
+        return;
+    gTerminateSignalHandler = true;
+    // sigwait() returns for this signal, which goes to that thread alone. SIGTERM is blocked in every
+    // thread (see main()), so it does nothing else, and it stays pending if the thread is not waiting
+    // at this moment.
+    pthread_kill(gSignalThread->native_handle(), SIGTERM);
+    gSignalThread->join();
+    delete gSignalThread;
+    gSignalThread = nullptr;
 }
 
 
@@ -501,7 +530,6 @@ int main (int argc, char **argv)
     string            bench_ini_name;
     string            bench_pov_name;
     sigset_t          sigset;
-    boost::thread    *sigthread;
     char **           argv_copy=argv; /* because argv is updated later */
     int               argc_copy=argc; /* because it might also be updated */
 
@@ -528,9 +556,10 @@ int main (int argc, char **argv)
 
     pthread_sigmask(SIG_BLOCK, &sigset, nullptr);
 
-    // create the signal handling thread
+    // create the signal handling thread, and see to it that it is ended before the program exits
     sigemptyset(&gSignalsReceived);
-    sigthread = new boost::thread(SignalHandler);
+    gSignalThread = new boost::thread(SignalHandler);
+    std::atexit(TerminateSignalHandler);
 
     session = new vfeUnixSession();
     if (session->Initialize(nullptr, nullptr) != vfeNoError)
@@ -567,7 +596,6 @@ int main (int argc, char **argv)
         PrintStatus (session) ;
         // TODO: general usage display (not yet in core code)
         session->GetUnixOptions()->PrintOptions();
-        delete sigthread;
         delete session;
         return RETURN_OK;
     }
@@ -575,7 +603,6 @@ int main (int argc, char **argv)
     {
         session->Shutdown() ;
         PrintVersion();
-        delete sigthread;
         delete session;
         return RETURN_OK;
     }
@@ -583,7 +610,6 @@ int main (int argc, char **argv)
     {
         session->Shutdown();
         PrintGeneration();
-        delete sigthread;
         delete session;
         return RETURN_OK;
     }
@@ -591,7 +617,6 @@ int main (int argc, char **argv)
     {
         retval = WriteIncludes(session->GetUnixOptions()->QueryOptionString("general", "write-includes"));
         session->Shutdown();
-        delete sigthread;
         delete session;
         return retval;
     }
@@ -603,7 +628,6 @@ int main (int argc, char **argv)
         else
         {
             session->Shutdown();
-            delete sigthread;
             delete session;
             return retval;
         }
@@ -652,7 +676,6 @@ int main (int argc, char **argv)
             fprintf(stderr, "%s: real-time raytracing (+RTR) shows its frames in the preview window, and there is none; not rendering.\n", PACKAGE);
             session->Shutdown();
             UnixWindowDisplay::Disconnect();
-            delete sigthread;
             delete session;
             return RETURN_ERROR;
         }
@@ -733,7 +756,6 @@ int main (int argc, char **argv)
     session->Shutdown();
     PrintStatus (session);
     UnixWindowDisplay::Disconnect();
-    delete sigthread;
     delete session;
 
     return retval;
