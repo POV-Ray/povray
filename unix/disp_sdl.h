@@ -40,6 +40,8 @@
 
 #ifdef HAVE_LIBSDL
 
+#include <mutex>
+
 #include "vfe.h"
 #include "unixoptions.h"
 #include "disp.h"
@@ -110,6 +112,9 @@ namespace pov_frontend
             SDL_Rect m_update_rect;
             /// for mixing colors in scaled down display
             vector<unsigned char> m_PxCount;
+            /// Drawing calls come from the vfe frontend thread while UpdateScreen() and
+            /// HandleEvents() run on the main thread: SDL surfaces are not thread-safe.
+            std::recursive_mutex m_mutex;
     };
 }
 
