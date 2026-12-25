@@ -239,7 +239,8 @@ New Features
     can be opened, one line says why and the render continues without it;
     nothing is said where no screen is named at all (neither `DISPLAY` nor
     `WAYLAND_DISPLAY` is set) and no preview was asked for with `--preview`,
-    as on a server.
+    as on a server. Both windows give the desktop the POV-Ray icon in colour,
+    for its task list and its window switcher.
 
   - On Unix, real-time raytracing (`+RTR`) works: the render is repeated
     until it is stopped, and the preview window shows each frame as soon as
