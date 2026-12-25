@@ -152,7 +152,8 @@ FOG *Copy_Fog(const FOG *Old)
 
     *New = *Old;
 
-    New->Turb = new TurbulenceWarp();
+    if (Old->Turb != nullptr)
+        New->Turb = new TurbulenceWarp(*Old->Turb);
 
     return (New);
 }
