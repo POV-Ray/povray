@@ -239,6 +239,7 @@ Density of instruction set: 916 / 1024 = 0.8945
 
 // C++ standard header files
 #include <algorithm>
+#include <string>
 
 // POV-Ray header files (base module)
 #include "base/mathutil.h"
@@ -1141,6 +1142,18 @@ void FunctionVM::RemoveFunction(FUNCTION fn)
 void POVFPU_Exception(FPUContext *context, FUNCTION fn, const char *msg)
 {
     vector<FunctionEntry>& functions(context->functionvm->functions);
+
+    // A call with a message says that the call stack or the value stack is exhausted, or that the program is
+    // damaged: the machine cannot go on from there without writing outside its stacks, so the evaluation ends
+    // here. A call without a message (a floating-point condition) stays unreported, as it has been since v3.7.
+    if (msg != nullptr)
+    {
+        std::string text("Runtime error detected in function");
+        if (!functions[fn].fn.sourceInfo.name.empty())
+            text += std::string(" '") + functions[fn].fn.sourceInfo.name + "'";
+        text += std::string(". ") + msg;
+        throw POV_EXCEPTION_STRING(text.c_str());
+    }
 
     if(!functions[fn].fn.sourceInfo.name.empty())
     {
