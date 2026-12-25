@@ -347,6 +347,18 @@ Miscellaneous:
     `spline { M() cubic_spline }`, was copied from memory that had been
     freed when the macro ended: a parse error "std::bad_alloc", or a crash.
 
+  - A height field used in CSG, such as a terrain cut by a box, was drawn
+    wrong along its far edges (the last two columns and rows of cells),
+    and one of only two or three samples ended the program: the inside
+    test looked at the wrong cell. v3.7.0 was not affected.
+
+  - `slope { point_at ... }` gave little more than the two end colours of
+    its map, and its result depended on where the object stood relative to
+    the origin. It is a gradient again, as in v3.7.0.
+
+  - `spiral1` in a pattern function (`function { pattern { spiral1 N } }`)
+    gave the `spiral2` pattern.
+
 Development Related
 -------------------
 
