@@ -1349,6 +1349,39 @@ inline PIGMENT* PigmentPart(PIGMENT* p) { return p; }
 inline PIGMENT* PigmentPart(TPATTERN*) { throw std::logic_error("internal error: pigment-only pattern field accessed on a non-pigment"); }
 inline TNORMAL* NormalPart(TNORMAL* p) { return p; }
 inline TNORMAL* NormalPart(TPATTERN*) { throw std::logic_error("internal error: normal-only pattern field accessed on a non-normal"); }
+
+// A pattern keyword replaces the pattern object, and with it what v3.7 kept in the pigment or normal itself: the
+// transformations and warps, the noise generator and the wave settings. Where the keyword is given to something that
+// has such settings already, as in `pigment { P gradient y }`, this hands them on to the new object as v3.7 did.
+void InheritPatternSettings(BasicPattern& fresh, const BasicPattern& old)
+{
+    // Turbulence is always the first warp, and there is one at most: a declared one takes the place of the empty one
+    // that `agate` has just made, and is marked according to the new pattern type.
+    if (!old.warps.empty() && (dynamic_cast<ClassicTurbulence*>(old.warps.front()) != nullptr) &&
+        !fresh.warps.empty() && (dynamic_cast<ClassicTurbulence*>(fresh.warps.front()) != nullptr))
+    {
+        delete fresh.warps.front();
+        fresh.warps.erase(fresh.warps.begin());
+    }
+    Copy_Warps(fresh.warps, old.warps);
+    if (!fresh.warps.empty())
+        if (ClassicTurbulence* turb = dynamic_cast<ClassicTurbulence*>(fresh.warps.front()))
+            turb->handledByPattern = fresh.HasSpecialTurbulenceHandling();
+    fresh.noiseGenerator = old.noiseGenerator;
+
+    ContinuousPattern* freshWave = dynamic_cast<ContinuousPattern*>(&fresh);
+    const ContinuousPattern* oldWave = dynamic_cast<const ContinuousPattern*>(&old);
+    if ((freshWave != nullptr) && (oldWave != nullptr))
+    {
+        // As in v3.7, a pattern type that sets a wave type or a frequency of zero for itself keeps it.
+        if ((freshWave->waveType == kWaveType_Ramp) && (oldWave->waveType != kWaveType_Raw))
+            freshWave->waveType = oldWave->waveType;
+        if (freshWave->waveFrequency != 0.0)
+            freshWave->waveFrequency = oldWave->waveFrequency;
+        freshWave->wavePhase    = oldWave->wavePhase;
+        freshWave->waveExponent = oldWave->waveExponent;
+    }
+}
 }
 
 template<typename MAP_T, typename PATTERN_T>
@@ -1361,6 +1394,7 @@ void Parser::Parse_Pattern (PATTERN_T *New, BlendMapTypeId TPat_Type)
     int i;
     TraceThreadData *Thread = GetParserDataPtr();
     ContinuousPattern* pContinuousPattern;
+    PatternPtr previousPattern = New->pattern;
 
     EXPECT_ONE
         CASE (AGATE_TOKEN)
@@ -1698,6 +1732,9 @@ void Parser::Parse_Pattern (PATTERN_T *New, BlendMapTypeId TPat_Type)
             UNGET
         END_CASE
     END_EXPECT     /* Concludes pattern_body */
+
+    if ((previousPattern != nullptr) && (New->pattern != nullptr) && (New->pattern != previousPattern))
+        InheritPatternSettings(*New->pattern, *previousPattern);
 
     if (TPat_Type == kBlendMapType_Normal)
     {
