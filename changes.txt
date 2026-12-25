@@ -192,6 +192,11 @@ Changed Behaviour
     is set, the tree is no deeper than 2 + 1.2 log2(N) levels for N objects,
     and it holds at most 32 references per object.
 
+  - A real-time raytracing render (`+RTR`) now completes at most 60 frames a
+    second unless told otherwise. Until now it rendered as many frames as the
+    machine could, most of which no display would show. The new option `+RTRF`
+    (see New Features) sets another rate, and `+RTRF0` lifts the limit.
+
 
 New Features
 ------------
@@ -209,6 +214,19 @@ New Features
     writes the shared display buffer of `+SM` is told just before the buffer
     is unmapped, by a call of the new virtual `SharedBufferUnmapping()`, once
     for each mapping, on every way a render or a frame of an animation ends.
+
+  - The new option `+RTRF<n>` (INI `Real_Time_Raytracing_Frame_Rate=<n>`)
+    sets the most frames a second that a real-time raytracing render (`+RTR`)
+    completes. The default is 60, and 0 means no limit. While a frame is held
+    back the render threads are idle, so a scene that could be rendered much
+    faster than the limit leaves most of the processor free.
+
+    By default each frame is rendered as soon as the one before it has been
+    shown, and is held back until it is due, so that frames are shown at even
+    intervals however long each took to render. With `-RTRA` (INI
+    `Real_Time_Raytracing_Render_Ahead=off`) each frame is shown as soon as it
+    is complete, and the start of the next one is held back instead, so that
+    every frame is rendered as late as the rate allows.
 
   - The standard include files are built into the program: the 66 files of the
     `include` directory of the distribution (the `.inc` files, colour maps,
