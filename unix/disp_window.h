@@ -96,6 +96,12 @@ namespace pov_frontend
             /// Shows a rectangle of the window's own copy on the screen.
             virtual void Show(unsigned int x, unsigned int y, unsigned int w, unsigned int h) = 0;
 
+            /// Waits until the window system has dealt with everything sent to it so far. Called
+            /// after each frame of a real-time render, so that frames are not sent faster than
+            /// the window system takes them (over a network, they would pile up in the
+            /// connection). The default does nothing.
+            virtual void Sync() {}
+
             /// Takes the next waiting event, without waiting for one.
             virtual Event NextEvent() = 0;
 
@@ -110,9 +116,12 @@ namespace pov_frontend
     /// The window belongs to that backend and not to a display, so it stays open while an
     /// animation makes a new display for every frame.
     ///
-    /// Still to come, and allowed for here: frames of a real-time render taken from a frame
-    /// mailbox on the main thread (they would enter through PutPicture()), and pixels wider
-    /// than 8 bits.
+    /// The frames of a real-time render (`+RTR`) do not come as draw calls: the display takes
+    /// them from the render's frame mailbox on the main thread, the newest finished frame each
+    /// time it looks, and drops the ones it had no time for. The `+SM` buffer is then written
+    /// from here too, on the main thread.
+    ///
+    /// Still to come, and allowed for here: pixels wider than 8 bits.
     class UnixWindowDisplay final : public UnixDisplay
     {
         public:
@@ -134,6 +143,14 @@ namespace pov_frontend
 
             static bool Connected() { return sBackend != nullptr; }
 
+            /// How long the main loop may wait between two looks at the window, in milliseconds:
+            /// short while the frames of a real-time render come in.
+            static int PollInterval();
+
+            /// Whether a real-time render is showing its frames in the window. A real-time render
+            /// is stopped when the window goes, as nothing else would show it or stop it.
+            static bool RealTimeRender() { return sRealTime; }
+
             UnixWindowDisplay(unsigned int w, unsigned int h, vfeSession *session, bool visible);
             virtual ~UnixWindowDisplay() override;
 
@@ -148,6 +165,9 @@ namespace pov_frontend
             virtual void DrawFilledRectangle(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8& colour) override;
             virtual void DrawPixelBlock(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2, const RGBA8 *colour) override;
             virtual void Clear() override;
+            virtual bool WantsFrameMailbox() override;
+            virtual void AttachFrameMailbox(const shared_ptr<pov_base::FrameMailbox>& mailbox) override;
+            virtual void SharedBufferUnmapping() override;
 
             // called on the main thread
             virtual bool HasWindow() override;
@@ -165,6 +185,16 @@ namespace pov_frontend
             /// Image coordinate to picture coordinate.
             unsigned int ToPictureX(unsigned int x) const;
             unsigned int ToPictureY(unsigned int y) const;
+
+            /// Takes the newest frame of a real-time render, if one has been finished since the
+            /// last, into the picture and the `+SM` buffer. Main thread.
+            /// @return whether there was one
+            bool TakeFrame();
+            /// Puts a whole frame (`m_Frame`) into the picture. Call with `m_Mutex` held.
+            void PutFrame();
+            /// Whether frames of a real-time render are expected (a mailbox is attached and has
+            /// not been let go after its closing). Main thread.
+            bool RealTime();
 
             /// Makes sure the window is open and has this display's size. Main thread.
             bool EnsureWindow();
@@ -184,6 +214,7 @@ namespace pov_frontend
             static unsigned long sShownSerial;      ///< main thread only: the display last shown in the window
             static std::string sTitle;              ///< main thread only
             static std::atomic<unsigned long> sNextSerial;
+            static std::atomic<bool> sRealTime;     ///< a display has a mailbox it has not let go yet
 
             const unsigned long m_Serial;
             unsigned int m_PictureWidth;            ///< size of the picture and of the window
@@ -198,6 +229,13 @@ namespace pov_frontend
             std::vector<unsigned short> m_Count;    ///< scaled picture only: image pixels averaged into each picture pixel
             bool m_Dirty;
             unsigned int m_DirtyX1, m_DirtyY1, m_DirtyX2, m_DirtyY2;  ///< inclusive, in picture coordinates
+            shared_ptr<pov_base::FrameMailbox> m_Mailbox;   ///< attached on the frontend thread, used on the main thread
+
+            std::vector<unsigned char> m_Frame;     ///< main thread only: a frame at image size, 4 bytes per pixel
+            std::vector<unsigned int> m_Sum;        ///< main thread only, scaled picture: sums for PutFrame()
+
+            std::mutex m_SharedMutex;               ///< held while a frame is written into the `+SM` buffer
+            bool m_SharedOpen;                      ///< guarded by m_SharedMutex: the `+SM` buffer may be written
     };
 }
 
