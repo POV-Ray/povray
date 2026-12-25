@@ -308,7 +308,9 @@ void Post_Pigment(PIGMENT *Pigment, bool* pHasFilter)
 
     hasFilter = false;
 
-    if (!Pigment->colour.TransmittedColour().IsNearZero(EPSILON))
+    // NB: We test filter and transmit themselves rather than the light the colour lets through, as a filtering
+    // entry of a blend map may be black while the blend between it and its neighbour is not.
+    if ((fabs(Pigment->colour.filter()) > EPSILON) || (fabs(Pigment->colour.transm()) > EPSILON))
     {
         hasFilter = true;
     }
@@ -338,7 +340,7 @@ void ColourBlendMap::Post(bool& rHasFilter)
 {
     for(Vector::const_iterator i = Blend_Map_Entries.begin(); i != Blend_Map_Entries.end(); i++)
     {
-        if (!i->Vals.TransmittedColour().IsNearZero(EPSILON))
+        if ((fabs(i->Vals.filter()) > EPSILON) || (fabs(i->Vals.transm()) > EPSILON))
         {
             rHasFilter = true;
             break;
