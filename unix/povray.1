@@ -163,8 +163,8 @@ integers in native byte order (version 1, width, height, pixels written, pixels
 read), then width\(muheight pixels of 8-bit red, green, blue and alpha, top row
 first. The file is created or grown as needed and kept after the render; the
 reading program deletes it. Also works with the display off (\fB\-D\fP): then no
-preview is shown and only the file is written. The file is subject to the I/O
-restrictions like any output file. \fB+SM\fP without a file name is an error;
+preview is shown and only the file is written. \fB+SM\fP without a file name
+is an error;
 \fBShared_Memory_File=\fP with an empty value turns the option off.
 .TP
 \fBUD\fP or \fBDraw_Vistas\fP=\fIbool\fP
@@ -304,6 +304,15 @@ In \fBPOV-Ray\fP 3.7 the format of these configuration files has changed,
 and no backward compatibility is retained with the configuration files
 in \fBPOV-Ray\fP 3.5. See the documentation for further details and
 examples of I/O Restriction settings.
+.LP
+In this version only the shell\-out part of these settings takes effect:
+the \fB[Shellout Security]\fP setting decides whether shell\-out commands
+such as \fBPost_Frame_Command\fP may be run. The \fB[File I/O Security]\fP
+setting and the \fB[Permitted Paths]\fP list are read but not enforced, so
+\fBPOV\-Ray\fP reads and writes any file that the user running it may read
+or write. Do not rely on them to protect a machine from a scene file that is
+not trusted; use the means of the operating system for that, such as
+a separate user account, file permissions, a container or a virtual machine.
 
 .SH SEE ALSO
 kill(1) and Full documentation at:

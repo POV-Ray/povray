@@ -459,11 +459,11 @@ Additional POV-Ray specific options are:
     specifying the debugging and/or profiling mode described above.
 
 --disable-io-restrictions
-    disables all file input/output restrictions, meaning that POV-Ray will
-    never try to check whether it is allowed or not to perform file and/or
-    shellout operations.  For more details about I/O restrictions, please
-    refer to chapter 1 of the documentation.  Use this option at your own
-    risk.
+    compiles the checks of the file input/output restrictions out.  It does
+    not change the shellout checks, which always follow the [Shellout
+    Security] setting of povray.conf.  In this version the file
+    restrictions are not enforced in any case (see the note at the top of
+    povray.conf), so the option makes no difference to what POV-Ray does.
 
 COMPILED_BY="your name <email@address>"
     this option is highly recommended when configuring the source package.
