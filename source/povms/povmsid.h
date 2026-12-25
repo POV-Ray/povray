@@ -424,6 +424,9 @@ enum
 
     kPOVAttrib_RenderBlockSize       = 'RBSi',
 
+    kPOVAttrib_RealTimeFrameRate     = 'RTRf', // most frames a second of a real-time render (+RTRF); 0 for no limit
+    kPOVAttrib_RealTimeRenderAhead   = 'RTRh', // whether a real-time frame is rendered ahead of its time (+RTRA)
+
     kPOVAttrib_MaxImageBufferMem     = 'MIBM', // [JG] for file backed image
 
     kPOVAttrib_SharedMemory          = 'ShaM', // shared display buffer file (+SM), see vfe::vfeDisplayBufferHeader

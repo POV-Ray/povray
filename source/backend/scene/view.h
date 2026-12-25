@@ -44,6 +44,7 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <chrono>
 #include <condition_variable>
 #include <list>
 #include <memory>
@@ -75,10 +76,19 @@ using namespace pov_base;
 class RTRData final
 {
     public:
-        RTRData(ViewData& v, int mrt);
+        /// @param[in]  v           The view that is rendered.
+        /// @param[in]  mrt         The number of render threads.
+        /// @param[in]  frameRate   The most frames to complete in a second; zero or less for no limit.
+        /// @param[in]  renderAhead With a limit on the frame rate: `true` to render each frame as soon as
+        ///                         the one before it has been handed to the display, and to hold it back
+        ///                         until it is due; `false` to hand each frame over as soon as it is
+        ///                         complete, and to hold back the start of the next one instead.
+        RTRData(ViewData& v, int mrt, double frameRate, bool renderAhead);
         ~RTRData();
 
         /// wait for other threads to complete the current frame. returns the new camera if it's to change.
+        /// with a limit on the frame rate, the thread that completes the frame also waits here,
+        /// keeping the others with it, until the frame is due.
         const Camera *CompletedFrame();
         /// the render is being stopped: release the threads waiting for the current frame to
         /// complete, and don't make any thread wait from here on.
@@ -109,6 +119,17 @@ class RTRData final
         /// used to limit the rate of progress messages when a mailbox is used
         Timer progressTimer;
         POV_LONG lastProgressTime;
+        /// the least time from one frame to the next; zero for no limit on the frame rate
+        std::chrono::steady_clock::duration frameInterval;
+        /// see the constructor
+        bool renderAhead;
+        /// when the frame in progress is due; means nothing until frameDueKnown is set
+        std::chrono::steady_clock::time_point frameDue;
+        bool frameDueKnown;
+        /// set while the thread that completed a frame keeps all of them waiting until it is due
+        bool holdingFrame;
+
+        bool HoldFrame(std::unique_lock<std::mutex>& lock);
 };
 
 /**
