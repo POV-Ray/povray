@@ -832,7 +832,7 @@ void Fractal::Allocate_Iteration_Stack(DBL **IStack, int Len)
     Free_Iteration_Stack(IStack);
     if (Len == 0)
         return ;
-    const int len = (Len + 1) * sizeof(DBL);
+    const size_t len = (static_cast<size_t>(Len) + 1) * sizeof(DBL);
     for (int i = 0 ; i < 4 ; i++)
         IStack [i] = reinterpret_cast<DBL *>(POV_MALLOC(len, "fractal iteration stack"));
 }
