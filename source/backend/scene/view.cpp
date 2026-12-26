@@ -921,8 +921,8 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     viewData.SetNextRectangle(*blockskiplist, nextblock);
 
-    // render thread count
-    int maxRenderThreads = renderOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1);
+    // render thread count (with less than one thread no pixel would be rendered, and an empty image reported as a success)
+    int maxRenderThreads = max(1, renderOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1));
 
     viewData.realTimeRaytracing = renderOptions.TryGetBool(kPOVAttrib_RealTimeRaytracing, false); // TODO - experimental code
     if (viewData.realTimeRaytracing)
