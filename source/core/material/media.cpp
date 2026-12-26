@@ -551,16 +551,20 @@ void MediaFunction::ComputeMediaSampleInterval(LitIntervalVector& litintervals, 
     }
     else // Choose intervals according to the specified ratio.
     {
+        // The ratio shares the samples between lit and unlit intervals; outside 0..1 one of the weights below would be
+        // negative and its sample count a negative value converted to size_t.
+        DBL ratio = max(0.0, min(1.0, (DBL)media->Ratio));
+
         sum = 0.0;
 
         for(i = 0; i < litintervals.size(); i++)
-            sum += ((litintervals[i].lit) ? (media->Ratio) : (1.0 - media->Ratio));
+            sum += ((litintervals[i].lit) ? (ratio) : (1.0 - ratio));
 
         remaining = intervals;
 
         for(i = 0; i < litintervals.size(); i++)
         {
-            weight = ((litintervals[i].lit) ? (media->Ratio) : (1.0 - media->Ratio));
+            weight = ((litintervals[i].lit) ? (ratio) : (1.0 - ratio));
             n = size_t(weight / sum * (DBL)intervals) + 1;
             r = remaining - litintervals.size() + i + 1;
 
