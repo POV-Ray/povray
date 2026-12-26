@@ -922,6 +922,8 @@ void SpindleTorus::Compute_BBox()
 
 bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DBL h2, DBL r1, DBL r2) const
 {
+    // P and D are in the torus's own (unscaled) space, so no world-space distance limit such as MAX_DISTANCE may be
+    // applied to k here: for a torus scaled down, k is many times the world distance and the torus would vanish.
     DBL a, b, c, d;
     DBL u, v, k, r, h;
 
@@ -941,7 +943,7 @@ bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DB
         u = P[X] + k * D[X];
         v = P[Z] + k * D[Z];
 
-        if ((k > EPSILON) && (k < MAX_DISTANCE))
+        if (k > EPSILON)
         {
             r = u * u + v * v;
 
@@ -958,7 +960,7 @@ bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DB
         u = P[X] + k * D[X];
         v = P[Z] + k * D[Z];
 
-        if ((k > EPSILON) && (k < MAX_DISTANCE))
+        if (k > EPSILON)
         {
             r = u * u + v * v;
 
@@ -987,7 +989,7 @@ bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DB
 
             k = (-b + d) / a;
 
-            if ((k > EPSILON) && (k < MAX_DISTANCE))
+            if (k > EPSILON)
             {
                 h = P[Y] + k * D[Y];
 
@@ -999,7 +1001,7 @@ bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DB
 
             k = (-b - d) / a;
 
-            if ((k > EPSILON) && (k < MAX_DISTANCE))
+            if (k > EPSILON)
             {
                 h = P[Y] + k * D[Y];
 
@@ -1022,7 +1024,7 @@ bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DB
 
             k = (-b + d) / a;
 
-            if ((k > EPSILON) && (k < MAX_DISTANCE))
+            if (k > EPSILON)
             {
                 h = P[Y] + k * D[Y];
 
@@ -1034,7 +1036,7 @@ bool Torus::Test_Thick_Cylinder(const Vector3d& P, const Vector3d& D, DBL h1, DB
 
             k = (-b - d) / a;
 
-            if ((k > EPSILON) && (k < MAX_DISTANCE))
+            if (k > EPSILON)
             {
                 h = P[Y] + k * D[Y];
 
