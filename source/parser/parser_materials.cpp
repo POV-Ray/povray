@@ -1733,7 +1733,16 @@ void Parser::Parse_Pattern (PATTERN_T *New, BlendMapTypeId TPat_Type)
             {
                 Error("accuracy can only be used with normal patterns.");
             }
-            NormalPart(New)->Delta = Parse_Float();
+            {
+                // The accuracy divides the bump amount (Perturb_Normal), and it is stored as a single-precision float.
+                DBL accuracy = Parse_Float();
+                if (!(accuracy >= std::numeric_limits<SNGL>::min()))
+                {
+                    Warning("Normal 'accuracy' is not positive (or too small). Using 0.02 (default).");
+                    accuracy = 0.02;
+                }
+                NormalPart(New)->Delta = accuracy;
+            }
         END_CASE
 
         CASE (SOLID_TOKEN)
