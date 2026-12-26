@@ -1079,7 +1079,9 @@ void Sor::Compute_Sor(Vector2d *P, RenderStatistics& stats)
         {
             if ((r[n] >= y[0]) && (r[n] <= y[1]))
             {
-                x[n] = sqrt(r[n] * (r[n] * (r[n] * A + B) + C) + D);
+                // Where the spline dips to (or, by rounding, just below) zero radius, r^2 is negative:
+                // its square root would be NaN and spoil the bounding cylinder, losing the whole segment.
+                x[n] = sqrt(max(0.0, r[n] * (r[n] * (r[n] * A + B) + C) + D));
             }
         }
 
