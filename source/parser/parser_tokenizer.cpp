@@ -532,7 +532,18 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                             for (i=0; i <= a->maxDim; i++)
                             {
                                 Parse_Square_Begin();
-                                val=Parse_Float();
+                                {
+                                    // A subscript is an expression of its own: an uninitialized array element
+                                    // in it is an error even while an assignment target or the operand of an
+                                    // `#ifdef` is being read.
+                                    bool oldLValueOk = LValue_Ok;
+                                    bool oldInsideIfdef = Inside_Ifdef;
+                                    LValue_Ok = false;
+                                    Inside_Ifdef = false;
+                                    val=Parse_Float();
+                                    LValue_Ok = oldLValueOk;
+                                    Inside_Ifdef = oldInsideIfdef;
+                                }
                                 k=(int)(val + EPSILON);
 
                                 if ((k < 0) || (val < -EPSILON))
