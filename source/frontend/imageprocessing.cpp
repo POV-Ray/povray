@@ -199,6 +199,13 @@ UCS2String ImageProcessing::WriteImage(POVMS_Object& ropts, POVMSInt frame, int 
 
         Image::Write(imagetype, imagefile.get(), image.get(), wopts);
 
+        // what the file format code has written may still sit in the C library's buffer; an error in
+        // handing it to the system (a full disk, for one) would otherwise go unnoticed when the stream
+        // is closed, and an empty or truncated file be reported as a success
+        imagefile->flush();
+        if (!*imagefile)
+            throw POV_EXCEPTION(kFileDataErr, std::string("Cannot write output file '") + UCS2toASCIIString(filename) + "'.");
+
         return filename;
     }
     else
