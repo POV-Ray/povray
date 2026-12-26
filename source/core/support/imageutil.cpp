@@ -333,7 +333,9 @@ DBL image_pattern(const Vector3d& EPoint, const ImagePattern* pPattern)
     else
         image_colour_at(image, xcoor, ycoor, colour, &index); // TODO ALPHA - we should decide whether we prefer premultiplied or non-premultiplied alpha
 
-    if((index == -1) || image->Use)
+    // use_index (like no use_... at all) takes the palette index of an indexed image; only use_colour and use_alpha
+    // take the colour.
+    if((index == -1) || ((image->Use != USE_NONE) && (image->Use != USE_INDEX)))
     {
         if(image->Use == USE_ALPHA)
         {
