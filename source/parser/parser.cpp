@@ -1344,6 +1344,9 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
     EXPECT
         CASE2 (MESH_TOKEN, MESH2_TOKEN)
             Cam.Meshes.push_back(Parse_Mesh());
+            // NB an object identifier given in place of the mesh's content may be any kind of object
+            if (dynamic_cast<Mesh *>(Cam.Meshes.back()) == nullptr)
+                Error("The object given to a mesh camera is not a mesh.");
         END_CASE
 
         OTHERWISE
@@ -1394,8 +1397,9 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
             int P2v(mesh->Data->UVCoords[tr->UV2][V] * 10);
             int P3v(mesh->Data->UVCoords[tr->UV3][V] * 10);
 
-            int minU = min(min(P1u, min(P2u, P3u)), 9);
-            int minV = min(min(P1v, min(P2v, P3v)), 9);
+            // NB UV co-ordinates below 0 are legal in a mesh; the part of a face that lies there is in no cell
+            int minU = max(min(min(P1u, min(P2u, P3u)), 9), 0);
+            int minV = max(min(min(P1v, min(P2v, P3v)), 9), 0);
             int maxU = min(max(P1u, max(P2u, P3u)), 9);
             int maxV = min(max(P1v, max(P2v, P3v)), 9);
 
