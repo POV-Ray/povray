@@ -852,13 +852,15 @@ void ProcessFontFile(TrueTypeFont* ffile)
             hmtx_table_offset = Table.offset;
     }
 
-    if (ffile->info->cmap_table_offset == 0 || ffile->info->glyf_table_offset == 0 ||
-        head_table_offset == 0 || loca_table_offset == 0 ||
+    // A font without these two tables holds no TrueType outlines; the code below would read other data as such.
+    if (ffile->info->glyf_table_offset == 0 || loca_table_offset == 0)
+        throw POV_EXCEPTION(kFileDataErr, "Font file holds no TrueType outlines (OpenType fonts with CFF outlines are not supported).");
+
+    if (ffile->info->cmap_table_offset == 0 ||
+        head_table_offset == 0 ||
         hhea_table_offset == 0 || hmtx_table_offset == 0 ||
         maxp_table_offset == 0)
-    {
-// TODO MESSAGE    throw POV_EXCEPTION(kFileDataErr, "Invalid TrueType font headers in %s", ffile->filename.c_str());
-    }
+        throw POV_EXCEPTION(kFileDataErr, "Invalid TrueType font headers.");
 
     ProcessHeadTable(ffile, head_table_offset);  /* Need indexToLocFormat */
     if ((ffile->info->indexToLocFormat != 0 && ffile->info->indexToLocFormat != 1) ||
@@ -1874,7 +1876,7 @@ GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index,
                         Debug_Info("readflags ERROR: i >= n (%d > %d)\n", i, n);
                     }
 #endif
-                    if (i<n)      /* hack around a bug that is trying to write too many flags */
+                    if (i + 1 < n)  /* hack around a bug that is trying to write too many flags */
                         ttglyph->flags[i + 1] = ttglyph->flags[i];
                 }
             }
