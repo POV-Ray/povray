@@ -7021,6 +7021,17 @@ void Parser::Parse_Global_Settings()
                     sceneData->mediaPhotonMap.minGatherRad = Allow_Float(-1.0);
                     Parse_Comma();
                     sceneData->mediaPhotonMap.minGatherRadMult = Allow_Float(1.0);
+                    // The multipliers scale the gather radius, which divides the gathered light: 0 gives 0/0.
+                    if (!(sceneData->surfacePhotonMap.minGatherRadMult > 0.0))
+                    {
+                        Warning("Photons radius multiplier must be positive. Using 1 (default).");
+                        sceneData->surfacePhotonMap.minGatherRadMult = 1.0;
+                    }
+                    if (!(sceneData->mediaPhotonMap.minGatherRadMult > 0.0))
+                    {
+                        Warning("Photons media radius multiplier must be positive. Using 1 (default).");
+                        sceneData->mediaPhotonMap.minGatherRadMult = 1.0;
+                    }
                 END_CASE
 
                 CASE(SPACING_TOKEN)
