@@ -1121,10 +1121,11 @@ void PhotonMediaFunction::DepositMediaPhotons(MathColour& colour, MediaVector& m
     for(MediaIntervalVector::iterator i(mediaintervals.begin()); i != mediaintervals.end(); i++)
     {
         DBL mediaSpacingFactor;
+        DBL steps; // computed in floating point: a long interval can need more steps than an int holds
 
         if(!threadData->photonSourceLight->Parallel)
         {
-            minsamples=(int)
+            steps =
                 ((*i).ds /
                 (threadData->photonSpread *
                 threadData->photonDepth *
@@ -1132,13 +1133,14 @@ void PhotonMediaFunction::DepositMediaPhotons(MathColour& colour, MediaVector& m
         }
         else
         {
-            minsamples=(int)
+            steps =
                 ((*i).ds /
                 (threadData->photonSpread *
                 sceneData->photonSettings.mediaSpacingFactor));
         }
-        if (minsamples<=sceneData->photonSettings.maxMediaSteps)
+        if (steps <= sceneData->photonSettings.maxMediaSteps)
         {
+            minsamples = (int)steps;
             // all's well
             mediaSpacingFactor = sceneData->photonSettings.mediaSpacingFactor;
         }
