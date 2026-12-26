@@ -4724,6 +4724,9 @@ void Parser::Parse_Mesh2 (Mesh* Object)
             END_CASE
         END_EXPECT
 
+        // A face takes one texture index or three; with two, the third would be read as -1 at render time.
+        if (Triangles[i].Texture2 >= 0 && Triangles[i].Texture3 < 0)
+            Error("Mesh2 face has two texture indices; give one or three.");
     }
 
     Parse_End();
