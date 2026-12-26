@@ -817,8 +817,10 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
                 unsigned int *up = &camera.U_Xref[min((unsigned int) (u * 10), 9U)][0];
                 unsigned int *vp = &camera.V_Xref[min((unsigned int) (v * 10), 9U)][0];
 
-                for (unsigned int idx = 0, intersection = *vp & *up; idx < count && found == false; idx++, intersection = *++vp & *++up)
+                for (unsigned int idx = 0; idx < count && found == false; idx++)
                 {
+                    // NB each column holds `count` words; nothing beyond them may be read
+                    unsigned int intersection = vp[idx] & up[idx];
                     if (intersection != 0)
                     {
                         // there is at least one face that falls within the intersection of the two columns
@@ -849,7 +851,7 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
 
                                 // we use the one normal for any location on the face, unless smooth is set
                                 ray.Direction = Vector3d(mesh->Data->Normals[tr->Normal_Ind]);
-                                if (camera.Smooth)
+                                if (camera.Smooth && tr->Smooth)
                                     mesh->Smooth_Mesh_Normal(ray.Direction, tr, ray.Origin);
 
                                 found = true;
