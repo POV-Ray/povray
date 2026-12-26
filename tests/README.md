@@ -29,6 +29,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |
 | `tests_shapes.cpp` | the intersections that shapes report for a ray (`core/shape`): a wall too close to the start of the ray does not hide the walls behind it |
 | `tests_povms.cpp` | how long a POVMS request waits for its reply |
+| `tests_renderfrontend.cpp` | `pov_frontend::RenderFrontendBase`: the state of a view when a pause or a resume meets a front end that is behind with its messages |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
 | `windows_hooks.cpp` | not tests: stand-ins for the memory functions and the video capture that POV-Ray for Windows supplies to the libraries; empty on other platforms |
 

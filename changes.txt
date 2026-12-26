@@ -823,6 +823,11 @@ Miscellaneous:
     such a job at once: a Stop on a job held between two steps used to wait
     for ever.
 
+  - A Pause could leave a render standing still for good, with no message, if
+    the finished parts of the picture were being written more than ten seconds
+    behind the render, for example to a slow network folder: the Pause was
+    reported as failed, and the Resume was then refused.
+
   - Windows: a Pause or Resume asked for at the moment the render window of an
     animation's next frame was being made left the program not answering for
     three seconds, after which the request was dropped. It now takes effect at
