@@ -4510,10 +4510,12 @@ void Parser::Parse_Cond_Param2(DBL *V1,DBL *V2)
 
 void Parser::Inc_CS_Index()
 {
-    if (++CS_Index >= COND_STACK_SIZE)
+    // NB the index must stay inside the stack when the error is raised: the clean-up walks the stack up to it
+    if (CS_Index + 1 >= COND_STACK_SIZE)
     {
         Error("Too many nested conditionals or macros.");
     }
+    ++CS_Index;
     Cond_Stack[CS_Index].Cond_Type = BUSY_COND;
     Cond_Stack[CS_Index].Macro_File = nullptr;
     Cond_Stack[CS_Index].Macro_Return_Name = nullptr;
