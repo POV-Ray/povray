@@ -292,8 +292,9 @@ OStream::~OStream()
 
 OStream& OStream::flush()
 {
-    if (f != nullptr)
-        fflush(f);
+    // a write error may show only now, when the C library hands its buffer to the system
+    if ((f != nullptr) && (fflush(f) != 0))
+        fail = true;
     return *this;
 }
 
