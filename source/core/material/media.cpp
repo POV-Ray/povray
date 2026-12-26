@@ -37,6 +37,7 @@
 #include "core/material/media.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/lighting/lightsource.h"
 #include "core/lighting/photons.h"
@@ -465,8 +466,9 @@ void MediaFunction::ComputeMediaAdaptiveSampling(MediaVector& medias, LightSourc
             // remains constant throughout the entire sub-interval.
             for (int iChannel = 0; iChannel < Result.channels; ++iChannel)
             {
+                // (1 - exp(-x)) / x, computed with expm1 so that a very small x gives 1 rather than 0
                 if (ODResult[iChannel] != 0.0)
-                    Result[iChannel] *= (1.0 - exp(-ODResult[iChannel] * dd)) / (ODResult[iChannel] * dd);
+                    Result[iChannel] *= -std::expm1(-ODResult[iChannel] * dd) / (ODResult[iChannel] * dd);
             }
             i->te += Result;
 
