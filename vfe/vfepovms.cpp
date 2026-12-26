@@ -37,6 +37,8 @@
 
 #include "vfe.h"
 
+#include <set>
+
 #include "povms/povmscpp.h"
 
 // this must be the last file included
@@ -216,13 +218,37 @@ SysQNode *vfe_POVMS_Sys_AddressToQueue (POVMSAddress Addr)
   return (reinterpret_cast<SysQNode *>(Addr)) ;
 }
 
+// The queues that are open at the moment. A POVMS address is the address of its queue, and a message
+// can be on its way to a queue that the owner has closed in the meantime (typically a reply that comes
+// after the thread that asked has given up waiting and ended); such an address must not be used.
+struct OpenQueueList
+{
+  boost::mutex          m_Mutex ;
+  std::set<SysQNode *>  m_Queues ;
+} ;
+
+static OpenQueueList& OpenQueues (void)
+{
+  // deliberately never destroyed: threads may still send messages while the program exits
+  static OpenQueueList *list = new OpenQueueList ;
+  return (*list) ;
+}
+
 SysQNode *vfe_POVMS_Sys_QueueOpen (void)
 {
-  return (new SysQNode) ;
+  SysQNode *SysQ = new SysQNode ;
+  boost::mutex::scoped_lock lock (OpenQueues().m_Mutex) ;
+  OpenQueues().m_Queues.insert (SysQ) ;
+  return (SysQ) ;
 }
 
 void vfe_POVMS_Sys_QueueClose (SysQNode *SysQ)
 {
+  {
+    // once this lock is released no sender can be using the queue, nor find it any more
+    boost::mutex::scoped_lock lock (OpenQueues().m_Mutex) ;
+    OpenQueues().m_Queues.erase (SysQ) ;
+  }
   delete SysQ ;
 }
 
@@ -230,6 +256,10 @@ int vfe_POVMS_Sys_QueueSend (SysQNode *SysQ, void *pData, int Len)
 {
   if (SysQ == nullptr)
     return (-1) ;
+  // the lock is held for the whole send, so that the queue cannot be closed while it is in use
+  boost::mutex::scoped_lock lock (OpenQueues().m_Mutex) ;
+  if (OpenQueues().m_Queues.count (SysQ) == 0)
+    return (-2) ;
   return (SysQ->Send (pData, Len)) ;
 }
 
