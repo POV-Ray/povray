@@ -2785,11 +2785,12 @@ ObjectPtr Parser::Parse_Julia_Fractal ()
     EXPECT
 
         CASE(MAX_ITERATION_TOKEN)
-            Object->Num_Iterations = (int)floor(Parse_Float());
-
-            if (Object->Num_Iterations <= 0)
             {
-                Object->Num_Iterations = 1;
+                // The iteration count sizes the iteration stacks, so it must fit in an int (and leave room for one more).
+                DBL iterations = floor(Parse_Float());
+                if (iterations >= std::numeric_limits<int>::max())
+                    Error("Julia fractal max_iteration is too large.");
+                Object->Num_Iterations = !(iterations >= 1) ? 1 : (int)iterations;
             }
         END_CASE
 
