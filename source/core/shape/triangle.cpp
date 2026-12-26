@@ -1354,15 +1354,21 @@ DBL SmoothTriangle::Calculate_Smooth_T(const Vector3d& IPoint, const Vector3d& P
     h=P2[Z]-P3[Z];
     i=P2[Z]-P1[Z];
 
+    // The tolerances below are relative to the triangle's size: the determinants are the components of the cross
+    // product of (IPoint-P1) and (P2-P3), so their squares scale with the product of those two squared lengths.
+    // A fixed EPSILON failed for every triangle with edges below about 0.003 units, and the texture came out flat.
+    // For a triangle of unit size the tolerance is the old EPSILON.
+    DBL dmTol = EPSILON * (a*a + d*d + g*g) * (b*b + e*e + h*h);
+
     dm1=a*e-d*b;
     dm2=a*h-g*b;
     dm3=d*h-g*e;
 
-    if(dm1*dm1<EPSILON)
+    if(!(dm1*dm1 > dmTol))
     {
-        if(dm2*dm2<EPSILON)
+        if(!(dm2*dm2 > dmTol))
         {
-            if(dm3*dm3 < EPSILON)
+            if(!(dm3*dm3 > dmTol))
             {
                 // all determinants too small
                 return 0.0;
@@ -1398,11 +1404,14 @@ DBL SmoothTriangle::Calculate_Smooth_T(const Vector3d& IPoint, const Vector3d& P
     b=Q[Y]-P1[Y];
     c=Q[Z]-P1[Z];
 
-    if(a*a<EPSILON)
+    // Relative to the length of Q-P1, as above.
+    DBL qTol = EPSILON * (a*a + b*b + c*c);
+
+    if(!(a*a > qTol))
     {
-        if(b*b<EPSILON)
+        if(!(b*b > qTol))
         {
-            if(c*c<EPSILON)
+            if(!(c*c > qTol))
                 t=0;
             else
                 t=(IPoint[Z]-P1[Z])/c;
