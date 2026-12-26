@@ -922,6 +922,10 @@ Miscellaneous:
     POV-Ray when the answer finally arrives: the scene now fails with the
     parse error "Operation timed out".
 
+  - A render that was stopped for more than ten seconds while a scene was
+    being parsed (with Ctrl-Z in a Unix shell, or because the computer went to
+    sleep) could fail with "Operation timed out" when it continued.
+
   - A start column greater than the end column (`+SC`/`+EC`), or a start row
     greater than the end row (`+SR`/`+ER`), is now refused with an error.
     Before, such a render could hang without responding to Ctrl-C, crash, or
