@@ -264,8 +264,9 @@ namespace Gif
         params.navail_bytes = params.nbits_left = 0;
 
         std::unique_ptr<UTINY[]> dstack (new UTINY [MAX_CODES + 1]);
-        std::unique_ptr<UTINY[]> suffix (new UTINY [MAX_CODES + 1]);
-        std::unique_ptr<UWORD[]> prefix (new UWORD [MAX_CODES + 1]);
+        // NB: The tables are cleared, so that a code a damaged file uses before defining it leads to colour zero.
+        std::unique_ptr<UTINY[]> suffix (new UTINY [MAX_CODES + 1] ());
+        std::unique_ptr<UWORD[]> prefix (new UWORD [MAX_CODES + 1] ());
         std::unique_ptr<UTINY[]> buf (new UTINY [width]);
 
         /* Initialize in case they forgot to put in a clear code.
@@ -363,6 +364,9 @@ namespace Gif
                  */
                 while (code >= params.newcodes)
                 {
+                    // a valid file never fills the stack; a damaged one may link its codes in a loop
+                    if (sp >= dstack.get() + MAX_CODES)
+                        throw POV_EXCEPTION(kFileDataErr, "Invalid GIF file (bad compressed data)");
                     *sp++ = suffix[code];
                     code = prefix[code];
                 }
