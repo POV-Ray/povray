@@ -1098,8 +1098,8 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                 case DIMENSION_SIZE_TOKEN:
                     Parse_Paren_Begin();
                     GET(ARRAY_ID_TOKEN)
-                    Parse_Comma();
                     a = reinterpret_cast<POV_ARRAY *>(*(Token.DataPtr));
+                    Parse_Comma();
                     i = (int)Parse_Float()-1;
                     if ((i < 0) || (i > a->maxDim))
                     {

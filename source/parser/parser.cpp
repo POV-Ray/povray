@@ -5814,7 +5814,7 @@ ObjectPtr Parser::Parse_Prism()
 
         case BEZIER_SPLINE :
 
-            if ((Object->Number & 3) != 0)
+            if ((Object->Number < 4) || ((Object->Number & 3) != 0))
             {
                 Error("Prism with Bezier splines must have four points per segment.");
             }
