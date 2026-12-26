@@ -241,6 +241,9 @@ ImageData *Parser::Parse_Image(int Legal, bool GammaCorrect)
             Parse_Comma();
             image->height = (SNGL)int(Parse_Float() + 0.5);
 
+            if ((image->width < 1) || (image->height < 1))
+                Error("The width and height of a function image must each be at least 1.");
+
             Get_Token();
             if (CurrentTrueTokenId() != LEFT_CURLY_TOKEN)
                 Found_Instead_Error("Missing { after", "expression");
