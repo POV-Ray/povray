@@ -579,7 +579,9 @@ UCS2 *Parser::Parse_Substr(bool pathname)
 
     Parse_Paren_End();
 
-    if(((l + d - 1) > UCS2_strlen(str)) || (l < 0) || (d < 0))
+    // NB positions start at 1; the test is written so that no sum can overflow
+    int len = UCS2_strlen(str);
+    if((l < 1) || (d < 0) || (d > len) || ((l - 1) > (len - d)))
         Error("Illegal parameters in substr.");
 
     New = reinterpret_cast<UCS2 *>(POV_MALLOC(sizeof(UCS2) * (d + 1), "temporary string"));
