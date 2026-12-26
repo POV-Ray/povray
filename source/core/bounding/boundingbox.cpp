@@ -152,7 +152,7 @@ void Destroy_BBox_Tree(BBOX_TREE *Node)
     {
         if(Node->Entries > 0)
         {
-            for(short i = 0; i < Node->Entries; i++)
+            for(int i = 0; i < Node->Entries; i++)
                 Destroy_BBox_Tree(Node->Node[i]);
 
             POV_FREE(Node->Node);

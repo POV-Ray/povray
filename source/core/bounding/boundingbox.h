@@ -173,7 +173,7 @@ struct BBox_Tree_Struct final
 {
     BBox_Tree_Struct **Node; // If node: children; if leaf: element
     BoundingBox BBox; // Bounding box of this node
-    short Entries;    // Number of sub-nodes in this node
+    int Entries;      // Number of sub-nodes in this node
     bool Infinite;    // Flag if node is infinite
 };
 
