@@ -37,7 +37,9 @@
 #include "frontend/renderfrontend.h"
 
 // Standard C++ header files
+#include <cstring>
 #include <memory>
+#include <string>
 
 // POV-Ray header files (base module)
 #include "base/builtinfiles.h"
@@ -94,6 +96,22 @@ static const int gStreamNumber[gStreamTypeUtilDataCount] =
     WARNING_STREAM,
     ALL_STREAM
 };
+
+/// Whether the value of a text stream file option is a switch rather than a file name.
+///
+/// The value is a switch if it is one of the words for "on" (or, with @p on false, for "off"), or an abbreviation
+/// of one, as accepted for other options. A longer value that merely starts with such a word, like
+/// `yesterday.txt`, is a file name.
+static bool IsStreamSwitch(const std::string& value, bool on)
+{
+    static const char* const words[2][4] = { { "off", "false", "no", "0" }, { "on", "true", "yes", "1" } };
+    for(int i = 0; i < 4; i++)
+    {
+        if((value.length() <= std::strlen(words[on ? 1 : 0][i])) && ProcessOptions::Matches(words[on ? 1 : 0][i], value.c_str()))
+            return true;
+    }
+    return false;
+}
 
 namespace Message2Console
 {
@@ -346,8 +364,12 @@ RenderFrontendBase::SceneId RenderFrontendBase::CreateScene(SceneData& shd, POVM
             if(obj.Exist(gStreamTypeUtilData[i]) == true)
             {
                 shd.streamnames[gStreamNumber[i]] = obj.GetUCS2String(gStreamTypeUtilData[i]);
-                if(ProcessOptions::IsTrue(UCS2toASCIIString(shd.streamnames[gStreamNumber[i]]).c_str()) == true)
+                // "on" selects the stream's default file name and "off" turns the file off; anything else is the name
+                std::string value(UCS2toASCIIString(shd.streamnames[gStreamNumber[i]]));
+                if(IsStreamSwitch(value, true))
                     shd.streamnames[gStreamNumber[i]] = ASCIItoUCS2String(gStreamDefaultFile[i]);
+                else if(IsStreamSwitch(value, false))
+                    shd.streamnames[gStreamNumber[i]].clear();
             }
         }
 
