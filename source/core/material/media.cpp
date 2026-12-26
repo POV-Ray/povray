@@ -744,6 +744,15 @@ bool MediaFunction::ComputeSpotLightInterval(const Ray &ray, const LightSource *
     DBL a, b, c, d, m, l, l1, l2, t, t1, t2, k1, k2, k3, k4;
     Vector3d V1;
 
+    // A falloff of 90 degrees or more lights the whole half-space (or more): there is no cone to cut the ray to, and
+    // the cone equations below break down (cos(falloff) is about 0). Use the whole ray, as for a point light.
+    if (Light->Falloff <= 1e-6)
+    {
+        *d1 = 0.0;
+        *d2 = MAX_DISTANCE;
+        return true;
+    }
+
     // Get cone's slope. Note that cos(falloff) is stored in Falloff!
     m = 1 / (Light->Falloff * Light->Falloff);
 
