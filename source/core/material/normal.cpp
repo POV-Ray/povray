@@ -802,6 +802,10 @@ void Perturb_Normal(Vector3d& Layer_Normal, const TNORMAL *Tnormal, const Vector
         {
             Vector2d UV_Coords;
 
+            // Without an intersection (a camera normal) there are no UV coordinates; leave the normal as it is.
+            if (Intersection == nullptr)
+                return;
+
             /* Don't bother warping, simply get the UV vect of the intersection */
             Intersection->Object->UVCoord(UV_Coords, Intersection);
             TPoint[X] = UV_Coords[U];
@@ -843,7 +847,8 @@ void Perturb_Normal(Vector3d& Layer_Normal, const TNORMAL *Tnormal, const Vector
 
             Layer_Normal.normalize();
 
-            Intersection->PNormal = Layer_Normal; /* -hdf- June 98 */
+            if ( Intersection )
+                Intersection->PNormal = Layer_Normal; /* -hdf- June 98 */
 
             return;
         }
