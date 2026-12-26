@@ -996,7 +996,11 @@ void CSG::Determine_Textures(Intersection *isect, bool hitinside, WeightedTextur
 {
     if(!children.empty())
     {
-        if(Type & CSG_DIFFERENCE_OBJECT)
+        // A difference whose first object is a plain object without a texture of its own takes the general path
+        // below, as the equivalent intersection does (the cutters are stored inverted, so a point on the first object's
+        // surface is inside them and gets their texture); before, its surface got no texture at all and rendered black.
+        if((Type & CSG_DIFFERENCE_OBJECT) &&
+           ((children[0]->Type & IS_COMPOUND_OBJECT) || (children[0]->Texture != nullptr)))
         {
             // For CSG Differences, use only the first object in the chain
             // (which is the first object in the POV file.  All other objects
