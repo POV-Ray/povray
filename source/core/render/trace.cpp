@@ -71,6 +71,10 @@ namespace pov
 
 #define SHADOW_TOLERANCE 1.0e-3
 
+/// Most continued rays (see TraceTicket::continuedRayDepth) followed on one path, on top of the trace levels.
+/// Chosen to stay well within a 2 MiB render-thread stack (the Windows size).
+const unsigned int kMaxContinuedRayDepth = 512;
+
 
 bool NoSomethingFlagRayObjectCondition::operator()(const Ray& ray, ConstObjectPtr object, double) const
 {
@@ -145,6 +149,16 @@ double Trace::TraceRay(Ray& ray, MathColour& colour, ColourChannel& transm, COLC
         return HUGE_VAL;
     }
 
+    // Continued rays (transmission without a change of medium) do not raise the trace level, and fully transparent
+    // surfaces keep the weight at 1, so neither test above ends a chain of them; each one is a level of recursion,
+    // and a long enough chain overflows the thread's stack. Give them a limit of their own.
+    if (continuedRay && (ray.GetTicket().continuedRayDepth >= kMaxContinuedRayDepth))
+    {
+        colour.Clear();
+        transm = 0.0;
+        return HUGE_VAL;
+    }
+
     if (maxDepth >= EPSILON)
         bestisect.Depth = maxDepth;
 
@@ -177,6 +191,8 @@ double Trace::TraceRay(Ray& ray, MathColour& colour, ColourChannel& transm, COLC
         ray.GetTicket().traceLevel++;
         ray.GetTicket().maxFoundTraceLevel = (unsigned int) max(ray.GetTicket().maxFoundTraceLevel, ray.GetTicket().traceLevel);
     }
+    else
+        ray.GetTicket().continuedRayDepth++;
 
     if(qualityFlags.media && (ray.IsPhotonRay() == true) && (ray.IsHollowRay() == true))
     {
@@ -208,6 +224,8 @@ double Trace::TraceRay(Ray& ray, MathColour& colour, ColourChannel& transm, COLC
 
     if(traceLevelIncremented)
         ray.GetTicket().traceLevel--;
+    else
+        ray.GetTicket().continuedRayDepth--;
     maxFoundTraceLevel = (unsigned int) max(maxFoundTraceLevel, ray.GetTicket().maxFoundTraceLevel);
 
     ray.GetTicket().radiosityImportanceQueried = oldRadiosityImportanceQueried;
