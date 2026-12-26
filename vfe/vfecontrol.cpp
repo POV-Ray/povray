@@ -302,6 +302,13 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   POVMSUtil_GetInt (&obj, kPOVAttrib_Width, &m_RenderWidth) ;
   POVMSUtil_GetInt (&obj, kPOVAttrib_Height, &m_RenderHeight) ;
 
+  // From here on the image size is held in unsigned numbers: a size of zero renders nothing, and a negative
+  // one would be taken as thousands of millions of pixels.
+  POVMSInt size;
+  if (((POVMSUtil_GetInt (&obj, kPOVAttrib_Width, &size) == kNoErr) && (size < 1)) ||
+      ((POVMSUtil_GetInt (&obj, kPOVAttrib_Height, &size) == kNoErr) && (size < 1)))
+    throw POV_EXCEPTION (kParamErr, "The image width and height must each be at least 1.");
+
   std::list<Path> libpaths;
   POVMS_Object ropts (obj) ;
   if (ropts.Exist (kPOVAttrib_LibraryPath))
