@@ -620,6 +620,8 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                               (DBL)(ffile->info->hmtx_table[ttf->glyph->myMetrics].lsb -
                                     ttf->glyph->header.xMin + kern_value_x) * funit_size;
             local_offset[Y] = total_offset[Y] + (DBL)kern_value_y * funit_size;
+            // The Z part of the offset steps each character back ("any extra translation between each character").
+            local_offset[Z] = total_offset[Z];
 
             /* Translate this glyph to its final position in the string */
             Compute_Translation_Transform(&Trans, local_offset);
