@@ -112,7 +112,9 @@ bool Sphere::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadD
         if(Intersect(New_Ray, Vector3d(0.0), 1.0, &Depth1, &Depth2))
         {
             Thread->Stats()[Ray_Sphere_Tests_Succeeded]++;
-            if((Depth1 > DEPTH_TOLERANCE) && (Depth1 < MAX_DISTANCE))
+            // The depths are still in the ellipsoid's own space, where its radius is 1 however large the object is.
+            // The limits are meant in the units of the ray as it was given, as for a sphere that is not an ellipsoid.
+            if((Depth1 > DEPTH_TOLERANCE * len) && (Depth1 < MAX_DISTANCE * len))
             {
                 IPoint = New_Ray.Evaluate(Depth1);
                 MTransPoint(IPoint, IPoint, Trans);
@@ -124,7 +126,7 @@ bool Sphere::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadD
                 }
             }
 
-            if((Depth2 > DEPTH_TOLERANCE) && (Depth2 < MAX_DISTANCE))
+            if((Depth2 > DEPTH_TOLERANCE * len) && (Depth2 < MAX_DISTANCE * len))
             {
                 IPoint = New_Ray.Evaluate(Depth2);
                 MTransPoint(IPoint, IPoint, Trans);
