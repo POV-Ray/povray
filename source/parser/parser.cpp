@@ -6456,6 +6456,17 @@ ObjectPtr Parser::Parse_Superellipsoid()
 
     /* The x component is e, the y component is n. */
 
+    // The exponents are divided into 2 below, and the powers are converted to int when evaluated, so a zero, negative
+    // or vanishingly small exponent breaks the shape; below about 1e-7 there is no visible difference anyway.
+    if (!(V1[X] >= 1e-6) || !(V1[Y] >= 1e-6))
+    {
+        Warning("Superellipsoid exponents must be positive; values below 1e-6 are raised to 1e-6.");
+        if (!(V1[X] >= 1e-6))
+            V1[X] = 1e-6;
+        if (!(V1[Y] >= 1e-6))
+            V1[Y] = 1e-6;
+    }
+
     Object->Power[X] = 2.0  / V1[X];
     Object->Power[Y] = V1[X] / V1[Y];
     Object->Power[Z] = 2.0  / V1[Y];
