@@ -6080,7 +6080,10 @@ inline float intp3_2(float t, float fa, float fb, float fc, float fd)
     return ((e * t + f) * t + b) * t + fb;
 }
 
-#define zmax(i,imax) (((i)<0)?(imax-1):((i) % (imax)))
+// Wrap a cell index into [0, imax). The indices are size_t, so a step to the left of cell 0 arrives here as SIZE_MAX,
+// not -1: do the wrap on a signed value (a plain (i)<0 test was never true, and SIZE_MAX % imax is the wrong cell
+// unless imax is a power of two).
+#define zmax(i,imax) ((size_t)((((POV_LONG)(i)) % ((POV_LONG)(imax)) + ((POV_LONG)(imax))) % ((POV_LONG)(imax))))
 
 DBL DensityFilePattern::EvaluateRaw(const Vector3d& EPoint, const Intersection *pIsection, const Ray *pRay, TraceThreadData *pThread) const
 {
