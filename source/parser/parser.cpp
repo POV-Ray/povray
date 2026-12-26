@@ -5397,6 +5397,17 @@ ObjectPtr Parser::Parse_Parametric(void)
         END_CASE
     END_EXPECT
 
+    if (Object->accuracy <= 0.0)
+    {
+        Warning("Parametric 'accuracy' is not positive. Using 0.001 (default).");
+        Object->accuracy = 0.001;
+    }
+    if (Object->max_gradient <= 0.0)
+    {
+        Warning("Parametric 'max_gradient' is not positive. Using 1 (default).");
+        Object->max_gradient = 1.0;
+    }
+
     Parse_Object_Mods(Object);
 
     if(PrecompFlag != 0)
