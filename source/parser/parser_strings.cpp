@@ -348,13 +348,29 @@ UCS2 *Parser::Parse_VStr(bool pathname)
     *(p++) = 'f';
     *p = '\0';
 
-    sprintf(temp4, temp3, Express[X]);
+    // A large field width or precision, or a very large value, does not fit the buffer; as in `str()`, %g is
+    // tried then, and "<invalid>" is the result if that does not fit either.
+    auto formatComponent = [&](DBL val)
+    {
+        int n;
+        p[-1] = 'f';
+        n = std::snprintf(temp4, sizeof(temp4), temp3, val);
+        if ((n < 0) || (n >= (int) sizeof(temp4)))
+        {
+            p[-1] = 'g';
+            n = std::snprintf(temp4, sizeof(temp4), temp3, val);
+            if ((n < 0) || (n >= (int) sizeof(temp4)))
+                strcpy(temp4, "<invalid>");
+        }
+    };
+
+    formatComponent(Express[X]);
     New = String_To_UCS2(temp4);       // add first component
 
     for(Terms = 1; Terms < Dim; Terms++)
     {
         New = UCS2_strcat(New, str);   // add separator
-        sprintf(temp4, temp3, Express[Terms]);
+        formatComponent(Express[Terms]);
         str2 = String_To_UCS2(temp4);
         New = UCS2_strcat(New, str2);  // add component
         POV_FREE(str2);
