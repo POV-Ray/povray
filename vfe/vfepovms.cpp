@@ -38,6 +38,7 @@
 #include "vfe.h"
 
 #include <condition_variable>
+#include <ctime>
 #include <mutex>
 #include <set>
 
@@ -273,6 +274,12 @@ void *vfe_POVMS_Sys_QueueReceive (SysQNode *SysQ, int *pLen, bool Blocking, bool
     return nullptr;
   }
   return (SysQ->Receive (pLen, Blocking)) ;
+}
+
+// the clock that the waiting time for a reply is measured by, in seconds
+long long vfe_POVMS_Sys_Timer (void)
+{
+  return (std::time (nullptr)) ;
 }
 
 POVMS_Sys_Thread_Type POVMS_GetCurrentThread (void)
