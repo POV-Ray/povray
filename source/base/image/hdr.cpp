@@ -196,6 +196,9 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
     if(sscanf(line, "%2[+-XY] %u %2[+-XY] %u\n", s1, &height, s2, &width) != 4)
         throw POV_EXCEPTION(kFileDataErr, "Bad HDR file header");
 
+    if((width == 0) || (height == 0))
+        throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (image has no pixels)");
+
     if(imagetype == Image::Undefined)
         imagetype = Image::RGBFT_Float;
 
