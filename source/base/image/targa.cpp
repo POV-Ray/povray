@@ -533,6 +533,9 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     psize  = tgaheader[16];
     orien  = tgaheader[17] & 0x20; /* Right side up ? */
 
+    if ((width == 0) || (height == 0))
+        throw POV_EXCEPTION(kFileDataErr, "Invalid targa file (image has no pixels)");
+
     cmsizB = (cmsiz+7)/8;
     psizeB = (psize+7)/8;
 

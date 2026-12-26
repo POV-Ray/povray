@@ -198,6 +198,9 @@ Image *Read(IStream *file, const ImageReadOptions& options)
     if(imagetype == ImageDataType::Undefined)
         imagetype = ImageDataType::RGBFT_Float; // TODO - A dedicated RGB_Float container would be more space efficient.
 
+    if((width == 0) || (height == 0))
+        throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (image has no pixels)");
+
     image = Image::Create(width, height, imagetype);
     // NB: HDR files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
