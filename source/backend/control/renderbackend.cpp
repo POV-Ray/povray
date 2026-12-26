@@ -500,6 +500,16 @@ void RenderBackend::StartParser(POVMS_Message& msg, POVMS_Message&, int)
         {
             SendSceneFailedResult(sid, e, msg.GetSourceAddress());
         }
+        // the frontend waits for this scene to become ready or to fail: a failure that is reported
+        // for the backend as a whole only (see below) would leave it waiting forever
+        catch(std::runtime_error& e)
+        {
+            SendSceneFailedResult(sid, e.what(), msg.GetSourceAddress());
+        }
+        catch(std::bad_alloc&)
+        {
+            SendSceneFailedResult(sid, kOutOfMemoryErr, msg.GetSourceAddress());
+        }
     }
     catch(pov_base::Exception& e)
     {
@@ -644,6 +654,17 @@ void RenderBackend::StartRender(POVMS_Message& msg, POVMS_Message&, int)
         catch(pov_base::Exception& e)
         {
             SendViewFailedResult(vid, e, msg.GetSourceAddress());
+        }
+        // the frontend waits for this view to finish or to fail: a failure that is reported for the
+        // backend as a whole only (see below) would leave it waiting forever, with a render that can
+        // no longer be stopped; the tasks the view has started already end when the frontend closes it
+        catch(std::runtime_error& e)
+        {
+            SendViewFailedResult(vid, e.what(), msg.GetSourceAddress());
+        }
+        catch(std::bad_alloc&)
+        {
+            SendViewFailedResult(vid, kOutOfMemoryErr, msg.GetSourceAddress());
         }
     }
     catch(pov_base::Exception& e)
