@@ -5899,6 +5899,13 @@ ObjectPtr Parser::Parse_Sphere()
 
     Object->Radius = Parse_Float();
 
+    // A negative radius gives an inverted bounding box, so the sphere was drawn only where bounding was off.
+    if (Object->Radius < 0.0)
+    {
+        Warning("Sphere radius is negative. Using its absolute value.");
+        Object->Radius = -Object->Radius;
+    }
+
     Object->Compute_BBox();
 
     Parse_Object_Mods(Object);
