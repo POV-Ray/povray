@@ -322,19 +322,26 @@ namespace vfePlatform
             // based on v3.6 XWIN_init_povray()
             if ((*iter).CmdOption != "")
             {
-                int oargc = *argc;
-                char **oargv = *argv;
-
-                // TODO: free those when no more needed
-                char **nargv = (char **)malloc((oargc + 1) * sizeof(char *));
-                int nargc = oargc;
-                for (int i = 0; i < nargc; i++)
+                // The options found are taken out of a copy of the command line, made once and handed back
+                // in place of the caller's argv. The copy is owned here and freed by the destructor.
+                if (*argv != m_argv_copy)
                 {
-                    nargv[i] = (char *)malloc(strlen(oargv[i]) + 1);
-                    strcpy(nargv[i], oargv[i]);
+                    int oargc = *argc;
+                    char **oargv = *argv;
+
+                    free_argv_copy();
+                    m_argv_copy = (char **)malloc((oargc + 1) * sizeof(char *));
+                    for (int i = 0; i < oargc; i++)
+                    {
+                        m_argv_copy[i] = (char *)malloc(strlen(oargv[i]) + 1);
+                        strcpy(m_argv_copy[i], oargv[i]);
+                    }
+                    m_argv_copy[oargc] = nullptr;
+                    *argv = m_argv_copy;
                 }
 
-                nargv[nargc] = nullptr;
+                int nargc = *argc;
+                char **nargv = *argv;
 
                 std::vector<string> CmdVariations;
                 boost::split(CmdVariations, (*iter).CmdOption, boost::is_any_of("|"));
@@ -381,6 +388,22 @@ namespace vfePlatform
             cerr << "  " << (*iter).Name << " = " << (*iter).Value << "(" << (*iter).CmdOption << ", " << (*iter).EnvVariable << ")" << endl;
 #endif
         }
+    }
+
+    UnixOptionsProcessor::~UnixOptionsProcessor()
+    {
+        free_argv_copy();
+    }
+
+    // frees the copy of the command line made by ProcessOptions(), what is left of it
+    void UnixOptionsProcessor::free_argv_copy(void)
+    {
+        if (m_argv_copy == nullptr)
+            return;
+        for (char **arg = m_argv_copy; *arg != nullptr; arg++)
+            free(*arg);
+        free(m_argv_copy);
+        m_argv_copy = nullptr;
     }
 
     // based on 3.x RemoveArgs() by Andreas Dilger
