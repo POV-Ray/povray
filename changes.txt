@@ -208,6 +208,16 @@ Changed Behaviour
     `wood`, keeps it. Scenes written with a v3.8 beta that relied on these
     settings being dropped need them undone by hand.
 
+  - A command-line or INI-file switch that no option can take is refused with
+    an error again ("Unknown switch"), as in v3.7. The v3.8 betas ignored such
+    a switch without a message. This affects a switch that takes no parameter
+    and is given one (`+Vx`), a switch that needs a parameter and has none
+    (`+W`), and on Windows, where `/` starts a switch as well, a path such as
+    `/b/dir/x.pov` given without quotes: it is read as the switch `/b` with a
+    parameter, and where the word used to be dropped and the render went on
+    without it, it is now refused. A command line or INI file that carried
+    such a switch unnoticed now stops with the error.
+
 
 New Features
 ------------
@@ -388,6 +398,10 @@ Reported via GitHub:
     part of. The boxes of paraboloids moved off their axis and of
     hyperboloids with a constant term other than 1 are corrected as well.
     Contributed by Matt Lawless.
+
+  - #373 ("v37/v38 photon interaction dropped with no_image qualified
+    object."): objects marked `no_image` receive photons again, as in v3.6, so
+    that an invisible lens casts its caustic.
 
 Miscellaneous:
 
@@ -609,6 +623,256 @@ Miscellaneous:
     which it entered that part of the tree, at the edge of the box around all
     objects (also for a ray nearly parallel to an axis), and for a ray that
     starts in a split plane and runs parallel to it.
+
+  - A render that runs out of memory while it is being started (many render
+    threads, little memory) now fails with "Out of memory" instead of
+    rendering to 100% and then hanging where it could not be stopped.
+
+  - When the system cannot start another render thread (many threads and
+    little memory, most often on 32-bit systems), POV-Ray now fails the render
+    with "Out of memory" instead of crashing.
+
+  - A write error at the end of an output image file (for example a full disk)
+    is now reported and fails the render; before, a small image could be lost
+    while POV-Ray reported success.
+
+  - A file look-up that takes longer than ten seconds to answer (for example
+    an include file on a network share that responds late) no longer crashes
+    POV-Ray when the answer finally arrives: the scene now fails with the
+    parse error "Operation timed out".
+
+  - A start column greater than the end column (`+SC`/`+EC`), or a start row
+    greater than the end row (`+SR`/`+ER`), is now refused with an error.
+    Before, such a render could hang without responding to Ctrl-C, crash, or
+    write an empty image and report success.
+
+  - A render thread count of zero or less (`+WT0`, `Work_Threads=0`) no longer
+    produces a black image reported as a success: the render now uses one
+    thread.
+
+  - A cancel (Ctrl-C on Unix) that arrives when the render has in fact just
+    finished no longer runs the `User_Abort_Command` on the finished job; the
+    job ends as the success it was.
+
+  - A render that is cancelled after its last pixel was rendered, while the
+    front end is still catching up (for example with a slow output directory),
+    now keeps its state file, so that `+C` completes the image without
+    rendering again. Before, neither the image nor the state file was left.
+
+  - On Unix, POV-Ray could abort with a `boost::lock_error` and exit code 134
+    when a signal (Ctrl-C, `kill`, `timeout`) reached it while it was exiting,
+    after the render had finished and the image had been written. The thread
+    that waits for signals is now ended before the program exits.
+
+  - Fixed a threading error in the reference count of the function virtual
+    machine: in scenes using user-defined functions (function patterns,
+    isosurfaces) rendered on several threads, memory could be written after it
+    had been freed when the scene was released at the end of a render.
+
+  - Fixed a crash when a user-defined function called itself more than 1,024
+    levels deep: the parse or render now stops with the error "Maximum
+    function evaluation recursion level reached".
+
+  - Fixed BMP and Radiance HDR image files that are cut short not being
+    refused: a run-length HDR file could crash POV-Ray, a run-length BMP file
+    made the parser run for ever, and other such files were read as complete
+    pictures. They now give an error, as v3.7 did for BMP files.
+
+  - Fixed a crash when a function image is given a width or height of zero
+    (`function 0, 0 { ... }` in an image map, bump map or height field); a
+    size below 1 is now a parse error.
+
+  - Fixed a percent sign in the text of `#warning`, or in the message of a
+    `#declare deprecated`, being treated as a format code: the text is now
+    printed as written, as in v3.7. Some such texts could crash the parser.
+
+  - `substr()` now refuses a start position of 0 (positions start at 1), which
+    used to return text from outside the string, and no longer crashes on a
+    very large start position.
+
+  - An OpenType font with CFF outlines given to `text` is now refused with an
+    error instead of crashing POV-Ray. Such fonts were never supported.
+
+  - TGA, BMP, GIF, Netpbm and HDR image files that give a width or height of 0
+    are now refused with an error; they used to crash POV-Ray.
+
+  - Fixed a macro being unable to call another macro whose body is larger than
+    64 KiB when both are defined in the same file ("Unable to file seek in
+    macro"). Such scenes worked in v3.7.
+
+  - Fixed a crash when an uninitialised array element is used as the subscript
+    of an assignment target or inside `#ifdef`; it is now reported as an
+    error.
+
+  - Fixed three faults in the mesh camera: a crash when a mesh used with
+    distribution 3 has UV co-ordinates below 0, a crash when the object given
+    is not a mesh, and reads outside the look-up table and the mesh's normals.
+
+  - Unix: fixed POV-Ray aborting at start-up when a section header in
+    povray.conf lacks its closing bracket; a warning naming the file and line
+    is printed instead.
+
+  - An image width or height below 1 (`+W0`, `+H-100`) is now refused when the
+    options are read. A negative value used to be taken as a size of thousands
+    of millions of pixels.
+
+  - Fixed `vstr()` overrunning its buffer when the field width or precision is
+    very large; such a component is now given in exponent form or as
+    `<invalid>`, as `str()` does.
+
+  - Fixed a crash on `function { "a", "b" }`, a read outside an array for a
+    Bezier `prism` with no points, and `dimension_size()` giving 0 when the
+    comma is left out.
+
+  - Fixed a buffer overrun in the GIF reader on files with damaged picture
+    data; such a file is now refused with an error.
+
+  - Fixed the text stream file options (`Debug_File`, `Fatal_File`,
+    `Render_File`, `Statistic_File`, `Warning_File`, `All_File` and their `+G`
+    switches): `off`, `false`, `no` or `0` now turn the file off instead of
+    writing to a file of that name, and a file name that merely starts with
+    `on`, `true`, `yes` or `1` (such as `yes.txt`) is no longer replaced by
+    the default name.
+
+  - A `normal` statement without a pattern type inside `#default`, as in
+    `#default { normal { bump_size 1.5 } }`, was rejected with "No normal type
+    given". It is accepted again, as in v3.7, and sets the value for the
+    normals that follow.
+
+  - A surface letting through less than `adc_bailout` of the light (a dark
+    filter, thick absorbing glass) cast a completely black shadow regardless
+    of the light source's brightness. Such shadows are computed in full again,
+    as in v3.7.
+
+  - A finish using `diffuse albedo` together with a `brilliance` other than 1
+    was rendered darker when used through a finish or texture identifier or as
+    the default finish than when written out in place. Both now give the same
+    result, as in v3.7.
+
+  - A sphere scaled unevenly into a very large ellipsoid (for example a
+    slightly flattened planet or ground) lost all intersections closer to the
+    viewer than about one millionth of its radius, showing noise or holes near
+    the camera. It renders as in v3.7 again.
+
+  - A pigment whose only transparency was `filter` on black colour map entries
+    cast a solid black shadow although it was see-through to the camera. It
+    casts the graded shadow of v3.7 again.
+
+  - A fog used through an identifier (`#declare F = fog {...}` ...
+    `fog { F }`) lost its turbulence. It is kept again, as in v3.7.
+
+  - A rainbow used through an identifier crashed the program (also in v3.7),
+    and its angle and width would have been wrong. Declared rainbows now work.
+
+  - A `background` colour with a filter component was darkened by the filter
+    when rendering without alpha channel (`background { rgbf <1,1,1,0.8> }`
+    came out dark grey). The filter is ignored there again, as in v3.7.
+
+  - A command-line or INI-file switch whose name begins like another switch's
+    could be silently ignored: `+EF0` and `+SF0` (a subset ending or starting
+    at frame 0) and `+RF` with a radiosity file name beginning with `i` or `o`
+    (e.g. `+RFoutput.rad`) had no effect. They work again as in v3.7. A switch
+    that no option accepts (e.g. `+B5`) is reported as an error again instead
+    of being ignored.
+
+  - An RGB TIFF input file with ordinary (unassociated) alpha was shown too
+    dark wherever it was partly transparent (the colour was multiplied by
+    alpha twice). Such files are read as in v3.7 again. Greyscale TIFF files
+    with unassociated alpha remain as in the earlier v3.8 betas.
+
+  - A binary PPM or PGM input file whose header lines end in CR LF (as written
+    in text mode on Windows) was read one byte off, giving wrong colours
+    without a message. Such files are read properly again, as in v3.7.
+
+  - Continuing (`+C`) a render that had been started with v3.7 produced an
+    image in which the part rendered by v3.7 was black. The part already
+    rendered is now kept.
+
+  - A `mesh2` face with exactly two texture indices (one or three are allowed)
+    is now refused with an error; it used to crash POV-Ray when rendered.
+
+  - A `parametric` whose `accuracy` or `max_gradient` is zero or negative no
+    longer crashes or renders without end: as for an isosurface, the default
+    value is used with a warning. A very small `accuracy` no longer crashes
+    either.
+
+  - A `superellipsoid` exponent of zero, a negative one, or one smaller than
+    1e-6 is now raised to 1e-6 with a warning; such shapes used to render
+    broken.
+
+  - A normal pattern with `accuracy 0` (or a negative or vanishingly small
+    value) no longer turns the object white: the default accuracy is used,
+    with a warning.
+
+  - A `sphere_sweep` no longer reports points inside a short, thick segment as
+    outside, which made holes appear in CSG cuts through such sweeps.
+
+  - A mesh clipped by another mesh no longer loses its triangles.
+
+  - A ray that passes through very many transparent surfaces with the same
+    medium on both sides no longer crashes POV-Ray: after 512 such surfaces it
+    ends as a ray does at `max_trace_level`.
+
+  - The `max_trace_level` in the `photons` block of `global_settings` is now
+    limited to 256, like the global `max_trace_level`, with a warning when a
+    larger value is given. A large value used to crash POV-Ray during the
+    photon pass.
+
+  - A parallel photon light pointing exactly along the z axis no longer turns
+    the whole picture white.
+
+  - A `julia_fractal` with a very large `max_iteration` no longer crashes
+    POV-Ray: the memory it needs is now asked for correctly, and a value too
+    large to handle is refused with an error.
+
+  - A camera `normal` that uses a `normal_map` no longer crashes POV-Ray. With
+    `uv_mapping`, which needs a surface, the camera normal leaves the view
+    undistorted.
+
+  - More than 32,767 objects with the same bounding box (for example copies
+    all placed at one point) are now drawn; they used to vanish, and 65,536
+    crashed POV-Ray.
+
+  - A photons `radius` multiplier of zero or below no longer turns the picture
+    white: the default of 1 is used, with a warning.
+
+  - A sphere with a negative radius is now drawn with its absolute radius and
+    a warning; it used to vanish in scenes large enough to use bounding.
+
+  - Media photons are no longer lost in long media intervals with a fine
+    photon spacing.
+
+  - Media using the default sampling method with a very small but non-zero
+    absorption (such as a computed colour like 1-0.7-0.3) no longer lose their
+    emission: they render as in v3.7 again.
+
+  - Fog and other scattering media lit by a spotlight with a `falloff` of 90
+    degrees or more no longer render as speckle.
+
+  - A `sor` section whose radius narrows to zero inside a segment no longer
+    disappears.
+
+  - A `material_map` on an ordinary (non-palette) image with `interpolate 3`
+    or `4` no longer shows patches of the first material.
+
+  - Per-vertex textures on small mesh triangles are now interpolated; with
+    edges below a few thousandths of a unit they used to show one flat colour.
+
+  - `image_pattern` with `use_index` now uses the palette index of an indexed
+    image, as documented, instead of the colour.
+
+  - The Z part of a `text` object's offset vector is now applied, stepping
+    each character as documented; it used to be ignored.
+
+  - A very small (scaled-down) torus no longer disappears when seen from a
+    distance.
+
+  - A `difference` with `cutaway_textures` whose first object has no texture
+    no longer renders that object black: it takes the cutters' textures, as
+    the equivalent `intersection` does.
+
+  - Tricubic interpolation (`interpolate 2`) of a `density_file` whose size is
+    not a power of two now wraps correctly at the edges.
 
 
 Other Noteworthy
