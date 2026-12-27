@@ -1027,17 +1027,20 @@ int ProcessOptions::Parse_INI_Switch(ITextStream *file, int token, POVMSObjectPt
                     ((*srcptr <= ' ') && (table->type == kPOVMSType_Null)))
                 {
                     err = Process_Switch(table, srcptr, obj, (token != '-'));
+                    break;
                 }
                 // a switch that cannot do without its parameter says so rather than being ignored
                 else if ((table->flags & kCmdOptFlag_Required) && (*srcptr <= ' '))
                 {
                     ParseErrorAt(file, "Parameter expected for switch '%s', found none.", table->command);
                     err = kParseErr;
+                    break;
                 }
 
-                // We're aborting the search now either way, because due how the table is supposed to be sorted,
-                // if the switch would match another entry we should have encountered that one earlier.
-                break;
+                // This entry cannot take what follows its name, so we carry on with the search: an entry with a
+                // shorter name further down may be the one that is meant (e.g. `+RFoutput.rad` matches `RFO` first,
+                // but is `RF` with a file name, and `+EF0` matches `EF0` first, but is `EF` with a frame number).
+                // If none takes it, the switch is reported as unknown below.
             }
             table++;
         }
@@ -1342,17 +1345,20 @@ int ProcessOptions::Parse_CL_Switch(const char *&commandline, int token, POVMSOb
                     ((*srcptr <= ' ') && (table->type == kPOVMSType_Null)))
                 {
                     err = Process_Switch(table, srcptr, obj, (token != '-'));
+                    break;
                 }
                 // a switch that cannot do without its parameter says so rather than being ignored
                 else if ((table->flags & kCmdOptFlag_Required) && (*srcptr <= ' '))
                 {
                     ParseError("Parameter expected for switch '%s', found none.", table->command);
                     err = kParseErr;
+                    break;
                 }
 
-                // We're aborting the search now either way, because due how the table is supposed to be sorted,
-                // if the switch would match another entry we should have encountered that one earlier.
-                break;
+                // This entry cannot take what follows its name, so we carry on with the search: an entry with a
+                // shorter name further down may be the one that is meant (e.g. `+RFoutput.rad` matches `RFO` first,
+                // but is `RF` with a file name, and `+EF0` matches `EF0` first, but is `EF` with a frame number).
+                // If none takes it, the switch is reported as unknown below.
             }
             table++;
         }

@@ -152,7 +152,8 @@ FOG *Copy_Fog(const FOG *Old)
 
     *New = *Old;
 
-    New->Turb = new TurbulenceWarp();
+    if (Old->Turb != nullptr)
+        New->Turb = new TurbulenceWarp(*Old->Turb);
 
     return (New);
 }
@@ -289,6 +290,9 @@ RAINBOW *Copy_Rainbow(const RAINBOW *Old)
     New = Create_Rainbow();
 
     *New = *Old;
+
+    // the rainbow owns its pigment, so the copy needs one of its own
+    New->Pigment = Copy_Pigment(Old->Pigment);
 
     return (New);
 }

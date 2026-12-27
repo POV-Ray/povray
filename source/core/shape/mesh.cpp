@@ -2364,7 +2364,7 @@ bool Mesh::inside_bbox_tree(const BasicRay &ray, TraceThreadData *Thread) const
     Rayinfo rayinfo(ray);
 
     /* Start with an empty priority queue. */
-    Thread->Mesh_Queue.Clear();
+    Thread->Mesh_Inside_Queue.Clear();
     found = 0;
 
     Best = BOUND_HUGE;
@@ -2377,19 +2377,19 @@ bool Mesh::inside_bbox_tree(const BasicRay &ray, TraceThreadData *Thread) const
     Root = Data->Tree;
 
     /* Set the root object infinite to avoid a test. */
-    Check_And_Enqueue(Thread->Mesh_Queue, Root, &Root->BBox, &rayinfo, Thread->Stats());
+    Check_And_Enqueue(Thread->Mesh_Inside_Queue, Root, &Root->BBox, &rayinfo, Thread->Stats());
 
     /* Check elements in the priority queue. */
-    while (!Thread->Mesh_Queue.IsEmpty())
+    while (!Thread->Mesh_Inside_Queue.IsEmpty())
     {
-        Thread->Mesh_Queue.RemoveMin(Depth, Node);
+        Thread->Mesh_Inside_Queue.RemoveMin(Depth, Node);
 
         /* Check current node. */
         if (Node->Entries)
         {
             /* This is a node containing leaves to be checked. */
             for (i = 0; i < Node->Entries; i++)
-                Check_And_Enqueue(Thread->Mesh_Queue, Node->Node[i], &Node->Node[i]->BBox, &rayinfo, Thread->Stats());
+                Check_And_Enqueue(Thread->Mesh_Inside_Queue, Node->Node[i], &Node->Node[i]->BBox, &rayinfo, Thread->Stats());
         }
         else
         {

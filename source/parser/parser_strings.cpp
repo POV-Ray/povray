@@ -348,13 +348,29 @@ UCS2 *Parser::Parse_VStr(bool pathname)
     *(p++) = 'f';
     *p = '\0';
 
-    sprintf(temp4, temp3, Express[X]);
+    // A large field width or precision, or a very large value, does not fit the buffer; as in `str()`, %g is
+    // tried then, and "<invalid>" is the result if that does not fit either.
+    auto formatComponent = [&](DBL val)
+    {
+        int n;
+        p[-1] = 'f';
+        n = std::snprintf(temp4, sizeof(temp4), temp3, val);
+        if ((n < 0) || (n >= (int) sizeof(temp4)))
+        {
+            p[-1] = 'g';
+            n = std::snprintf(temp4, sizeof(temp4), temp3, val);
+            if ((n < 0) || (n >= (int) sizeof(temp4)))
+                strcpy(temp4, "<invalid>");
+        }
+    };
+
+    formatComponent(Express[X]);
     New = String_To_UCS2(temp4);       // add first component
 
     for(Terms = 1; Terms < Dim; Terms++)
     {
         New = UCS2_strcat(New, str);   // add separator
-        sprintf(temp4, temp3, Express[Terms]);
+        formatComponent(Express[Terms]);
         str2 = String_To_UCS2(temp4);
         New = UCS2_strcat(New, str2);  // add component
         POV_FREE(str2);
@@ -579,7 +595,9 @@ UCS2 *Parser::Parse_Substr(bool pathname)
 
     Parse_Paren_End();
 
-    if(((l + d - 1) > UCS2_strlen(str)) || (l < 0) || (d < 0))
+    // NB positions start at 1; the test is written so that no sum can overflow
+    int len = UCS2_strlen(str);
+    if((l < 1) || (d < 0) || (d > len) || ((l - 1) > (len - d)))
         Error("Illegal parameters in substr.");
 
     New = reinterpret_cast<UCS2 *>(POV_MALLOC(sizeof(UCS2) * (d + 1), "temporary string"));

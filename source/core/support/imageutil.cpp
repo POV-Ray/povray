@@ -333,7 +333,9 @@ DBL image_pattern(const Vector3d& EPoint, const ImagePattern* pPattern)
     else
         image_colour_at(image, xcoor, ycoor, colour, &index); // TODO ALPHA - we should decide whether we prefer premultiplied or non-premultiplied alpha
 
-    if((index == -1) || image->Use)
+    // use_index (like no use_... at all) takes the palette index of an indexed image; only use_colour and use_alpha
+    // take the colour.
+    if((index == -1) || ((image->Use != USE_NONE) && (image->Use != USE_INDEX)))
     {
         if(image->Use == USE_ALPHA)
         {
@@ -1101,7 +1103,9 @@ static void Interp(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& co
         temp_index  += Corners_Index[i]                     * Corner_Factors[i];
     }
     colour = RGBFTColour(temp_colour);
-    *index = (int)temp_index;
+    // A non-indexed image has index -1 at every corner; the blend comes out as about -0.99999, which (int) would turn
+    // into index 0 and make the caller take the image for an indexed one.
+    *index = image->data->IsIndexed() ? (int)temp_index : -1;
 }
 
 
@@ -1174,7 +1178,8 @@ static void InterpolateBicubic(const ImageData *image, DBL xcoor, DBL  ycoor, RG
         }
     }
     colour = RGBFTColour(tempColour);
-    *index = (int)tempIndex;
+    // As in Interp: a non-indexed image must report no index, not a blended -0.99999 truncated to 0.
+    *index = image->data->IsIndexed() ? (int)tempIndex : -1;
 }
 
 

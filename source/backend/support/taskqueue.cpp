@@ -38,6 +38,9 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "backend/support/taskqueue.h"
 
+// C++ standard header files
+#include <exception>
+
 // Boost header files
 #include <boost/bind.hpp>
 #if POV_MULTITHREADED
@@ -159,7 +162,9 @@ ThreadData *TaskQueue::AppendTask(Task *task)
 {
     boost::recursive_mutex::scoped_lock lock(queueMutex);
 
-    failed = false;
+    // NB: a failure of the queue is deliberately not cleared here. Tasks are appended while the first of
+    // them are already running, and a failure in between must not be forgotten: the queue would go on
+    // with what is appended later and report the job as done.
 
     queuedTasks.push(TaskEntry(shared_ptr<Task>(task)));
 
@@ -227,7 +232,20 @@ bool TaskQueue::Process()
             case TaskEntry::kTask:
             {
                 activeTasks.push_back(queuedTasks.front());
-                queuedTasks.front().GetTask()->Start(boost::bind(&TaskQueue::Notify, this));
+                try
+                {
+                    queuedTasks.front().GetTask()->Start(boost::bind(&TaskQueue::Notify, this));
+                }
+                catch(std::exception&)
+                {
+                    // the thread of the task could not be started (no memory, or no more threads), so the
+                    // task will never run; fail the whole queue, as for a task that ran out of memory, rather
+                    // than let the exception end the program from a control thread that has no handler
+                    activeTasks.pop_back();
+                    failed = kOutOfMemoryErr;
+                    Stop();
+                    return false;
+                }
                 queuedTasks.pop();
                 break;
             }

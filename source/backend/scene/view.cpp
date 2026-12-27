@@ -865,6 +865,9 @@ void View::StartRender(POVMS_Object& renderOptions)
         throw POV_EXCEPTION(kParamErr, "Invalid start column or row");
     if ((viewData.renderArea.right >= viewData.GetWidth()) || (viewData.renderArea.bottom >= viewData.GetHeight()))
         throw POV_EXCEPTION(kParamErr, "Invalid end column or row");
+    // An area that ends before it starts has no pixels: its unsigned width or height would be zero or wrap around.
+    if ((viewData.renderArea.right < viewData.renderArea.left) || (viewData.renderArea.bottom < viewData.renderArea.top))
+        throw POV_EXCEPTION(kParamErr, "End column or row is before the start column or row");
 
     viewData.blockSize = renderOptions.TryGetInt(kPOVAttrib_RenderBlockSize, 32);
     if(viewData.blockSize < 4)
@@ -918,8 +921,8 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     viewData.SetNextRectangle(*blockskiplist, nextblock);
 
-    // render thread count
-    int maxRenderThreads = renderOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1);
+    // render thread count (with less than one thread no pixel would be rendered, and an empty image reported as a success)
+    int maxRenderThreads = max(1, renderOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1));
 
     viewData.realTimeRaytracing = renderOptions.TryGetBool(kPOVAttrib_RealTimeRaytracing, false); // TODO - experimental code
     if (viewData.realTimeRaytracing)

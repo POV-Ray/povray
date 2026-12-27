@@ -222,6 +222,9 @@ ImageData *Parser::Parse_Image(int Legal, bool GammaCorrect)
             Parse_Comma();
             image->height = (SNGL)int(Parse_Float() + 0.5);
 
+            if ((image->width < 1) || (image->height < 1))
+                Error("The width and height of a function image must each be at least 1.");
+
             Get_Token();
             if(Token.Token_Id != LEFT_CURLY_TOKEN)
                 Found_Instead_Error("Missing { after", "expression");
@@ -1346,6 +1349,39 @@ inline PIGMENT* PigmentPart(PIGMENT* p) { return p; }
 inline PIGMENT* PigmentPart(TPATTERN*) { throw std::logic_error("internal error: pigment-only pattern field accessed on a non-pigment"); }
 inline TNORMAL* NormalPart(TNORMAL* p) { return p; }
 inline TNORMAL* NormalPart(TPATTERN*) { throw std::logic_error("internal error: normal-only pattern field accessed on a non-normal"); }
+
+// A pattern keyword replaces the pattern object, and with it what v3.7 kept in the pigment or normal itself: the
+// transformations and warps, the noise generator and the wave settings. Where the keyword is given to something that
+// has such settings already, as in `pigment { P gradient y }`, this hands them on to the new object as v3.7 did.
+void InheritPatternSettings(BasicPattern& fresh, const BasicPattern& old)
+{
+    // Turbulence is always the first warp, and there is one at most: a declared one takes the place of the empty one
+    // that `agate` has just made, and is marked according to the new pattern type.
+    if (!old.warps.empty() && (dynamic_cast<ClassicTurbulence*>(old.warps.front()) != nullptr) &&
+        !fresh.warps.empty() && (dynamic_cast<ClassicTurbulence*>(fresh.warps.front()) != nullptr))
+    {
+        delete fresh.warps.front();
+        fresh.warps.erase(fresh.warps.begin());
+    }
+    Copy_Warps(fresh.warps, old.warps);
+    if (!fresh.warps.empty())
+        if (ClassicTurbulence* turb = dynamic_cast<ClassicTurbulence*>(fresh.warps.front()))
+            turb->handledByPattern = fresh.HasSpecialTurbulenceHandling();
+    fresh.noiseGenerator = old.noiseGenerator;
+
+    ContinuousPattern* freshWave = dynamic_cast<ContinuousPattern*>(&fresh);
+    const ContinuousPattern* oldWave = dynamic_cast<const ContinuousPattern*>(&old);
+    if ((freshWave != nullptr) && (oldWave != nullptr))
+    {
+        // As in v3.7, a pattern type that sets a wave type or a frequency of zero for itself keeps it.
+        if ((freshWave->waveType == kWaveType_Ramp) && (oldWave->waveType != kWaveType_Raw))
+            freshWave->waveType = oldWave->waveType;
+        if (freshWave->waveFrequency != 0.0)
+            freshWave->waveFrequency = oldWave->waveFrequency;
+        freshWave->wavePhase    = oldWave->wavePhase;
+        freshWave->waveExponent = oldWave->waveExponent;
+    }
+}
 }
 
 template<typename MAP_T, typename PATTERN_T>
@@ -1358,6 +1394,7 @@ void Parser::Parse_Pattern (PATTERN_T *New, BlendMapTypeId TPat_Type)
     int i;
     TraceThreadData *Thread = GetParserDataPtr();
     ContinuousPattern* pContinuousPattern;
+    PatternPtr previousPattern = New->pattern;
 
     EXPECT_ONE
         CASE (AGATE_TOKEN)
@@ -1696,6 +1733,9 @@ void Parser::Parse_Pattern (PATTERN_T *New, BlendMapTypeId TPat_Type)
         END_CASE
     END_EXPECT     /* Concludes pattern_body */
 
+    if ((previousPattern != nullptr) && (New->pattern != nullptr) && (New->pattern != previousPattern))
+        InheritPatternSettings(*New->pattern, *previousPattern);
+
     if (TPat_Type == kBlendMapType_Normal)
     {
         Parse_Comma();
@@ -1708,7 +1748,16 @@ void Parser::Parse_Pattern (PATTERN_T *New, BlendMapTypeId TPat_Type)
             {
                 Error("accuracy can only be used with normal patterns.");
             }
-            NormalPart(New)->Delta = Parse_Float();
+            {
+                // The accuracy divides the bump amount (Perturb_Normal), and it is stored as a single-precision float.
+                DBL accuracy = Parse_Float();
+                if (!(accuracy >= std::numeric_limits<SNGL>::min()))
+                {
+                    Warning("Normal 'accuracy' is not positive (or too small). Using 0.02 (default).");
+                    accuracy = 0.02;
+                }
+                NormalPart(New)->Delta = accuracy;
+            }
         END_CASE
 
         CASE (SOLID_TOKEN)
@@ -2240,7 +2289,9 @@ void Parser::Parse_Tnormal (TNORMAL **Tnormal_Ptr)
     }
     Parse_Pattern<GenericNormalBlendMap>(*Tnormal_Ptr,kBlendMapType_Normal);
 
-    if ((*Tnormal_Ptr)->Type == NO_PATTERN)
+    // In `#default` a normal may come without a type, to set the bump size or other values for the normals to follow
+    // (as for pigments, see Parse_Pigment).
+    if (Not_In_Default && ((*Tnormal_Ptr)->Type == NO_PATTERN))
         Error ("No normal type given.");
 }
 
@@ -2271,6 +2322,7 @@ void Parser::Parse_Finish (FINISH **Finish_Ptr)
     TransColour Temp_Colour;
     FINISH *New;
     Vector3d Local_Vector;
+    bool diffuseSet = false;
     bool diffuseAdjust = false;
     bool phongAdjust = false;
     bool specularAdjust = false;
@@ -2318,6 +2370,7 @@ void Parser::Parse_Finish (FINISH **Finish_Ptr)
         END_CASE
 
         CASE (DIFFUSE_TOKEN)
+            diffuseSet = true;
             EXPECT
                 CASE (ALBEDO_TOKEN)
                     diffuseAdjust = true;
@@ -2584,11 +2637,13 @@ void Parser::Parse_Finish (FINISH **Finish_Ptr)
         New->BrillianceAdjust    = (New->Brilliance + 1.0) / 2.0;
         New->BrillianceAdjustRad = 1.0;
     }
-    else
+    else if (diffuseSet || (New->BrillianceAdjust == 1.0))
     {
         New->BrillianceAdjust    = 1.0;
         New->BrillianceAdjustRad = 2.0 / (New->Brilliance + 1.0);
     }
+    // Otherwise this block has no `diffuse` statement, and the finish it started from (a finish identifier, the
+    // texture's own finish or the default finish) had its diffuse value adjusted: we leave that as it is.
     if (phongAdjust)
         New->Phong *= (New->Phong_Size + 1.0) / 2.0;
     if (specularAdjust)
@@ -4108,6 +4163,11 @@ RAINBOW *Parser::Parse_Rainbow()
     EXPECT_ONE
         CASE(RAINBOW_ID_TOKEN)
             Rainbow = Copy_Rainbow (reinterpret_cast<RAINBOW *>(Token.Data));
+            // The copy's angle and width have been through the adjustment at the end of this function already;
+            // we undo that here, as it is going to be applied (again) to whatever we end up with.
+            Rainbow->Width /= M_PI_180;
+            Rainbow->Angle /= M_PI_180;
+            Rainbow->Angle += 0.5 * Rainbow->Width;
         END_CASE
 
         OTHERWISE

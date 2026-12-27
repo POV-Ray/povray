@@ -165,11 +165,14 @@ struct TraceTicket
     /// something the subsurface scattering algorithm needs
     unsigned int subsurfaceRecursionDepth;
 
+    /// recursion depth of continued rays (transmission without a change of medium), which do not count as trace levels
+    unsigned int continuedRayDepth;
+
     TraceTicket(unsigned int mtl, double adcb, bool ab = true, unsigned int rrd = 0, unsigned int ssrd = 0,
                 float riq = -1.0, float rq = 1.0):
         traceLevel(0), maxAllowedTraceLevel(mtl), maxFoundTraceLevel(0), adcBailout(adcb), alphaBackground(ab),
         radiosityRecursionDepth(rrd), subsurfaceRecursionDepth(ssrd), radiosityImportanceQueried(riq),
-        radiosityImportanceFound(-1.0), radiosityQuality(rq)
+        radiosityImportanceFound(-1.0), radiosityQuality(rq), continuedRayDepth(0)
     {}
 };
 

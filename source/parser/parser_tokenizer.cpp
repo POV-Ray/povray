@@ -1523,7 +1523,18 @@ void Parser::Read_Symbol()
                             for (i=0; i <= a->maxDim; i++)
                             {
                                 Parse_Square_Begin();
-                                val=Parse_Float();
+                                {
+                                    // A subscript is an expression of its own: an uninitialized array element
+                                    // in it is an error even while an assignment target or the operand of an
+                                    // `#ifdef` is being read.
+                                    bool oldLValueOk = LValue_Ok;
+                                    bool oldInsideIfdef = Inside_Ifdef;
+                                    LValue_Ok = false;
+                                    Inside_Ifdef = false;
+                                    val=Parse_Float();
+                                    LValue_Ok = oldLValueOk;
+                                    Inside_Ifdef = oldInsideIfdef;
+                                }
                                 k=(int)(val + EPSILON);
 
                                 if ((k < 0) || (val < -EPSILON))
@@ -3688,7 +3699,11 @@ void Parser::Invoke_Macro()
         POV_FREE(Table_Entries);
     }
 
-    if (PMac->Cache || UCS2_strcmp(PMac->Macro_Filename,Input_File->In_File->name()))
+    // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds
+    // only its own body; a macro without a cache cannot be reached by a seek in that stream, same name or not.
+    bool readingFromCache = (dynamic_cast<IMemTextStream*>(Input_File->In_File) != nullptr);
+
+    if (PMac->Cache || readingFromCache || UCS2_strcmp(PMac->Macro_Filename,Input_File->In_File->name()))
     {
         UCS2String ign;
         /* Not in same file */
@@ -4510,10 +4525,12 @@ void Parser::Parse_Cond_Param2(DBL *V1,DBL *V2)
 
 void Parser::Inc_CS_Index()
 {
-    if (++CS_Index >= COND_STACK_SIZE)
+    // NB the index must stay inside the stack when the error is raised: the clean-up walks the stack up to it
+    if (CS_Index + 1 >= COND_STACK_SIZE)
     {
         Error("Too many nested conditionals or macros.");
     }
+    ++CS_Index;
     Cond_Stack[CS_Index].Cond_Type = BUSY_COND;
     Cond_Stack[CS_Index].Macro_File = nullptr;
     Cond_Stack[CS_Index].Macro_Return_Name = nullptr;

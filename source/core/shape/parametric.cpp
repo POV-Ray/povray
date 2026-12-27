@@ -328,7 +328,9 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
 
         if (Len > TLen)
             Len = TLen;
-        if (Len < accuracy)
+        // Treat the deepest level the interval stacks can hold as fine enough: a further split would write past
+        // Intervals_Low/Hi and SectorNum (32 entries; a split writes entry i + 1).
+        if ((Len < accuracy) || (i >= 31))
         {
             if ((TResult > TPotRes) && (TPotRes > Depth1))
             {

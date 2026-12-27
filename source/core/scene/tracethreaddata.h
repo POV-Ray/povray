@@ -93,6 +93,7 @@ class TraceThreadData : public ThreadData
 
         DBL *Fractal_IStack[4];
         BBoxPriorityQueue Mesh_Queue;
+        BBoxPriorityQueue Mesh_Inside_Queue; ///< for Mesh::inside_bbox_tree, which can run while Mesh_Queue is in use (a mesh clipped by a mesh)
         void **Blob_Queue;
         unsigned int Max_Blob_Queue_Size;
         DBL *Blob_Coefficients;

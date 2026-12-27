@@ -1114,10 +1114,11 @@ void PhotonMediaFunction::DepositMediaPhotons(MathColour& colour, MediaVector& m
     for(MediaIntervalVector::iterator i(mediaintervals.begin()); i != mediaintervals.end(); i++)
     {
         DBL mediaSpacingFactor;
+        DBL steps; // computed in floating point: a long interval can need more steps than an int holds
 
         if(!threadData->photonSourceLight->Parallel)
         {
-            minsamples=(int)
+            steps =
                 ((*i).ds /
                 (threadData->photonSpread *
                 threadData->photonDepth *
@@ -1125,13 +1126,14 @@ void PhotonMediaFunction::DepositMediaPhotons(MathColour& colour, MediaVector& m
         }
         else
         {
-            minsamples=(int)
+            steps =
                 ((*i).ds /
                 (threadData->photonSpread *
                 sceneData->photonSettings.mediaSpacingFactor));
         }
-        if (minsamples<=sceneData->photonSettings.maxMediaSteps)
+        if (steps <= sceneData->photonSettings.maxMediaSteps)
         {
+            minsamples = (int)steps;
             // all's well
             mediaSpacingFactor = sceneData->photonSettings.mediaSpacingFactor;
         }
@@ -1488,7 +1490,15 @@ void ShootingDirection::compute()
     {
         // for parallel lights, left is actually perpendicular to the direction of the
         // light source
-        left = cross(light->Direction, up).normalized();
+        // (up was chosen from the direction to the target; if the light's own direction is parallel to it, as for a
+        // light along z with its target well off that axis, the cross product is zero: use the other axis then)
+        left = cross(light->Direction, up);
+        if (left.lengthSqr() < EPSILON * light->Direction.lengthSqr())
+        {
+            up = (up[Z] != 0.0) ? Vector3d(0.0, 1.0, 0.0) : Vector3d(0.0, 0.0, 1.0);
+            left = cross(light->Direction, up);
+        }
+        left.normalize();
     }
     else
     {
