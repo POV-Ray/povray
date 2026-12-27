@@ -76,6 +76,56 @@ MailboxRegistry& Registry()
     return theRegistry;
 }
 
+/// Number of equal parts the level table divides the range from 0 to 1 into. A power of two, so
+/// that multiplying by it is exact, and a value is always looked up in the part it lies in.
+const unsigned int kLevelTableParts = 4096;
+
+/// Makes the table that tells, for each part of the range from 0 to 1, the highest 8-bit level
+/// that does not stand for more than the lowest value of that part. (There is one entry more
+/// than there are parts, for the value 1.)
+///
+/// @param[in]  decoded     The value each of the 256 levels stands for, in ascending order.
+///
+std::vector<unsigned char> MakeLevelTable(const float* decoded)
+{
+    std::vector<unsigned char> levels(kLevelTableParts + 1);
+    unsigned int level = 0;
+
+    for (unsigned int part = 0; part <= kLevelTableParts; part++)
+    {
+        const float lowest = float(part) / float(kLevelTableParts);
+        while ((level < 255) && (decoded[level + 1] <= lowest))
+            level++;
+        levels[part] = static_cast<unsigned char>(level);
+    }
+    return levels;
+}
+
+/// Encodes a value for an 8-bit display. The result is that of @ref IntEncode() with a table of
+/// decoded values, which computes the level below the value with the transfer function, i.e.
+/// (as a rule) with a power function for every value; here it is looked up.
+///
+/// @param[in]  decoded     The value each of the 256 levels stands for.
+/// @param[in]  levels      The table made from it by @ref MakeLevelTable().
+/// @param[in]  x           Value to encode.
+/// @param[in]  qOff        Offset to add before quantization.
+///
+inline unsigned char EncodeWithLevelTable(const float* decoded, const unsigned char* levels, float x, float qOff)
+{
+    // (The comparisons are put so that something that is not a number becomes 0, not an index.)
+    const float xEff = (x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f);
+
+    // A part of the range can hold the values of several levels, if the display gamma is high.
+    unsigned int v = levels[static_cast<unsigned int>(xEff * float(kLevelTableParts))];
+    while ((v < 255) && (decoded[v + 1] <= xEff))
+        v++;
+    if (v == 255)
+        return 255;
+
+    const float threshold = (0.5 - qOff) * decoded[v] + (0.5 + qOff) * decoded[v + 1];
+    return static_cast<unsigned char>(xEff > threshold ? v + 1 : v);
+}
+
 }
 // end of anonymous namespace
 
@@ -107,6 +157,9 @@ FrameMailbox::FrameMailbox(unsigned int width, unsigned int height, const GammaC
         mBuffers[i].assign(size_t(width) * size_t(height), black);
 
     mWriteBuffer.store(mBuffers[mWriteIndex].data(), std::memory_order_release);
+
+    if (GammaCurve::IsNeutral(mDisplayGamma) == false)
+        mLevelTable = MakeLevelTable(mDisplayGamma->GetLookupTable(255));
 }
 
 FrameMailbox::~FrameMailbox()
@@ -157,17 +210,26 @@ void FrameMailbox::EncodeRGBA8(const RGBAFloat *frame, unsigned char *rgba8) con
     // The 8-bit display path encodes the values as the back end delivers them, so the working
     // gamma is applied again first: the values are then quantized and dithered just as there.
     // (Greyscale has been dealt with when the frame was written.)
-    const float* table = (GammaCurve::IsNeutral(mDisplayGamma) ? nullptr : mDisplayGamma->GetLookupTable(255));
+    const GammaCurve* working = (GammaCurve::IsNeutral(mWorkingGamma) ? nullptr : mWorkingGamma.get());
+    const float* decoded = (mLevelTable.empty() ? nullptr : mDisplayGamma->GetLookupTable(255));
+    const unsigned char* levels = mLevelTable.data();
 
     for (unsigned int y = 0; y < mHeight; y++)
     {
         for (unsigned int x = 0; x < mWidth; x++, frame++, rgba8 += 4)
         {
-            float dither = GetDitherOffset(x, y);
+            const float dither = GetDitherOffset(x, y);
+            const float colour[3] = { frame->red, frame->green, frame->blue };
 
-            rgba8[0] = static_cast<unsigned char>(IntEncode(mDisplayGamma, table, GammaCurve::Encode(mWorkingGamma, frame->red),   255, dither));
-            rgba8[1] = static_cast<unsigned char>(IntEncode(mDisplayGamma, table, GammaCurve::Encode(mWorkingGamma, frame->green), 255, dither));
-            rgba8[2] = static_cast<unsigned char>(IntEncode(mDisplayGamma, table, GammaCurve::Encode(mWorkingGamma, frame->blue),  255, dither));
+            for (int i = 0; i < 3; i++)
+            {
+                const float value = (working == nullptr ? colour[i] : working->Encode(colour[i]));
+
+                if (decoded == nullptr)
+                    rgba8[i] = static_cast<unsigned char>(IntEncode(mDisplayGamma, nullptr, value, 255, dither));
+                else
+                    rgba8[i] = EncodeWithLevelTable(decoded, levels, value, dither);
+            }
             rgba8[3] = static_cast<unsigned char>(IntEncode(frame->alpha, 255, dither));
         }
     }

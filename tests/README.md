@@ -11,6 +11,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_path.cpp` | `pov_base::Path`: how path strings are split and rendered |
 | `tests_options.cpp` | the render option parser: command-line strings and INI files |
 | `tests_filelookup.cpp` | how the front end finds files that scenes read, and INI files |
+| `tests_framemailbox.cpp` | `pov_base::FrameMailbox::EncodeRGBA8` (`base/framemailbox.h`): a finished real-time frame gets the same 8-bit pixels as the display path gives |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
