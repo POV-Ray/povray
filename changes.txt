@@ -141,6 +141,21 @@ Changed Behaviour
     without it, it is now refused. A command line or INI file that carried
     such a switch unnoticed now stops with the error.
 
+  - The Windows console program now exits with code 1 if the render failed,
+    for example because of a parse error, a missing scene file or an output
+    file that could not be written. Previously it returned 0 for every render
+    that had started, so that a script or batch file could not tell a failure
+    from a success. The exit code of a successful render is still 0.
+
+  - With `metallic`, a `specular` highlight now takes the light's colour by
+    the angle between the light and the halfway vector, the angle Fresnel
+    highlights use, instead of the angle between the light and the surface
+    normal as in v3.7. Broad highlights (`roughness` 0.1 or more) under side
+    or back light are less tinted by the pigment than in v3.7; tight
+    highlights under front light look the same. `phong` with `metallic` is
+    unchanged. This came in with Fresnel highlights in v3.7.1-beta.1 and was
+    not listed here until now.
+
 New Features
 ------------
 
@@ -722,6 +737,52 @@ Miscellaneous:
 
   - Tricubic interpolation (`interpolate 2`) of a `density_file` whose size is
     not a power of two now wraps correctly at the edges.
+
+  - A `bicubic_patch` whose `u_steps` or `v_steps` is above 16 is now a parse
+    error. Larger values could make parsing run without end and use all
+    memory, and very large ones crashed the program.
+
+  - A command-line or INI-file switch whose value starts with a letter beyond
+    ASCII (an accented letter, for example), such as `+O`, `+I` or `+GD`
+    followed by a file name that begins with one, is now taken as given; the
+    switch used to be ignored, or its file name dropped. File names in UTF-8
+    and in the Windows code page both work.
+
+  - The two-parameter form of `ovus` gave a wrong shape for a top radius
+    between 1 and 1.33 times the bottom radius, and a wrong sphere or nothing
+    at all for a top radius of twice the bottom radius or more. It renders as
+    in v3.7 again.
+
+  - An `ovus` could have holes: single pixels where rays passed straight
+    through the object, more of them with radii of 10 or 100, or with a small
+    `precision`. v3.7 has the same fault.
+
+  - Photons aimed at an infinite object, such as an unclipped plane, are now
+    shot only over the region of the scene's finite objects, with a warning:
+    from a parallel light always (its photon pass used to run without end),
+    and from a point or spot light when `photons { count }` is used. With
+    `count`, an infinite target no longer takes nearly all photons from the
+    others. To light a larger area, clip the target object (`clipped_by`) to
+    the size wanted.
+
+  - A negative `absorption` in scene-level (atmospheric) media is now a parse
+    error; it used to turn the sky white. Negative absorption remains allowed
+    in media contained in an object.
+
+  - A media `ratio` outside 0 to 1 is now treated as the nearest valid value.
+
+  - Focal blur with an `orthographic` camera (and with cylindrical cameras 2
+    and 3) gave one blurred colour over the whole picture in v3.7: every ray
+    started from the camera location instead of its own point on the image
+    plane. It now renders the scene with focal blur. Fixed in v3.7.1-beta.1;
+    not listed here until now.
+
+  - Photons brighter than about 32 times full intensity in their brightest
+    channel were stored as black in v3.7, so scenes with large photon
+    `spacing` or very bright lights lost part or all of their caustics. Such
+    photons are now kept, clamped at that brightness. A scene tuned in v3.7
+    around the missing light will be brighter in its caustics. Fixed in
+    v3.7.1-beta.1; not listed here until now.
 
 Development Related
 -------------------
