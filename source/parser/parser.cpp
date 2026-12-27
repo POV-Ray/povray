@@ -939,6 +939,15 @@ ObjectPtr Parser::Parse_Bicubic_Patch ()
         Error("Undefined bicubic patch type.");
     }
 
+    // The patch is subdivided up to u_steps times one way and v_steps times the other, into as many as
+    // 2^(u_steps + v_steps) pieces where it is not flat enough, by a recursion as deep as the larger value.
+    // Without a limit, large values never finish and take all memory, and very large ones overflow the stack.
+    const int maxSteps = 16;
+    if ((Object->U_Steps > maxSteps) || (Object->V_Steps > maxSteps))
+    {
+        Error("The u_steps and v_steps of a bicubic patch must not exceed %d.", maxSteps);
+    }
+
     Parse_Comma();
 
     for (i=0;i<4;i++)
