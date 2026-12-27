@@ -136,6 +136,8 @@ CodemaxLanguage LangINI =
   "Radiosity_From_File\n"
   "Radiosity_To_File\n"
   "Real_Time_Raytracing\n"
+  "Real_Time_Raytracing_Frame_Rate\n"
+  "Real_Time_Raytracing_Render_Ahead\n"
   "Remove_Bounds\n"
   "Render_Block_Size\n"
   "Render_Console\n"

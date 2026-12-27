@@ -827,6 +827,23 @@
     #define POV_USE_DEFAULT_TIMER 1
 #endif
 
+/// @def POV_USE_DEFAULT_PRECISE_DELAY
+/// Whether to use the default implementation of the precise delay, which only reports that there
+/// is none.
+///
+/// Define as non-zero to use the default implementation of the @ref pov_base::PreciseDelay class,
+/// or zero if the platform provides its own implementation: a wait that is exact to well under a
+/// millisecond and that another thread can end.
+///
+/// @note
+///     A platform whose timed wait on a condition variable is that exact already has no need of
+///     an implementation of its own: whoever uses the class waits by such means where it reports
+///     that it is not available.
+///
+#ifndef POV_USE_DEFAULT_PRECISE_DELAY
+    #define POV_USE_DEFAULT_PRECISE_DELAY 1
+#endif
+
 /// @def POV_USE_DEFAULT_PATH_PARSER
 /// Whether to use a default implementation for the path string parser.
 ///

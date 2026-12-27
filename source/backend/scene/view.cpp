@@ -86,6 +86,10 @@
 namespace pov
 {
 
+/// The most frames a second that a real-time render completes, unless the user asks for another
+/// rate, or for no limit (`Real_Time_Raytracing_Frame_Rate`, `+RTRF`).
+const float kDefaultRealTimeFrameRate = 60.0f;
+
 /// Round up to a power of two.
 inline unsigned int MakePowerOfTwo(unsigned int i)
 {
@@ -645,6 +649,11 @@ View::View(shared_ptr<BackendSceneData> sd, unsigned int width, unsigned int hei
 View::~View()
 {
     stopRequsted = true; // NOTE: Order is important here, set this before stopping the queue!
+
+    // (as in StopRender(): render threads that are held at the frame barrier are not kept waiting)
+    if (viewData.rtrData != nullptr)
+        viewData.rtrData->Stop();
+
     renderTasks.Stop();
 
     if (renderControlThread != nullptr)
@@ -914,7 +923,9 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     viewData.realTimeRaytracing = renderOptions.TryGetBool(kPOVAttrib_RealTimeRaytracing, false); // TODO - experimental code
     if (viewData.realTimeRaytracing)
-        viewData.rtrData = new RTRData(viewData, maxRenderThreads);
+        viewData.rtrData = new RTRData(viewData, maxRenderThreads,
+                                       renderOptions.TryGetFloat(kPOVAttrib_RealTimeFrameRate, kDefaultRealTimeFrameRate),
+                                       renderOptions.TryGetBool(kPOVAttrib_RealTimeRenderAhead, true));
 
     // camera changes without parsing
     if(renderOptions.Exist(kPOVAttrib_SceneCamera) == false)
@@ -1535,17 +1546,44 @@ void View::RenderControlThread()
 /// before it looks whether the render is to go on at all; see @ref RTRData::CompletedFrame().
 const int kFrameBarrierWaitMilliseconds = 250;
 
-RTRData::RTRData(ViewData& v, int mrt) :
+/// The longest time a real-time frame is held back for, whatever frame rate is asked for.
+const double kLongestFrameIntervalSeconds = 3600.0;
+
+/// The time a number of nanoseconds from now (less than a second), for a timed wait.
+static boost::xtime TimeFromNow(boost::xtime::xtime_nsec_t nanoseconds)
+{
+    // TODO FIXME - boost::xtime has been deprecated since boost 1.34.
+    boost::xtime t;
+    boost::xtime_get (&t, POV_TIME_UTC);
+    t.nsec += nanoseconds;
+    if (t.nsec >= 1000000000)
+    {
+        t.nsec -= 1000000000;
+        t.sec++;
+    }
+    return t;
+}
+
+RTRData::RTRData(ViewData& v, int mrt, double frameRate, bool ra) :
     viewData(v),
     numRTRframes(0),
     numRenderThreads(mrt),
     numRenderThreadsCompleted(0),
     numPixelsCompleted(0),
     stopping(false),
-    lastProgressTime(0)
+    lastProgressTime(0),
+    frameInterval(std::chrono::steady_clock::duration::zero()),
+    renderAhead(ra),
+    frameDueKnown(false),
+    holdingFrame(false)
 {
     width = viewData.GetWidth();
     height = viewData.GetHeight();
+
+    // (the test is written this way round so that a rate that is not a number means no limit, too)
+    if (frameRate > 0.0)
+        frameInterval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(min(1.0 / frameRate, kLongestFrameIntervalSeconds)));
 
     // a display that takes finished frames when it is ready for them has registered a mailbox
     // (which takes a front end in this process); otherwise each frame is sent as a message
@@ -1577,6 +1615,86 @@ void RTRData::Stop()
     if (mailbox != nullptr)
         mailbox->Close();
     event.notify_all();
+    // (the thread that holds a frame back may be waiting by the platform's own means instead)
+    holdDelay.Wake();
+}
+
+/// Keeps the thread that has just completed a frame at the frame barrier until that frame is due,
+/// and with it all the other render threads, which wait there for it to start the next frame.
+/// Does nothing unless the frame rate is limited. To be called with the counter mutex locked; it
+/// is released while waiting.
+///
+/// A render thread only finds out that the render has been paused once it is back from the
+/// barrier, so a pause can be late by the time a frame is held for.
+///
+/// @return     `false` if the render is being stopped, in which case the frame is to be left alone.
+bool RTRData::HoldFrame(boost::mutex::scoped_lock& lock)
+{
+    if (frameInterval > std::chrono::steady_clock::duration::zero())
+    {
+        std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+
+        // The first frame is due as soon as it is complete. So is one that is more than a whole
+        // frame late, with which the timing starts afresh: a render that cannot keep up with the
+        // rate, or that has been paused, does not hurry through the frames that follow to make up
+        // for it. A frame that is late by less is not held, and the next is due at its own time.
+        if (!frameDueKnown || (now - frameDue > frameInterval))
+        {
+            frameDue = now;
+            frameDueKnown = true;
+        }
+
+        // The wait is on the condition the other threads wait on, so that Stop() ends it, and in
+        // steps, as theirs is, so that nothing hangs should a notification ever be missed. The
+        // time is measured by a clock that cannot be set, and only each step is timed by the
+        // system's clock, which is what the condition goes by.
+        //
+        // A platform on which a wait on a condition is too coarse to hold a frame for a few
+        // milliseconds provides a wait of its own (see pov_base::PreciseDelay). That one cannot
+        // be tied to the mutex, so the mutex is released for it, as a wait on the condition
+        // releases it too, and Stop() ends it through Wake(), which is remembered if it comes
+        // between the release and the wait. The other threads go on waiting on the condition
+        // meanwhile, and stay there because holdingFrame is set.
+        const std::chrono::nanoseconds longestStep = std::chrono::milliseconds(kFrameBarrierWaitMilliseconds);
+        holdingFrame = true;
+        try
+        {
+            while (!stopping && (now < frameDue))
+            {
+                std::chrono::nanoseconds step = std::chrono::duration_cast<std::chrono::nanoseconds>(frameDue - now);
+                if (step > longestStep)
+                    step = longestStep;
+                if (holdDelay.IsAvailable())
+                {
+                    lock.unlock();
+                    try
+                    {
+                        holdDelay.Wait(step);
+                    }
+                    catch(...)
+                    {
+                        // it is not to throw, but what follows needs the mutex whatever happens
+                        lock.lock();
+                        throw;
+                    }
+                    lock.lock();
+                }
+                else
+                    event.timed_wait(lock, TimeFromNow(static_cast<boost::xtime::xtime_nsec_t>(step.count())));
+                now = std::chrono::steady_clock::now();
+            }
+        }
+        catch(...)
+        {
+            holdingFrame = false;
+            throw;
+        }
+        holdingFrame = false;
+
+        frameDue += frameInterval;
+    }
+
+    return !stopping;
 }
 
 // TODO: it will be more efficient using atomic operators on numRenderThreadsCompleted.
@@ -1604,67 +1722,74 @@ const Camera *RTRData::CompletedFrame()
         // test >= in case of weirdness due to the timed wait we use with the boost::condition
         if (++numRenderThreadsCompleted >= numRenderThreads)
         {
-            viewData.SetNextRectangle(ViewData::BlockIdSet(), 0);
             try
             {
+                // The frame is complete, and every other render thread waits below for this one
+                // to start the next. With a limit on the frame rate this thread waits as well,
+                // until the frame is due, in one of two places. By default that is before the
+                // frame is handed to the display: the frame was rendered ahead of its time, and
+                // frames are shown at even intervals however long each took to render. Otherwise
+                // it is after: each frame is shown as soon as it is complete, and the next is
+                // started as late as the rate allows, which suits a picture that follows
+                // something outside the renderer. Either way nothing of the next frame is started
+                // before the wait is over, and a render that is stopped meanwhile leaves here as
+                // it does above.
+                if (renderAhead && !HoldFrame(lock))
+                    return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
+
                 if (mailbox != nullptr)
                 {
                     // the frame just finished becomes the newest one in the mailbox, for the display
                     // to take or to miss, and the next frame is written into another buffer; no
                     // pixels are sent, so nothing can queue up however fast frames are finished.
                     mailbox->Publish();
+                }
+                else
+                {
+                    POVMS_Message pixelblockmsg(kPOVObjectClass_PixelData, kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet);
+                    POVMS_Attribute pixelattr(rtrPixels);
 
-                    // we can release the other threads now.
-                    numRenderThreadsCompleted = 0;
-                    numRTRframes++;
-                    event.notify_all();
+                    pixelblockmsg.Set(kPOVAttrib_PixelBlock, pixelattr);
+                    pixelblockmsg.SetInt(kPOVAttrib_PixelSize, 1);
+                    pixelblockmsg.SetInt(kPOVAttrib_Left, 0);
+                    pixelblockmsg.SetInt(kPOVAttrib_Top, 0);
+                    pixelblockmsg.SetInt(kPOVAttrib_Right, width - 1);
+                    pixelblockmsg.SetInt(kPOVAttrib_Bottom, height - 1);
 
-                    numPixelsCompleted += width * height;
+                    pixelblockmsg.SetInt(kPOVAttrib_ViewId, viewData.GetViewId());
+                    pixelblockmsg.SetSourceAddress(viewData.GetSceneData()->backendAddress);
+                    pixelblockmsg.SetDestinationAddress(viewData.GetSceneData()->frontendAddress);
 
-                    // progress is reported a few times a second, not once per frame
-                    // (the second test is for a clock that has been set back)
-                    POV_LONG now = progressTimer.ElapsedRealTime();
-                    if ((now - lastProgressTime >= 250) || (now < lastProgressTime))
-                    {
-                        lastProgressTime = now;
-                        POVMS_Object obj(kPOVObjectClass_RenderProgress);
-                        obj.SetInt(kPOVAttrib_Pixels, width * height);
-                        obj.SetInt(kPOVAttrib_PixelsPending, 0);
-                        obj.SetInt(kPOVAttrib_PixelsCompleted, numPixelsCompleted);
-                        RenderBackend::SendViewOutput(viewData.GetViewId(), viewData.GetSceneData()->frontendAddress, kPOVMsgIdent_Progress, obj);
-                    }
-
-                    return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
+                    POVMS_SendMessage(pixelblockmsg);
                 }
 
-                POVMS_Message pixelblockmsg(kPOVObjectClass_PixelData, kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet);
-                POVMS_Attribute pixelattr(rtrPixels);
+                if (!renderAhead && !HoldFrame(lock))
+                    return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
 
-                // we can release the other threads now.
+                // we can release the other threads now. Whatever has to be done between two frames
+                // with every render thread at rest belongs here, after either wait, where the next
+                // frame is about to be started. (The blocks of the next frame are given out only
+                // from here on, so that nothing can be rendered into a frame that is held back,
+                // whatever a thread does that is not waiting here.)
+                viewData.SetNextRectangle(ViewData::BlockIdSet(), 0);
                 numRenderThreadsCompleted = 0;
                 numRTRframes++;
-
                 event.notify_all();
 
-                pixelblockmsg.Set(kPOVAttrib_PixelBlock, pixelattr);
-                pixelblockmsg.SetInt(kPOVAttrib_PixelSize, 1);
-                pixelblockmsg.SetInt(kPOVAttrib_Left, 0);
-                pixelblockmsg.SetInt(kPOVAttrib_Top, 0);
-                pixelblockmsg.SetInt(kPOVAttrib_Right, width - 1);
-                pixelblockmsg.SetInt(kPOVAttrib_Bottom, height - 1);
-
-                pixelblockmsg.SetInt(kPOVAttrib_ViewId, viewData.GetViewId());
-                pixelblockmsg.SetSourceAddress(viewData.GetSceneData()->backendAddress);
-                pixelblockmsg.SetDestinationAddress(viewData.GetSceneData()->frontendAddress);
-
-                POVMS_SendMessage(pixelblockmsg);
-
                 numPixelsCompleted += width * height;
-                POVMS_Object obj(kPOVObjectClass_RenderProgress);
-                obj.SetInt(kPOVAttrib_Pixels, width * height);
-                obj.SetInt(kPOVAttrib_PixelsPending, 0);
-                obj.SetInt(kPOVAttrib_PixelsCompleted, numPixelsCompleted);
-                RenderBackend::SendViewOutput(viewData.GetViewId(), viewData.GetSceneData()->frontendAddress, kPOVMsgIdent_Progress, obj);
+
+                // with a mailbox, progress is reported a few times a second, not once per frame
+                // (the last test is for a clock that has been set back)
+                POV_LONG now = progressTimer.ElapsedRealTime();
+                if ((mailbox == nullptr) || (now - lastProgressTime >= 250) || (now < lastProgressTime))
+                {
+                    lastProgressTime = now;
+                    POVMS_Object obj(kPOVObjectClass_RenderProgress);
+                    obj.SetInt(kPOVAttrib_Pixels, width * height);
+                    obj.SetInt(kPOVAttrib_PixelsPending, 0);
+                    obj.SetInt(kPOVAttrib_PixelsCompleted, numPixelsCompleted);
+                    RenderBackend::SendViewOutput(viewData.GetViewId(), viewData.GetSceneData()->frontendAddress, kPOVMsgIdent_Progress, obj);
+                }
 
                 return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
             }
@@ -1687,22 +1812,23 @@ const Camera *RTRData::CompletedFrame()
     // so that the caller reaches its next Cooperate(): that is how it finds out that the render
     // has failed in another thread, which will then never arrive here. If all is well the caller
     // finds nothing left to render in this frame and comes straight back.
+    //
+    // It is not given up while the completed frame is held back until it is due (see HoldFrame()).
+    // Every render thread is here then, so none can have failed; and a thread that took itself
+    // out of the count now would be counted a second time when it came back, as the one that
+    // completes the frame, while the thread that did complete it still holds it.
     const unsigned int frame = numRTRframes;
 
-    // TODO FIXME - boost::xtime has been deprecated since boost 1.34.
-    boost::xtime t;
-    boost::xtime_get (&t, POV_TIME_UTC);
-    t.nsec += kFrameBarrierWaitMilliseconds * 1000000;
-    if (t.nsec >= 1000000000)
-    {
-        t.nsec -= 1000000000;
-        t.sec++;
-    }
+    boost::xtime t = TimeFromNow(kFrameBarrierWaitMilliseconds * 1000000);
 
     while ((numRTRframes == frame) && !stopping)
     {
         if (!event.timed_wait(lock, t))
-            break;
+        {
+            if (!holdingFrame)
+                break;
+            t = TimeFromNow(kFrameBarrierWaitMilliseconds * 1000000);
+        }
     }
 
     if ((numRTRframes == frame) && !stopping)
