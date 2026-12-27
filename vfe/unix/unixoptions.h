@@ -210,7 +210,7 @@ namespace vfePlatform
         };
 
         UnixOptionsProcessor(vfeSession *session);
-        virtual ~UnixOptionsProcessor() {} ;
+        virtual ~UnixOptionsProcessor();
 
         /**
              called by the Display classes to register their custom options
@@ -332,6 +332,7 @@ namespace vfePlatform
         void parse_conf_file(std::istream &Stream, const string &conf_name, bool user_mode);
         void process_povray_conf(void);
         void remove_arg(int *argc, char *argv[], int index);
+        void free_argv_copy(void);
         bool file_exist(const string &name);
 
         vfeSession *m_Session;
@@ -347,6 +348,7 @@ namespace vfePlatform
         list<UnixPath> m_permitted_paths;
         list<Conf_Option> m_custom_conf_options;
         list<Option_Info> m_user_options;
+        char **m_argv_copy = nullptr;     // copy of the command line handed back by ProcessOptions(), owned here
     };
 }
 

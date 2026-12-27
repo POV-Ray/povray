@@ -182,8 +182,30 @@ void PhotonStrategyTask::SearchThroughObjectsCreateUnits(vector<ObjectPtr>& Obje
         if(Test_Flag((*Sib), PH_TARGET_FLAG) &&
            !((*Sib)->Type & LIGHT_SOURCE_OBJECT))
         {
+            // A parallel light's photons at an infinite target (an unclipped plane, say) are shot only over the
+            // bounds of the scene's finite objects, and so are a point or spot light's when the scene asks for a
+            // photon count (see LightTargetCombo::computeAnglesAndDeltas). Without any finite object there is nothing
+            // to limit them to: a parallel light's photon pass would never end, so none are shot at that target; a
+            // point or spot light keeps its whole hemisphere, which ends by itself.
+            bool shoot = true;
+            if ((Light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) && Test_Flag((*Sib), INFINITE_FLAG))
+            {
+                BoundingBox finiteSceneBounds;
+                if (ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds))
+                    messageFactory.Warning(kWarningGeneral, "A light shoots photons at an infinite photon target:\n"
+                                                            "they are shot only over the bounds of the scene's finite objects.\n"
+                                                            "To light a larger area, clip the target (clipped_by) to the size you want.");
+                else if (Light->Parallel)
+                {
+                    messageFactory.Warning(kWarningGeneral, "A parallel light would shoot photons at an infinite photon target\n"
+                                                            "in a scene without finite objects: no photons are shot at it.\n"
+                                                            "To give it photons, clip the target (clipped_by) to the size you want.");
+                    shoot = false;
+                }
+            }
+
             /* do not shoot photons if global lights are turned off for ObjectPtr */
-            if(!Test_Flag((*Sib), NO_GLOBAL_LIGHTS_FLAG))
+            if(shoot && !Test_Flag((*Sib), NO_GLOBAL_LIGHTS_FLAG))
             {
                 strategy->createUnitsForCombo((*Sib), Light, sceneData);
             }

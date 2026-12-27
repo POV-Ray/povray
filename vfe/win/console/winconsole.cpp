@@ -168,6 +168,10 @@ int main (int argc, char **argv)
   bool pauseWhenDone = session->GetBoolOption("Pause_When_Done", false);
   while (((flags = session->GetStatus(true, 1000)) & stRenderShutdown) == 0)
     PrintStatus (session) ;
+
+  // the exit code is 0 only if the render succeeded, as in the unix version. this has to be asked
+  // before the shutdown: a session that has been shut down no longer counts as having succeeded.
+  int result = session->Succeeded() ? 0 : 1;
   session->Shutdown() ;
   PrintStatus (session) ;
   delete session;
@@ -179,6 +183,6 @@ int main (int argc, char **argv)
     getchar();
   }
 
-  return 0;
+  return result;
 }
 
