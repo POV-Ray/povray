@@ -45,12 +45,32 @@
 #include <new>
 #include <thread>
 
+#include "xpovicon_argb.h" /* the colour POV icon in several sizes */
+
 // this must be the last file included
 #include "syspovdebug.h"
 
 
 namespace pov_frontend
 {
+    const unsigned int *PreviewIcon(std::size_t& count)
+    {
+        count = sizeof(xpovicon_argb) / sizeof(xpovicon_argb[0]);
+        return xpovicon_argb;
+    }
+
+    const unsigned int *PreviewIconPixels(unsigned int size)
+    {
+        std::size_t count;
+        const unsigned int *icon = PreviewIcon(count);
+
+        // each icon is its width, its height and that many pixels
+        for (std::size_t i = 0; (i + 2 <= count) && (icon[i] != 0) && (icon[i + 1] != 0); i += 2 + std::size_t(icon[i]) * icon[i + 1])
+            if ((icon[i] == size) && (icon[i + 1] == size) && (i + 2 + std::size_t(size) * size <= count))
+                return icon + i + 2;
+        return nullptr;
+    }
+
     using namespace vfe;
     using namespace vfePlatform;
 
