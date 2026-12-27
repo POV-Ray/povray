@@ -6802,6 +6802,12 @@ void Parser::Parse_Frame ()
 
         CASE (MEDIA_TOKEN)
             Parse_Media(sceneData->atmosphere);
+            // Scene-level media fill the whole scene, so rays that hit nothing run through them out to the far
+            // distance; with a negative absorption the light then grows without bound and the sky turns to NaN.
+            for (int iChannel = 0; iChannel < MathColour::channels; iChannel ++)
+                if (sceneData->atmosphere.back().Absorption[iChannel] < 0.0)
+                    Error("Scene-level (atmospheric) media cannot have a negative absorption;\n"
+                          "use a negative absorption only in media contained in an object.");
         END_CASE
 
         CASE (BACKGROUND_TOKEN)
