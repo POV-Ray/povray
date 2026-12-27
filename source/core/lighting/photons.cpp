@@ -2699,8 +2699,12 @@ bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bou
 void LightTargetCombo::computeAnglesAndDeltas(std::shared_ptr<SceneData> sceneData)
 {
     // A parallel light's photons at an infinite target are shot only over the bounds of the scene's finite objects
-    // (see ShootingDirection::compute); the photon strategy does not shoot at all when there are none.
-    haveFiniteSceneBounds = light->Parallel && Test_Flag(target, INFINITE_FLAG) &&
+    // (see ShootingDirection::compute); the photon strategy does not shoot at all when there are none. So are a point
+    // or spot light's when the scene asks for a photon count: its count estimate covers only those bounds, so shooting
+    // its whole hemisphere at an infinite target would shoot many times the count asked for (with spacing, which sets
+    // no count, a point light keeps its hemisphere).
+    haveFiniteSceneBounds = (light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) &&
+                            Test_Flag(target, INFINITE_FLAG) &&
                             ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds);
     shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
