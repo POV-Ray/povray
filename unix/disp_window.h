@@ -39,6 +39,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -51,6 +52,16 @@ namespace pov_frontend
 {
     using namespace vfe;
     using namespace vfePlatform;
+
+    /// The program icon for a preview window, in the layout of the `_NET_WM_ICON` window
+    /// property: for each of its sizes the width, the height, and then the pixels in rows from
+    /// the top, each `0xAARRGGBB` with the alpha not multiplied in (unix/xpovicon_argb.h).
+    /// @param[out] count   the number of values in the array
+    const unsigned int *PreviewIcon(std::size_t& count);
+
+    /// The pixels of the program icon in one size.
+    /// @return `nullptr` if there is no icon of `size` by `size` pixels.
+    const unsigned int *PreviewIconPixels(unsigned int size);
 
     /// The window system behind the preview window (X11, SDL).
     ///
