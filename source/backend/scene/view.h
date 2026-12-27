@@ -187,6 +187,11 @@ class ViewData final
         struct BlockPart final
         {
             std::shared_ptr<SharedBlock> block;
+            /// Position in @ref activeParts.
+            std::list<std::shared_ptr<BlockPart>>::iterator position;
+            /// Protects the members below. When locked together with @ref nextBlockMutex, this one comes second.
+            /// Having one per part keeps threads from waiting for each other whenever they claim a row.
+            std::mutex rowMutex;
             /// Next row to be claimed by the thread rendering this part.
             unsigned int nextRow;
             /// First row beyond this part. Decreases when another thread takes over some rows.

@@ -248,14 +248,18 @@ bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial)
 
 std::shared_ptr<ViewData::BlockPart> ViewData::GetNextPart(bool share)
 {
+    // All threads use nextBlockMutex, so allocate memory before locking it.
+    std::list<shared_ptr<BlockPart>> newParts(1, std::make_shared<BlockPart>());
+    auto part = newParts.front();
+    auto newBlock = std::make_shared<SharedBlock>();
+
     std::lock_guard<std::mutex> lock(nextBlockMutex);
-    auto part = std::make_shared<BlockPart>();
     POVRect rect;
     unsigned int serial;
 
     if (DispatchNextBlock(rect, serial))
     {
-        part->block = std::make_shared<SharedBlock>();
+        part->block = newBlock;
         part->block->rect = rect;
         part->block->serial = serial;
         part->block->pixels.resize(rect.GetArea());
@@ -266,20 +270,26 @@ std::shared_ptr<ViewData::BlockPart> ViewData::GetNextPart(bool share)
     else
     {
         shared_ptr<BlockPart> donor;
+        unsigned int donorRows = 0;
 
         if (share)
         {
             for (const auto& p : activeParts)
             {
-                if ((p->nextRow < p->endRow) &&
-                    ((donor == nullptr) || (p->endRow - p->nextRow > donor->endRow - donor->nextRow)))
+                std::lock_guard<std::mutex> rowLock(p->rowMutex);
+                if (p->endRow - p->nextRow > donorRows)
+                {
                     donor = p;
+                    donorRows = p->endRow - p->nextRow;
+                }
             }
         }
 
         if (donor == nullptr)
             return nullptr;
 
+        // The donor may have claimed more rows by now, even all of them; the new part is then smaller or empty.
+        std::lock_guard<std::mutex> rowLock(donor->rowMutex);
         part->block = donor->block;
         part->block->pendingParts++;
         part->nextRow = donor->nextRow + (donor->endRow - donor->nextRow) / 2;
@@ -287,13 +297,14 @@ std::shared_ptr<ViewData::BlockPart> ViewData::GetNextPart(bool share)
         donor->endRow = part->nextRow;
     }
 
-    activeParts.push_back(part);
+    part->position = newParts.begin();
+    activeParts.splice(activeParts.end(), newParts);
     return part;
 }
 
 bool ViewData::GetNextRow(BlockPart& part, unsigned int& row)
 {
-    std::lock_guard<std::mutex> lock(nextBlockMutex);
+    std::lock_guard<std::mutex> lock(part.rowMutex);
 
     if (part.nextRow >= part.endRow)
         return false;
@@ -305,10 +316,11 @@ bool ViewData::GetNextRow(BlockPart& part, unsigned int& row)
 void ViewData::CompletedPart(const shared_ptr<BlockPart>& part, bool relevant, bool complete)
 {
     SharedBlock& block = *part->block;
+    std::list<shared_ptr<BlockPart>> completedParts; // Frees its memory after nextBlockMutex is unlocked.
 
     {
         std::lock_guard<std::mutex> lock(nextBlockMutex);
-        activeParts.remove(part);
+        completedParts.splice(completedParts.end(), activeParts, part->position);
         if (--block.pendingParts > 0)
             return;
     }
