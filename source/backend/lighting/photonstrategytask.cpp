@@ -189,8 +189,26 @@ void PhotonStrategyTask::SearchThroughObjectsCreateUnits(vector<ObjectPtr>& Obje
         if(Test_Flag((*Sib), PH_TARGET_FLAG) &&
            !((*Sib)->Type & LIGHT_SOURCE_OBJECT))
         {
+            // A parallel light's photons at an infinite target (an unclipped plane, say) are shot only over the
+            // bounds of the scene's finite objects; without any finite object there is nothing to limit them to,
+            // and the photon pass would never end, so none are shot at that target.
+            bool shoot = true;
+            if (Light->Parallel && Test_Flag((*Sib), INFINITE_FLAG))
+            {
+                BoundingBox finiteSceneBounds;
+                if (ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds))
+                    mpMessageFactory->Warning(kWarningGeneral, "A parallel light shoots photons at an infinite photon target:\n"
+                                                            "they are shot only over the bounds of the scene's finite objects.");
+                else
+                {
+                    mpMessageFactory->Warning(kWarningGeneral, "A parallel light would shoot photons at an infinite photon target\n"
+                                                            "in a scene without finite objects: no photons are shot at it.");
+                    shoot = false;
+                }
+            }
+
             /* do not shoot photons if global lights are turned off for ObjectPtr */
-            if(!Test_Flag((*Sib), NO_GLOBAL_LIGHTS_FLAG))
+            if(shoot && !Test_Flag((*Sib), NO_GLOBAL_LIGHTS_FLAG))
             {
                 strategy->createUnitsForCombo((*Sib), Light, sceneData);
             }
