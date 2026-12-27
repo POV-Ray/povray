@@ -445,6 +445,44 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK(!b5.Messages().empty());
         }
 
+        // A parameter that starts with a letter beyond ASCII, such as the e acute of a French file name: its
+        // first byte is above 0x7F, which is a negative value as a plain `char` with most compilers. It is a
+        // parameter like any other. (The v3.8 betas took such a byte for "no parameter here": a switch that
+        // needs a parameter was not taken, one whose parameter is optional lost it, and one that takes none
+        // was accepted with the letter after it.)
+        BOOST_AUTO_TEST_CASE( SwitchParametersBeyondAscii )
+        {
+            // the name in UTF-8, and with the letter as the single byte of Windows-1252
+            Parsed utf8("+O\xC3\xA9" "cran.png");
+            BOOST_CHECK(utf8.Ok());
+            BOOST_CHECK(utf8.Has(kPOVAttrib_OutputFile));
+            BOOST_CHECK(utf8.Messages().empty());
+            Parsed oneByte("+O\xE9" "cran.png");
+            BOOST_CHECK(oneByte.Ok());
+            BOOST_CHECK(oneByte.Has(kPOVAttrib_OutputFile));
+
+            // the switch gives the name that the option gives, which never had the fault
+            BOOST_CHECK_EQUAL(utf8.String(kPOVAttrib_OutputFile),
+                              Parsed("Output_File_Name=\xC3\xA9" "cran.png").String(kPOVAttrib_OutputFile));
+            BOOST_CHECK_EQUAL(Parsed("+I\xC3\xA9" "tude.pov").String(kPOVAttrib_InputFile),
+                              Parsed("Input_File_Name=\xC3\xA9" "tude.pov").String(kPOVAttrib_InputFile));
+
+            // a switch whose parameter is optional keeps such a name: `+GD` with the name of the debug file
+            Parsed gd("+GD\xC3\xA9" "tude.txt");
+            BOOST_CHECK(gd.Ok());
+            BOOST_CHECK(gd.Has(kPOVAttrib_DebugFile));
+
+            // a switch that takes no parameter is refused with such a letter after it, as with any other
+            Parsed ua("+UA\xC3\xA9");
+            BOOST_CHECK(!ua.Ok());
+            BOOST_CHECK(!ua.Has(kPOVAttrib_OutputAlpha));
+            BOOST_CHECK(!ua.Messages().empty());
+            // and so is a file type with such a letter as its modifier
+            Parsed fn("+FN\xC3\xA9");
+            BOOST_CHECK(!fn.Ok());
+            BOOST_CHECK(!fn.Messages().empty());
+        }
+
         // The `/` cases: a switch on Windows, a bare word elsewhere.
         BOOST_AUTO_TEST_CASE( SlashWords )
         {
@@ -572,6 +610,23 @@ BOOST_AUTO_TEST_SUITE( Options )
             // and each Library_Path line adds an entry
             Parsed lines = Parsed::IniFile("Library_Path=dir1\nLibrary_Path=dir2/\n");
             BOOST_CHECK_EQUAL(lines.List(kPOVAttrib_LibraryPath), "dir1|dir2/");
+        }
+
+        // A switch in an INI file takes a parameter that starts with a letter beyond ASCII as it does on the
+        // command line (see the case of the same name there); the INI reader has its own copy of that test.
+        BOOST_AUTO_TEST_CASE( SwitchParametersBeyondAscii )
+        {
+            Parsed utf8 = Parsed::IniFile("+O\xC3\xA9" "cran.png\n");
+            BOOST_CHECK(utf8.Ok());
+            BOOST_CHECK(utf8.Has(kPOVAttrib_OutputFile));
+            BOOST_CHECK(utf8.Messages().empty());
+            Parsed oneByte = Parsed::IniFile("+O\xE9" "cran.png\n");
+            BOOST_CHECK(oneByte.Ok());
+            BOOST_CHECK(oneByte.Has(kPOVAttrib_OutputFile));
+
+            Parsed ua = Parsed::IniFile("+UA\xC3\xA9\n");
+            BOOST_CHECK(!ua.Ok());
+            BOOST_CHECK(!ua.Has(kPOVAttrib_OutputAlpha));
         }
 
         BOOST_AUTO_TEST_CASE( BareWords )
