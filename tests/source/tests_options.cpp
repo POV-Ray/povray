@@ -386,23 +386,23 @@ BOOST_AUTO_TEST_SUITE( Options )
 
         BOOST_AUTO_TEST_CASE( SwitchesAndParameters )
         {
-            // pins current behaviour, no documented rule: a switch that takes no parameter and is given
-            // one is silently ignored
+            // a switch that takes no parameter and is given one is refused as unknown, as in v3.7
+            // (the v3.8 betas dropped it without a message)
             Parsed v("+Vx");
-            BOOST_CHECK(v.Ok());
+            BOOST_CHECK_EQUAL(v.Error(), kParseErr);
             BOOST_CHECK(!v.Has(kPOVAttrib_Verbose));
-            BOOST_CHECK(v.Messages().empty());
+            BOOST_CHECK(!v.Messages().empty());
 
             // a switch whose parameter is optional takes one or none
             BOOST_CHECK(Parsed("+A").Bool(kPOVAttrib_Antialias));
             BOOST_CHECK_CLOSE(Parsed("+A0.3").Float(kPOVAttrib_AntialiasThreshold), 0.3, 1e-4); // stored as single precision
 
-            // pins current behaviour, no documented rule: a switch that needs its parameter and has
-            // none is ignored without a word...
+            // a switch that needs its parameter and has none is refused as unknown as well, as in v3.7 ...
             Parsed w("+W");
-            BOOST_CHECK(w.Ok());
+            BOOST_CHECK_EQUAL(w.Error(), kParseErr);
             BOOST_CHECK(!w.Has(kPOVAttrib_Width));
-            // ... unless it is marked as required
+            BOOST_CHECK(!w.Messages().empty());
+            // ... and one that is marked as required says that its parameter is missing
             BOOST_CHECK_EQUAL(Parsed("+SM").Error(), kParseErr);
 
             // a parameter of the wrong type is an error
@@ -412,6 +412,37 @@ BOOST_AUTO_TEST_SUITE( Options )
             Parsed unknown("+ZZ");
             BOOST_CHECK_EQUAL(unknown.Error(), kParseErr);
             BOOST_CHECK(!unknown.Messages().empty());
+        }
+
+        // Switch names that begin like another's: the first table entry of that name which can take what
+        // follows is used, and a switch that none can take is unknown. (The v3.8 betas stopped at the first
+        // entry of that name and dropped the switch without a message when it did not fit.)
+        BOOST_AUTO_TEST_CASE( SwitchNamesThatBeginAlike )
+        {
+            // `EF0` and `SF0` take a fraction of the animation, `EF` and `SF` a frame number: 0 is a frame number
+            Parsed ef0("+EF0");
+            BOOST_CHECK(ef0.Ok());
+            BOOST_CHECK_EQUAL(ef0.Int(kPOVAttrib_SubsetEndFrame), 0);
+            Parsed sf0("+SF0");
+            BOOST_CHECK(sf0.Ok());
+            BOOST_CHECK_EQUAL(sf0.Int(kPOVAttrib_SubsetStartFrame), 0);
+            BOOST_CHECK_CLOSE(Parsed("+EF0.5").Float(kPOVAttrib_SubsetEndFrame), 0.5, 1e-4);
+            BOOST_CHECK_EQUAL(Parsed("+EF7").Int(kPOVAttrib_SubsetEndFrame), 7);
+
+            // `RFI` and `RFO` take no parameter, `RF` a file name, which may begin with `i` or `o`
+            Parsed rfo("+RFoutput.rad");
+            BOOST_CHECK(rfo.Ok());
+            BOOST_CHECK_EQUAL(rfo.String(kPOVAttrib_RadiosityFileName), "output.rad");
+            BOOST_CHECK(!rfo.Has(kPOVAttrib_RadiosityToFile));
+            BOOST_CHECK_EQUAL(Parsed("+RFinput.rad").String(kPOVAttrib_RadiosityFileName), "input.rad");
+            BOOST_CHECK(Parsed("+RFO").Bool(kPOVAttrib_RadiosityToFile));
+            BOOST_CHECK(Parsed("+RFI").Bool(kPOVAttrib_RadiosityFromFile));
+
+            // a switch that no entry can take is unknown
+            Parsed b5("+B5");
+            BOOST_CHECK_EQUAL(b5.Error(), kParseErr);
+            BOOST_CHECK(!b5.Has(kPOVAttrib_Bounding));
+            BOOST_CHECK(!b5.Messages().empty());
         }
 
         // The `/` cases: a switch on Windows, a bare word elsewhere.
@@ -447,8 +478,8 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(d.Int(kPOVAttrib_Palette), 'X');
             BOOST_CHECK(lib.Bool(kPOVAttrib_Display));                                          // D with "ir/"
             BOOST_CHECK(!lib.Has(kPOVAttrib_LibraryPath));
-            BOOST_CHECK(b.Ok());                                                                // B takes no parameter:
-            BOOST_CHECK(!b.Has(kPOVAttrib_InputFile));                                          // the word is dropped
+            BOOST_CHECK_EQUAL(b.Error(), kParseErr);                                            // B takes no parameter:
+            BOOST_CHECK(!b.Has(kPOVAttrib_InputFile));                                          // the word is refused
             BOOST_CHECK(!b.Has(kPOVAttrib_Bounding));
             BOOST_CHECK_EQUAL(mnt.Error(), kParseErr);                                          // no switch starts "MN"
             BOOST_CHECK(!mnt.Has(kPOVAttrib_InputFile));
