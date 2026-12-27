@@ -200,11 +200,13 @@ void PhotonStrategyTask::SearchThroughObjectsCreateUnits(vector<ObjectPtr>& Obje
                 BoundingBox finiteSceneBounds;
                 if (ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds))
                     mpMessageFactory->Warning(kWarningGeneral, "A light shoots photons at an infinite photon target:\n"
-                                                            "they are shot only over the bounds of the scene's finite objects.");
+                                                            "they are shot only over the bounds of the scene's finite objects.\n"
+                                                            "To light a larger area, clip the target (clipped_by) to the size you want.");
                 else if (Light->Parallel)
                 {
                     mpMessageFactory->Warning(kWarningGeneral, "A parallel light would shoot photons at an infinite photon target\n"
-                                                            "in a scene without finite objects: no photons are shot at it.");
+                                                            "in a scene without finite objects: no photons are shot at it.\n"
+                                                            "To give it photons, clip the target (clipped_by) to the size you want.");
                     shoot = false;
                 }
             }
