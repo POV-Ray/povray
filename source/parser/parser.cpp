@@ -5159,14 +5159,17 @@ ObjectPtr Parser::Parse_Ovus()
     // default values, for backward compatibility
     Object->VerticalSpherePosition = Object->BottomRadius;
     Object->ConnectingRadius = 2.0 * std::max(Object->BottomRadius, Object->TopRadius);
+    bool extendedForm = false; // true if `radius` or `distance` is given
     EXPECT
         CASE(RADIUS_TOKEN)
             NewFeatureWarning(380, HERE, "'radius' in 'ovus'");
             Object->ConnectingRadius = Parse_Float();
+            extendedForm = true;
         END_CASE
         CASE(DISTANCE_TOKEN)
             NewFeatureWarning(380, HERE, "'distance' in 'ovus'");
             Object->VerticalSpherePosition = Parse_Float();
+            extendedForm = true;
         END_CASE
         CASE(PRECISION_TOKEN)
             NewFeatureWarning(380, HERE, "'precision' in 'ovus'");
@@ -5196,6 +5199,21 @@ ObjectPtr Parser::Parse_Ovus()
     if ( Object->TopRadius + Object->BottomRadius + Object->VerticalSpherePosition > 2*Object->ConnectingRadius)
     {
         Error("Connecting radius of Ovus is too small. Should be at least half the sum of the three other distances. sphere or lemon object could also be considered.");
+    }
+    if (!extendedForm && (Object->TopRadius >= (Object->BottomRadius + Object->VerticalSpherePosition)))
+    {
+        // Two-parameter form with the bottom sphere inside the top sphere: the ovus is the top sphere, as v3.7
+        // substituted it; we keep the parsing of options compatible with ovus (sturm).
+        Object->HorizontalPosition = 0.0;
+        Object->VerticalPosition = Object->VerticalSpherePosition;
+        Object->TopVertical = Object->VerticalSpherePosition-Object->TopRadius;
+        Object->BottomVertical = Object->TopVertical-Object->TopRadius;// low enough
+        Object->BottomRadius = 0.0;
+        Object->ConnectingRadius = 0.0;
+        Warning("Ovus is reduced to a sphere, consider using a real sphere instead");
+        Object->Compute_BBox();
+        Parse_Object_Mods (Object);
+        return (Object);
     }
     /*
      *  b : BottomRadius
@@ -5234,7 +5252,12 @@ ObjectPtr Parser::Parse_Ovus()
      * else
      *
      * y = v- sqrt( r^2-2rt+t^2-x^2)
+     *
+     * The bound for b<t<b+v is computed with the divisor 2(b-t), as above, only for the two-parameter form,
+     * which must render as in v3.7; the extended form keeps the divisor 2v it has had since it was introduced.
      */
+    const DBL arcBoundDivisor = (extendedForm ? Object->VerticalSpherePosition
+                                              : (Object->BottomRadius - Object->TopRadius));
     if ((Object->TopRadius == (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*Object->VerticalSpherePosition))))
     {
         Object->VerticalPosition = sqrt(Sqr(Object->ConnectingRadius-Object->TopRadius)-Sqr(Object->HorizontalPosition));
@@ -5242,7 +5265,7 @@ ObjectPtr Parser::Parse_Ovus()
     else if
         (
          (( Object->TopRadius > (Object->BottomRadius + Object->VerticalSpherePosition ) ) && ( Object->ConnectingRadius == ((Object->BottomRadius+Object->TopRadius+Object->VerticalSpherePosition)/2.0)))
-         ||((Object->BottomRadius < Object->TopRadius) && (Object->TopRadius < (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*Object->VerticalSpherePosition))))
+         ||((Object->BottomRadius < Object->TopRadius) && (Object->TopRadius < (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*arcBoundDivisor))))
          ||( (Object->TopRadius == (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*Object->VerticalSpherePosition))))
         )
     {
