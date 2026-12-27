@@ -335,6 +335,55 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(hi.String(kPOVAttrib_IncludeHeader), "480");
         }
 
+        // changes.txt, "The new option `+RTRF<n>`": the limit on the frame rate of a real-time render,
+        // and `-RTRA`. Both begin with the letters of `+RTR`, and neither may be taken for it.
+        BOOST_AUTO_TEST_CASE( RealTimeSwitches )
+        {
+            Parsed rtr("+RTR");
+            BOOST_CHECK(rtr.Ok());
+            BOOST_CHECK(rtr.Bool(kPOVAttrib_RealTimeRaytracing));
+            BOOST_CHECK(!rtr.Has(kPOVAttrib_RealTimeFrameRate));
+            BOOST_CHECK(!rtr.Has(kPOVAttrib_RealTimeRenderAhead));
+
+            Parsed rate("+RTRF30");
+            BOOST_CHECK(rate.Ok());
+            BOOST_CHECK_CLOSE(rate.Float(kPOVAttrib_RealTimeFrameRate), 30.0, 1e-4);
+            BOOST_CHECK(!rate.Has(kPOVAttrib_RealTimeRaytracing));
+            BOOST_CHECK_CLOSE(Parsed("+RTRF12.5").Float(kPOVAttrib_RealTimeFrameRate), 12.5, 1e-4);
+            // "0 means no limit": the zero is passed on as given
+            BOOST_CHECK(Parsed("+RTRF0").Has(kPOVAttrib_RealTimeFrameRate));
+            BOOST_CHECK_EQUAL(Parsed("+RTRF0").Float(kPOVAttrib_RealTimeFrameRate), 0.0);
+            // the rate cannot be left out, and must be a number
+            BOOST_CHECK_EQUAL(Parsed("+RTRF").Error(), kParseErr);
+            BOOST_CHECK_EQUAL(Parsed("+RTRFx").Error(), kParseErr);
+
+            Parsed ahead("+RTRA");
+            BOOST_CHECK(ahead.Ok());
+            BOOST_CHECK(ahead.Bool(kPOVAttrib_RealTimeRenderAhead));
+            BOOST_CHECK(!ahead.Has(kPOVAttrib_RealTimeRaytracing));
+            Parsed late("-RTRA");
+            BOOST_CHECK(late.Ok());
+            BOOST_CHECK(late.Has(kPOVAttrib_RealTimeRenderAhead));
+            BOOST_CHECK(!late.Bool(kPOVAttrib_RealTimeRenderAhead));
+            BOOST_CHECK(!late.Has(kPOVAttrib_RealTimeRaytracing));
+
+            // all three together, in an order that puts the shortest last
+            Parsed all("+RTRF24 -RTRA +RTR");
+            BOOST_CHECK(all.Ok());
+            BOOST_CHECK(all.Bool(kPOVAttrib_RealTimeRaytracing));
+            BOOST_CHECK_CLOSE(all.Float(kPOVAttrib_RealTimeFrameRate), 24.0, 1e-4);
+            BOOST_CHECK(all.Has(kPOVAttrib_RealTimeRenderAhead));
+            BOOST_CHECK(!all.Bool(kPOVAttrib_RealTimeRenderAhead));
+
+            // the INI names, of which the first is the beginning of the other two
+            Parsed ini("Real_Time_Raytracing_Frame_Rate=50 Real_Time_Raytracing_Render_Ahead=off Real_Time_Raytracing=on");
+            BOOST_CHECK(ini.Ok());
+            BOOST_CHECK(ini.Bool(kPOVAttrib_RealTimeRaytracing));
+            BOOST_CHECK_CLOSE(ini.Float(kPOVAttrib_RealTimeFrameRate), 50.0, 1e-4);
+            BOOST_CHECK(ini.Has(kPOVAttrib_RealTimeRenderAhead));
+            BOOST_CHECK(!ini.Bool(kPOVAttrib_RealTimeRenderAhead));
+        }
+
         BOOST_AUTO_TEST_CASE( SwitchesAndParameters )
         {
             // pins current behaviour, no documented rule: a switch that takes no parameter and is given

@@ -67,4 +67,8 @@
 // Windows gets a platform-specific implementation of memory-mapped files.
 #define POV_USE_DEFAULT_MAPPEDFILE 0
 
+// Windows needs a platform-specific mechanism to wait for a time exactly: its timed waits end only at the steps
+// of the system clock, which are 15.6 ms apart unless a program asks for finer ones.
+#define POV_USE_DEFAULT_PRECISE_DELAY 0
+
 #endif // POVRAY_WINDOWS_SYSPOVCONFIGBASE_H
