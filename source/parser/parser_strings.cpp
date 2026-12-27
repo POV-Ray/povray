@@ -518,7 +518,7 @@ UCS2 *Parser::Parse_Substr(bool pathname)
     Parse_Paren_End();
 
     // NB positions start at 1; the test is written so that no sum can overflow
-    int len = UCS2_strlen(str);
+    int len = static_cast<int>(UCS2_strlen(str));
     if((l < 1) || (d < 0) || (d > len) || ((l - 1) > (len - d)))
         Error("Illegal parameters in substr.");
 

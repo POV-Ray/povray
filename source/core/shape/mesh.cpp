@@ -65,6 +65,7 @@
 
 // C++ standard header files
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 // POV-Ray header files (base module)
@@ -96,6 +97,18 @@ const DBL DEPTH_TOLERANCE = 1e-6;
 const int HASH_SIZE = 1000;
 
 const int INITIAL_NUMBER_OF_ENTRIES = 256;
+
+/// Convert a scaled coordinate to an int for the vertex and UV hashes. Values within the int range convert as before;
+/// larger ones (vertices beyond a few million units) are folded into range instead of overflowing the conversion,
+/// and an infinity or NaN gives 0. Any deterministic value serves, since the hash only picks a bucket.
+static inline int HashCoord(DBL v)
+{
+    if ((v > -2147483648.0) && (v < 2147483648.0))
+        return (int)v;
+    if (!std::isfinite(v))
+        return 0;
+    return (int)fmod(v, 2147483648.0);
+}
 
 
 
@@ -1577,7 +1590,7 @@ MeshIndex Mesh::mesh_hash(HASH_TABLE **Hash_Table, MeshIndex *Number, MeshIndex 
     /* Get hash value. */
 
     // TODO - This is inefficient for very small meshes. Maybe scale by 2^N (or 2^-N) into the range 1.0..2.0 first.
-    hash = (unsigned int)((int)(326.0*P[X])^(int)(694.7*P[Y])^(int)(1423.6*P[Z])) % HASH_SIZE;
+    hash = (unsigned int)(HashCoord(326.0*P[X])^HashCoord(694.7*P[Y])^HashCoord(1423.6*P[Z])) % HASH_SIZE;
 
     /* Try to find normal/vertex. */
 
@@ -1830,7 +1843,7 @@ MeshIndex Mesh::Mesh_Hash_UV(MeshIndex *Number, MeshIndex *Max, MeshUVVector **E
     /* Get hash value. */
 
     // TODO - This is inefficient for very small meshes. Maybe scale by 2^N (or 2^-N) into the range 1.0..2.0 first.
-    hash = (unsigned int)((int)(326.0*P[U])^(int)(694.7*P[V])) % HASH_SIZE;
+    hash = (unsigned int)(HashCoord(326.0*P[U])^HashCoord(694.7*P[V])) % HASH_SIZE;
 
     /* Try to find normal/vertex. */
 

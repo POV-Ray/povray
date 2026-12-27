@@ -71,7 +71,7 @@
 
 // C++ variants of C standard header files
 // C++ standard header files
-//  (none at the moment)
+#include <algorithm>
 
 // POV-Ray header files (base module)
 //  (none at the moment)
@@ -95,6 +95,37 @@ namespace pov
 
 
 
+
+/// Move a point along a ray onto the connecting surface of an ovus, by Newton's method.
+///
+/// The function solved, `(h+H)^2 + (y-V)^2 - r^2` with `h` the distance from the axis, is convex along any ray, so
+/// this can only end at a true crossing (or, if there is none, at a point the caller's test rejects).
+///
+/// @param  P           Origin of the ray.
+/// @param  D           Direction of the ray (unit length).
+/// @param  depth       Where on the ray to start.
+/// @param  H           Horizontal position of the center of the connecting surface.
+/// @param  V           Vertical position of the center of the connecting surface.
+/// @param  r           Radius of the connecting surface.
+/// @param  tolerance   Value of the function at which to stop.
+///
+static DBL Refine_Connecting_Depth(const Vector3d& P, const Vector3d& D, DBL depth, DBL H, DBL V, DBL r, DBL tolerance)
+{
+    for (int i = 0; i < 20; i++)
+    {
+        const Vector3d point = P + depth * D;
+        const DBL horizontal = sqrt(Sqr(point[X]) + Sqr(point[Z]));
+        const DBL error = Sqr(horizontal + H) + Sqr(point[Y] - V) - Sqr(r);
+        if ((fabs(error) < tolerance) || (horizontal == 0.0))
+            break;
+        const DBL slope = 2.0 * ((horizontal + H) * (point[X] * D[X] + point[Z] * D[Z]) / horizontal
+                                 + (point[Y] - V) * D[Y]);
+        if (slope == 0.0)
+            break;
+        depth -= error / slope;
+    }
+    return depth;
+}
 
 void Ovus::Intersect_Ovus_Spheres(const Vector3d& P, const Vector3d& D,
                                   DBL * Depth1, DBL * Depth2, DBL * Depth3,
@@ -206,6 +237,13 @@ void Ovus::Intersect_Ovus_Spheres(const Vector3d& P, const Vector3d& D,
     c[4] = k1 * k1 + 4.0 * R2 * (Py2 - r2);
 
     n = Solve_Polynomial(4, c, r, Test_Flag(this, STURM_FLAG), RootTolerance, stats);
+
+    // For a ray that passes the axis close to the height of the torus' center, the solver loses digits, and the roots
+    // may miss the test below by a little. Dropping them would leave a hole in the surface, so they are refined first.
+    // Roots on the 'apple' must be left alone; for them, the value tested is at least 4 R2.
+    const DBL refinable = std::min(4.0 * R2, 0.01 * r2);
+    bool found = false;
+
     while (n--)
     {
         // here we only keep the 'lemon' inside the torus
@@ -222,8 +260,19 @@ void Ovus::Intersect_Ovus_Spheres(const Vector3d& P, const Vector3d& D,
         {
             horizontal = sqrt(Sqr(IPoint[X]) + Sqr(IPoint[Z]));
             OCSquared = Sqr((horizontal + HorizontalPosition)) + Sqr((vertical - VerticalPosition));
+            if ((fabs(OCSquared - r2) >= RootTolerance) && (fabs(OCSquared - r2) < refinable))
+            {
+                r[n] = Refine_Connecting_Depth(P, D, r[n], HorizontalPosition, VerticalPosition, ConnectingRadius, RootTolerance);
+                IPoint = P + r[n] * D;
+                vertical = IPoint[Y];
+                if ((vertical <= BottomVertical) || (vertical >= TopVertical))
+                    continue;
+                horizontal = sqrt(Sqr(IPoint[X]) + Sqr(IPoint[Z]));
+                OCSquared = Sqr((horizontal + HorizontalPosition)) + Sqr((vertical - VerticalPosition));
+            }
             if (fabs(OCSquared - Sqr(ConnectingRadius)) < RootTolerance)
             {
+                found = true;
                 if (*Depth5 < 0)
                 {
                     *Depth5 = r[n];
@@ -233,6 +282,39 @@ void Ovus::Intersect_Ovus_Spheres(const Vector3d& P, const Vector3d& D,
                     *Depth6 = r[n];
                 }
             }
+        }
+    }
+
+    if (found) return;
+
+    // If the ovus is large, the solver may lose the roots altogether. When the ray's closest point to the axis is
+    // inside the connecting surface, there are two crossings: search for them from outside, on either side.
+    const DBL D2 = Sqr(D[X]) + Sqr(D[Z]);
+    if (D2 == 0.0) return;
+    const DBL closest = -(P[X] * D[X] + P[Z] * D[Z]) / D2;
+    IPoint = P + closest * D;
+    vertical = IPoint[Y];
+    horizontal = sqrt(Sqr(IPoint[X]) + Sqr(IPoint[Z]));
+    if ((vertical <= BottomVertical) || (vertical >= TopVertical) ||
+        (Sqr(horizontal + HorizontalPosition) + Sqr(vertical - VerticalPosition) >= r2))
+        return;
+
+    for (int side = -1; side <= 1; side += 2)
+    {
+        const DBL depth = Refine_Connecting_Depth(P, D, closest + side * 2.0 * ConnectingRadius, HorizontalPosition,
+                                                  VerticalPosition, ConnectingRadius, RootTolerance);
+        IPoint = P + depth * D;
+        vertical = IPoint[Y];
+        horizontal = sqrt(Sqr(IPoint[X]) + Sqr(IPoint[Z]));
+        OCSquared = Sqr(horizontal + HorizontalPosition) + Sqr(vertical - VerticalPosition);
+        // a crossing at the very start of the ray is left out, as the solver does
+        if ((vertical > BottomVertical) && (vertical < TopVertical) && (fabs(OCSquared - r2) < RootTolerance) &&
+            (fabs(depth) > RootTolerance))
+        {
+            if (side < 0)
+                *Depth5 = depth;
+            else
+                *Depth6 = depth;
         }
     }
 }

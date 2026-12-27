@@ -939,6 +939,15 @@ ObjectPtr Parser::Parse_Bicubic_Patch ()
         Error("Undefined bicubic patch type.");
     }
 
+    // The patch is subdivided up to u_steps times one way and v_steps times the other, into as many as
+    // 2^(u_steps + v_steps) pieces where it is not flat enough, by a recursion as deep as the larger value.
+    // Without a limit, large values never finish and take all memory, and very large ones overflow the stack.
+    const int maxSteps = 16;
+    if ((Object->U_Steps > maxSteps) || (Object->V_Steps > maxSteps))
+    {
+        Error("The u_steps and v_steps of a bicubic patch must not exceed %d.", maxSteps);
+    }
+
     Parse_Comma();
 
     for (i=0;i<4;i++)
@@ -4913,12 +4922,15 @@ ObjectPtr Parser::Parse_Ovus()
     // default values, for backward compatibility
     Object->VerticalSpherePosition = Object->BottomRadius;
     Object->ConnectingRadius = 2.0 * std::max(Object->BottomRadius, Object->TopRadius);
+    bool extendedForm = false; // true if `radius` or `distance` is given
     EXPECT
         CASE(RADIUS_TOKEN)
             Object->ConnectingRadius = Parse_Float();
+            extendedForm = true;
         END_CASE
         CASE(DISTANCE_TOKEN)
             Object->VerticalSpherePosition = Parse_Float();
+            extendedForm = true;
         END_CASE
         CASE(PRECISION_TOKEN)
             Object->RootTolerance = Parse_Float();
@@ -4947,6 +4959,21 @@ ObjectPtr Parser::Parse_Ovus()
     if ( Object->TopRadius + Object->BottomRadius + Object->VerticalSpherePosition > 2*Object->ConnectingRadius)
     {
         Error("Connecting radius of Ovus is too small. Should be at least half the sum of the three other distances. sphere or lemon object could also be considered.");
+    }
+    if (!extendedForm && (Object->TopRadius >= (Object->BottomRadius + Object->VerticalSpherePosition)))
+    {
+        // Two-parameter form with the bottom sphere inside the top sphere: the ovus is the top sphere, as v3.7
+        // substituted it; we keep the parsing of options compatible with ovus (sturm).
+        Object->HorizontalPosition = 0.0;
+        Object->VerticalPosition = Object->VerticalSpherePosition;
+        Object->TopVertical = Object->VerticalSpherePosition-Object->TopRadius;
+        Object->BottomVertical = Object->TopVertical-Object->TopRadius;// low enough
+        Object->BottomRadius = 0.0;
+        Object->ConnectingRadius = 0.0;
+        Warning("Ovus is reduced to a sphere, consider using a real sphere instead");
+        Object->Compute_BBox();
+        Parse_Object_Mods (Object);
+        return (Object);
     }
     /*
      *  b : BottomRadius
@@ -4985,7 +5012,12 @@ ObjectPtr Parser::Parse_Ovus()
      * else
      *
      * y = v- sqrt( r^2-2rt+t^2-x^2)
+     *
+     * The bound for b<t<b+v is computed with the divisor 2(b-t), as above, only for the two-parameter form,
+     * which must render as in v3.7; the extended form keeps the divisor 2v it has had since it was introduced.
      */
+    const DBL arcBoundDivisor = (extendedForm ? Object->VerticalSpherePosition
+                                              : (Object->BottomRadius - Object->TopRadius));
     if ((Object->TopRadius == (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*Object->VerticalSpherePosition))))
     {
         Object->VerticalPosition = sqrt(Sqr(Object->ConnectingRadius-Object->TopRadius)-Sqr(Object->HorizontalPosition));
@@ -4993,7 +5025,7 @@ ObjectPtr Parser::Parse_Ovus()
     else if
         (
          (( Object->TopRadius > (Object->BottomRadius + Object->VerticalSpherePosition ) ) && ( Object->ConnectingRadius == ((Object->BottomRadius+Object->TopRadius+Object->VerticalSpherePosition)/2.0)))
-         ||((Object->BottomRadius < Object->TopRadius) && (Object->TopRadius < (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*Object->VerticalSpherePosition))))
+         ||((Object->BottomRadius < Object->TopRadius) && (Object->TopRadius < (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*arcBoundDivisor))))
          ||( (Object->TopRadius == (Object->BottomRadius+Object->VerticalSpherePosition))&&(Object->ConnectingRadius > ((Sqr(Object->BottomRadius)-Sqr(Object->TopRadius)-Sqr(Object->VerticalSpherePosition))/(2.0*Object->VerticalSpherePosition))))
         )
     {
@@ -6770,6 +6802,12 @@ void Parser::Parse_Frame ()
 
         CASE (MEDIA_TOKEN)
             Parse_Media(sceneData->atmosphere);
+            // Scene-level media fill the whole scene, so rays that hit nothing run through them out to the far
+            // distance; with a negative absorption the light then grows without bound and the sky turns to NaN.
+            for (int iChannel = 0; iChannel < MathColour::channels; iChannel ++)
+                if (sceneData->atmosphere.back().Absorption[iChannel] < 0.0)
+                    Error("Scene-level (atmospheric) media cannot have a negative absorption;\n"
+                          "use a negative absorption only in media contained in an object.");
         END_CASE
 
         CASE (BACKGROUND_TOKEN)
