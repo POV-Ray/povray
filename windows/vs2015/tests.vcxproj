@@ -303,6 +303,7 @@
   <ItemGroup>
     <ClCompile Include="..\..\tests\source\povms_hooks.cpp" />
     <ClCompile Include="..\..\tests\source\tests_filelookup.cpp" />
+    <ClCompile Include="..\..\tests\source\tests_framemailbox.cpp" />
     <ClCompile Include="..\..\tests\source\tests_main.cpp" />
     <ClCompile Include="..\..\tests\source\tests_options.cpp" />
     <ClCompile Include="..\..\tests\source\tests_path.cpp" />

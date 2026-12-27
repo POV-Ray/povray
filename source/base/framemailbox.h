@@ -198,6 +198,10 @@ class FrameMailbox final
         GammaCurvePtr           mDisplayGamma;
         bool                    mGreyscale;
 
+        /// For @ref EncodeRGBA8(): where in the display gamma's levels to look for a value; empty
+        /// if the display gamma is neutral. See `MakeLevelTable()`.
+        std::vector<unsigned char> mLevelTable;
+
         std::vector<RGBAFloat>  mBuffers[3];
         std::atomic<RGBAFloat*> mWriteBuffer;       ///< `mBuffers[mWriteIndex]`, for the render threads.
 
