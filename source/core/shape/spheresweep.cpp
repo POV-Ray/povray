@@ -797,6 +797,10 @@ bool SphereSweep::Inside(const Vector3d& IPoint, TraceThreadData *Thread) const
                         break;
                     }
                 }
+                // No root in [0, 1] can also mean that the point is inside the segment's sphere over the whole
+                // interval (inside both end spheres of a short, thick segment): test the ends, f(0) and f(1).
+                if (!inside && ((Coef[2] < 0.0) || (Coef[0] + Coef[1] + Coef[2] < 0.0)))
+                    inside = true;
             }
             break;
         case CATMULL_ROM_SPLINE_SPHERE_SWEEP:
@@ -872,6 +876,10 @@ bool SphereSweep::Inside(const Vector3d& IPoint, TraceThreadData *Thread) const
                         break;
                     }
                 }
+                // As above: also inside if the point is inside the segment's sphere at either end.
+                if (!inside && ((Coef[6] < 0.0) ||
+                                (Coef[0] + Coef[1] + Coef[2] + Coef[3] + Coef[4] + Coef[5] + Coef[6] < 0.0)))
+                    inside = true;
             }
             break;
     }

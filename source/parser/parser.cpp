@@ -1344,6 +1344,9 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
     EXPECT
         CASE2 (MESH_TOKEN, MESH2_TOKEN)
             Cam.Meshes.push_back(Parse_Mesh());
+            // NB an object identifier given in place of the mesh's content may be any kind of object
+            if (dynamic_cast<Mesh *>(Cam.Meshes.back()) == nullptr)
+                Error("The object given to a mesh camera is not a mesh.");
         END_CASE
 
         OTHERWISE
@@ -1394,8 +1397,9 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
             int P2v(mesh->Data->UVCoords[tr->UV2][V] * 10);
             int P3v(mesh->Data->UVCoords[tr->UV3][V] * 10);
 
-            int minU = min(min(P1u, min(P2u, P3u)), 9);
-            int minV = min(min(P1v, min(P2v, P3v)), 9);
+            // NB UV co-ordinates below 0 are legal in a mesh; the part of a face that lies there is in no cell
+            int minU = max(min(min(P1u, min(P2u, P3u)), 9), 0);
+            int minV = max(min(min(P1v, min(P2v, P3v)), 9), 0);
             int maxU = min(max(P1u, max(P2u, P3u)), 9);
             int maxV = min(max(P1v, max(P2v, P3v)), 9);
 
@@ -2781,11 +2785,12 @@ ObjectPtr Parser::Parse_Julia_Fractal ()
     EXPECT
 
         CASE(MAX_ITERATION_TOKEN)
-            Object->Num_Iterations = (int)floor(Parse_Float());
-
-            if (Object->Num_Iterations <= 0)
             {
-                Object->Num_Iterations = 1;
+                // The iteration count sizes the iteration stacks, so it must fit in an int (and leave room for one more).
+                DBL iterations = floor(Parse_Float());
+                if (iterations >= std::numeric_limits<int>::max())
+                    Error("Julia fractal max_iteration is too large.");
+                Object->Num_Iterations = !(iterations >= 1) ? 1 : (int)iterations;
             }
         END_CASE
 
@@ -4483,6 +4488,9 @@ void Parser::Parse_Mesh2 (Mesh* Object)
             END_CASE
         END_EXPECT
 
+        // A face takes one texture index or three; with two, the third would be read as -1 at render time.
+        if (Triangles[i].Texture2 >= 0 && Triangles[i].Texture3 < 0)
+            Error("Mesh2 face has two texture indices; give one or three.");
     }
 
     Parse_End();
@@ -5114,6 +5122,17 @@ ObjectPtr Parser::Parse_Parametric(void)
         END_CASE
     END_EXPECT
 
+    if (Object->accuracy <= 0.0)
+    {
+        Warning("Parametric 'accuracy' is not positive. Using 0.001 (default).");
+        Object->accuracy = 0.001;
+    }
+    if (Object->max_gradient <= 0.0)
+    {
+        Warning("Parametric 'max_gradient' is not positive. Using 1 (default).");
+        Object->max_gradient = 1.0;
+    }
+
     Parse_Object_Mods(Object);
 
     if(PrecompFlag != 0)
@@ -5483,7 +5502,7 @@ ObjectPtr Parser::Parse_Prism()
 
         case BEZIER_SPLINE :
 
-            if ((Object->Number & 3) != 0)
+            if ((Object->Number < 4) || ((Object->Number & 3) != 0))
             {
                 Error("Prism with Bezier splines must have four points per segment.");
             }
@@ -5880,6 +5899,13 @@ ObjectPtr Parser::Parse_Sphere()
 
     Object->Radius = Parse_Float();
 
+    // A negative radius gives an inverted bounding box, so the sphere was drawn only where bounding was off.
+    if (Object->Radius < 0.0)
+    {
+        Warning("Sphere radius is negative. Using its absolute value.");
+        Object->Radius = -Object->Radius;
+    }
+
     Object->Compute_BBox();
 
     Parse_Object_Mods(Object);
@@ -6036,6 +6062,17 @@ ObjectPtr Parser::Parse_Superellipsoid()
     Parse_UV_Vect(V1);
 
     /* The x component is e, the y component is n. */
+
+    // The exponents are divided into 2 below, and the powers are converted to int when evaluated, so a zero, negative
+    // or vanishingly small exponent breaks the shape; below about 1e-7 there is no visible difference anyway.
+    if (!(V1[X] >= 1e-6) || !(V1[Y] >= 1e-6))
+    {
+        Warning("Superellipsoid exponents must be positive; values below 1e-6 are raised to 1e-6.");
+        if (!(V1[X] >= 1e-6))
+            V1[X] = 1e-6;
+        if (!(V1[Y] >= 1e-6))
+            V1[Y] = 1e-6;
+    }
 
     Object->Power[X] = 2.0  / V1[X];
     Object->Power[Y] = V1[X] / V1[Y];
@@ -6750,7 +6787,8 @@ void Parser::Parse_Frame ()
                 if (!sceneData->outputAlpha)
                 {
                     // if we're not outputting an alpha channel, precompose the scene background against a black "background behind the background"
-                    sceneData->backgroundColour.colour() *= sceneData->backgroundColour.Opacity();
+                    // (NB: We're deliberately ignoring filter here, as v3.7 did.)
+                    sceneData->backgroundColour.colour() *= (1.0f - sceneData->backgroundColour.transm());
                     sceneData->backgroundColour.SetFT(0.0f, 0.0f);
                 }
             }
@@ -6990,6 +7028,17 @@ void Parser::Parse_Global_Settings()
                     sceneData->mediaPhotonMap.minGatherRad = Allow_Float(-1.0);
                     Parse_Comma();
                     sceneData->mediaPhotonMap.minGatherRadMult = Allow_Float(1.0);
+                    // The multipliers scale the gather radius, which divides the gathered light: 0 gives 0/0.
+                    if (!(sceneData->surfacePhotonMap.minGatherRadMult > 0.0))
+                    {
+                        Warning("Photons radius multiplier must be positive. Using 1 (default).");
+                        sceneData->surfacePhotonMap.minGatherRadMult = 1.0;
+                    }
+                    if (!(sceneData->mediaPhotonMap.minGatherRadMult > 0.0))
+                    {
+                        Warning("Photons media radius multiplier must be positive. Using 1 (default).");
+                        sceneData->mediaPhotonMap.minGatherRadMult = 1.0;
+                    }
                 END_CASE
 
                 CASE(SPACING_TOKEN)
@@ -7041,7 +7090,18 @@ void Parser::Parse_Global_Settings()
                 END_CASE
 
                 CASE (MAX_TRACE_LEVEL_TOKEN)
-                    sceneData->photonSettings.Max_Trace_Level = Parse_Float();
+                    {
+                        DBL photonTraceLevel = Parse_Float();
+                        if(photonTraceLevel > MAX_TRACE_LEVEL_LIMIT)
+                        {
+                            Warning("Maximum photons max_trace_level is %d but %g was specified.\n"
+                                       "Going to use max_trace_level %d.",
+                                       MAX_TRACE_LEVEL_LIMIT, photonTraceLevel, MAX_TRACE_LEVEL_LIMIT);
+                            photonTraceLevel = MAX_TRACE_LEVEL_LIMIT;
+                        }
+                        // any negative value means "use the global max_trace_level" (see View::StartRender)
+                        sceneData->photonSettings.Max_Trace_Level = (int)max(-1.0, photonTraceLevel);
+                    }
                 END_CASE
 
                 CASE(LOAD_FILE_TOKEN)
@@ -9868,7 +9928,8 @@ void Parser::Warning(const char *format,...)
     std::vsnprintf(localvsbuffer, sizeof(localvsbuffer), format, marker);
     va_end(marker);
 
-    Warning(kWarningGeneral, localvsbuffer);
+    // The text is complete here; it must not serve as a format a second time (a "%" in it is the user's).
+    Warning(kWarningGeneral, "%s", localvsbuffer);
 }
 
 void Parser::Warning(const MessageContext& loc, const char *format, ...)
@@ -9925,7 +9986,7 @@ void Parser::VersionWarning(unsigned int sinceVersion, const char *format,...)
         std::vsnprintf(localvsbuffer, sizeof(localvsbuffer), format, marker);
         va_end(marker);
 
-        Warning(kWarningLanguage, localvsbuffer);
+        Warning(kWarningLanguage, "%s", localvsbuffer);
     }
 }
 

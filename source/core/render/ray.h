@@ -97,7 +97,9 @@ class Ray final : public BasicRay
         void SetFlags(RayType rt, const Ray& other);
 
         bool IsPrimaryRay() const { return primaryRay; }
-        bool IsImageRay() const { return primaryRay || (refractionRay && !reflectionRay && !radiosityRay); }
+        // Photon rays are shot as primary rays (from the light), but they are not image rays: no_image objects must
+        // still catch photons, as in 3.6 (following W. F. Pokorny's fix, povr 4c06e7f0).
+        bool IsImageRay() const { return !photonRay && (primaryRay || (refractionRay && !reflectionRay && !radiosityRay)); }
         bool IsReflectionRay() const { return reflectionRay; }
         bool IsRefractionRay() const { return refractionRay; }
         bool IsSubsurfaceRay() const { return subsurfaceRay; }

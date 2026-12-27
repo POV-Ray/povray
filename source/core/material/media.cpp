@@ -41,6 +41,7 @@
 
 // C++ standard header files
 #include <algorithm>
+#include <cmath>
 
 // POV-Ray header files (base module)
 //  (none at the moment)
@@ -479,8 +480,9 @@ void MediaFunction::ComputeMediaAdaptiveSampling(MediaVector& medias, LightSourc
             // remains constant throughout the entire sub-interval.
             for (int iChannel = 0; iChannel < Result.channels; ++iChannel)
             {
+                // (1 - exp(-x)) / x, computed with expm1 so that a very small x gives 1 rather than 0
                 if (ODResult[iChannel] != 0.0)
-                    Result[iChannel] *= (1.0 - exp(-ODResult[iChannel] * dd)) / (ODResult[iChannel] * dd);
+                    Result[iChannel] *= -std::expm1(-ODResult[iChannel] * dd) / (ODResult[iChannel] * dd);
             }
             i->te += Result;
 
@@ -755,6 +757,15 @@ bool MediaFunction::ComputeSpotLightInterval(const Ray &ray, const LightSource *
     int viewpoint_is_in_cone;
     DBL a, b, c, d, m, l, l1, l2, t, t1, t2, k1, k2, k3, k4;
     Vector3d V1;
+
+    // A falloff of 90 degrees or more lights the whole half-space (or more): there is no cone to cut the ray to, and
+    // the cone equations below break down (cos(falloff) is about 0). Use the whole ray, as for a point light.
+    if (Light->Falloff <= 1e-6)
+    {
+        *d1 = 0.0;
+        *d2 = MAX_DISTANCE;
+        return true;
+    }
 
     // Get cone's slope. Note that cos(falloff) is stored in Falloff!
     m = 1 / (Light->Falloff * Light->Falloff);

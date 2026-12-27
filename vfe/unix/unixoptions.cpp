@@ -819,7 +819,14 @@ namespace vfePlatform
                 {
                     Custom_Section = boost::to_lower_copy(line);
                     Custom_Section.erase(0,1);
-                    Custom_Section.erase(Custom_Section.find(']'));
+                    string::size_type end = Custom_Section.find(']');
+                    if(end != string::npos)
+                        Custom_Section.erase(end);
+                    else
+                        fprintf(stderr,
+                            "%s: %s: %lu: section header '%s' lacks the closing ']'\n",
+                            PACKAGE, conf_name.c_str(), line_number, line.c_str()
+                        );
                 }
             }  // check section
 

@@ -334,6 +334,9 @@ FUNCTION_PTR Parser::Parse_DeclareFunction(TokenId *token_id, const char *fn_nam
                 Expectation_Error("valid function expression");
 #if (DEBUG_FLOATFUNCTION == 1)
             f.SetFlag(1, CurrentTokenText().c_str());
+#else
+            // the two-string form is for debugging only; other builds have no expression to compile
+            Expectation_Error("valid function expression");
 #endif
         }
         else

@@ -37,7 +37,7 @@
 #include "frontend/renderfrontend.h"
 
 // C++ variants of C standard header files
-//  (none at the moment)
+#include <cstring>
 
 // C++ standard header files
 #include <algorithm>
@@ -105,6 +105,22 @@ static const int gStreamNumber[gStreamTypeUtilDataCount] =
     WARNING_STREAM,
     ALL_STREAM
 };
+
+/// Whether the value of a text stream file option is a switch rather than a file name.
+///
+/// The value is a switch if it is one of the words for "on" (or, with @p on false, for "off"), or an abbreviation
+/// of one, as accepted for other options. A longer value that merely starts with such a word, like
+/// `yesterday.txt`, is a file name.
+static bool IsStreamSwitch(const std::string& value, bool on)
+{
+    static const char* const words[2][4] = { { "off", "false", "no", "0" }, { "on", "true", "yes", "1" } };
+    for(int i = 0; i < 4; i++)
+    {
+        if((value.length() <= std::strlen(words[on ? 1 : 0][i])) && ProcessOptions::Matches(words[on ? 1 : 0][i], value.c_str()))
+            return true;
+    }
+    return false;
+}
 
 namespace Message2Console
 {
@@ -358,8 +374,12 @@ RenderFrontendBase::SceneId RenderFrontendBase::CreateScene(SceneData& shd, POVM
             if(obj.Exist(gStreamTypeUtilData[i]) == true)
             {
                 shd.streamnames[gStreamNumber[i]] = obj.GetUCS2String(gStreamTypeUtilData[i]);
-                if(ProcessOptions::IsTrue(UCS2toSysString(shd.streamnames[gStreamNumber[i]]).c_str()) == true)
+                // "on" selects the stream's default file name and "off" turns the file off; anything else is the name
+                std::string value(UCS2toSysString(shd.streamnames[gStreamNumber[i]]));
+                if(IsStreamSwitch(value, true))
                     shd.streamnames[gStreamNumber[i]] = SysToUCS2String(gStreamDefaultFile[i]);
+                else if(IsStreamSwitch(value, false))
+                    shd.streamnames[gStreamNumber[i]].clear();
             }
         }
 
@@ -815,6 +835,11 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                         else
                             serial++;
                     }
+
+                    // Everything in a state file belongs to the image. A file written by v3.7 does not say so (the
+                    // attribute was introduced later), and without it the pixels it holds would be left out of the image.
+                    if(msg.Exist(kPOVAttrib_PixelFinal) == false)
+                        msg.SetVoid(kPOVAttrib_PixelFinal);
 
                     HandleImageMessage(vid, msg.GetIdentifier(), msg);
                 }

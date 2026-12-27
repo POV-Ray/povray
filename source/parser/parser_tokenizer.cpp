@@ -532,7 +532,18 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                             for (i=0; i <= a->maxDim; i++)
                             {
                                 Parse_Square_Begin();
-                                val=Parse_Float();
+                                {
+                                    // A subscript is an expression of its own: an uninitialized array element
+                                    // in it is an error even while an assignment target or the operand of an
+                                    // `#ifdef` is being read.
+                                    bool oldLValueOk = LValue_Ok;
+                                    bool oldInsideIfdef = Inside_Ifdef;
+                                    LValue_Ok = false;
+                                    Inside_Ifdef = false;
+                                    val=Parse_Float();
+                                    LValue_Ok = oldLValueOk;
+                                    Inside_Ifdef = oldInsideIfdef;
+                                }
                                 k=(int)(val + EPSILON);
 
                                 if ((k < 0) || (val < -EPSILON))
@@ -2096,7 +2107,11 @@ void Parser::Invoke_Macro()
         POV_FREE(Table_Entries);
     }
 
-    if ((PMac->Cache != nullptr) || (PMac->source.fileName != mTokenizer.GetInputStreamName()))
+    // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds
+    // only its own body; a macro without a cache cannot be reached by a seek in that stream, same name or not.
+    bool readingFromCache = (std::dynamic_pointer_cast<const IMemStream>(mTokenizer.GetInputStream()) != nullptr);
+
+    if ((PMac->Cache != nullptr) || readingFromCache || (PMac->source.fileName != mTokenizer.GetInputStreamName()))
     {
         UCS2String ign;
         /* Not in same file */

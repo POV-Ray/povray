@@ -207,6 +207,7 @@ private:
         /// object per function, when it's perfectly safe for them to share one object.
         ///
         static thread_local std::unique_ptr<BBoxPriorityQueue> mtpQueue;
+        static thread_local std::unique_ptr<BBoxPriorityQueue> mtpInsideQueue; ///< for inside_bbox_tree, which can run while mtpQueue is in use (a mesh clipped by a mesh)
 };
 
 /// @}
