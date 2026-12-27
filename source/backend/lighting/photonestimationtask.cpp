@@ -180,8 +180,16 @@ void PhotonEstimationTask::EstimatePhotonsForObjectAndLight(ObjectPtr Object, Li
 
     if(!Object) return;
 
+    // An infinite target's estimate is taken over the bounds of the scene's finite objects (for any light); a parallel
+    // light with an infinite target in a scene without finite objects shoots no photons (see the photon strategy).
+    BoundingBox finiteSceneBounds;
+    bool haveFiniteSceneBounds = Test_Flag(Object, INFINITE_FLAG) &&
+                                 ComputeFiniteSceneBounds(GetSceneData()->objects, finiteSceneBounds);
+    if (Light->Parallel && Test_Flag(Object, INFINITE_FLAG) && !haveFiniteSceneBounds)
+        return;
+
     ShootingDirection shootingDirection(Light,Object);
-    shootingDirection.compute();
+    shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
     /* calculate the spacial separation (spread) */
     renderDataPtr->photonSpread = combo.target->Ph_Density*GetSceneData()->photonSettings.surfaceSeparation;

@@ -354,15 +354,20 @@ class ShootingDirection
         DBL dist;                      /* distance from light to center of bounding sphere */
         DBL rad;                       /* radius of bounding sphere */
 
-        void compute();
+        /// @param finiteSceneBounds  if given and the target is infinite (an unclipped plane, say), the bounding sphere
+        ///                           is taken from the part of the target's box within these bounds
+        void compute(const BoundingBox* finiteSceneBounds = nullptr);
         void recomputeForAreaLight(Ray& ray, int area_x, int area_y);
     };
+
+/// Bounds of all finite objects of a scene (light sources excluded); false if there are none.
+bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bounds);
 
 
 class LightTargetCombo
 {
     public:
-        LightTargetCombo(LightSource *light, ObjectPtr target):light(light),target(target),shootingDirection(light,target) {}
+        LightTargetCombo(LightSource *light, ObjectPtr target):light(light),target(target),shootingDirection(light,target),haveFiniteSceneBounds(false) {}
         LightSource *light;
         ObjectPtr target;
         int estimate;
@@ -371,6 +376,8 @@ class LightTargetCombo
         DBL dtheta;
         DBL photonSpread;
         ShootingDirection shootingDirection;
+        BoundingBox finiteSceneBounds;  ///< for a parallel light with an infinite target: where its photons are shot
+        bool haveFiniteSceneBounds;
 
         int computeMergedFlags();
         void computeAnglesAndDeltas(shared_ptr<SceneData> sceneData);

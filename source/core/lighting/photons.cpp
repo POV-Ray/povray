@@ -1463,11 +1463,30 @@ void ShootingDirection::recomputeForAreaLight(Ray& ray, int area_x, int area_y)
     }
 }
 
-void ShootingDirection::compute()
+void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
 {
+    BoundingBox box = target->BBox;
+
+    // An infinite target (an unclipped plane, say) has a bounding box about 2e10 on a side; under a parallel light
+    // its rings of photons would reach out to that radius and the photon pass would never end, and its photon count
+    // estimate would swamp every other target's. Where the caller gives the bounds of the scene's finite objects,
+    // use the part of the target's box within them.
+    // (The corners are stored values, already rounded outwards, so taking the larger minimum and the smaller maximum
+    // needs no further rounding.)
+    if ((finiteSceneBounds != nullptr) && Test_Flag(target, INFINITE_FLAG))
+    {
+        for (int i = 0; i < 3; i ++)
+        {
+            box.pmin[i] = max(box.pmin[i], finiteSceneBounds->pmin[i]);
+            box.pmax[i] = min(box.pmax[i], finiteSceneBounds->pmax[i]);
+            if (box.pmax[i] < box.pmin[i])
+                box.pmax[i] = box.pmin[i];
+        }
+    }
+
     // find bounding sphere based on bounding box
-    Vector3d v = (Vector3d(target->BBox.pmax) - Vector3d(target->BBox.pmin)) / 2.0;
-    ctr = Vector3d(target->BBox.pmin) + v;
+    Vector3d v = (Vector3d(box.pmax) - Vector3d(box.pmin)) / 2.0;
+    ctr = Vector3d(box.pmin) + v;
     rad = v.length();
 
     // find direction from object to bounding sphere
@@ -2636,9 +2655,38 @@ int LightTargetCombo::computeMergedFlags()
 }
 
 
+bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bounds)
+{
+    bool found = false;
+    for (vector<ObjectPtr>::const_iterator i = objects.begin(); i != objects.end(); i ++)
+    {
+        if (Test_Flag(*i, INFINITE_FLAG) || ((*i)->Type & LIGHT_SOURCE_OBJECT) || (*i)->BBox.isEmpty())
+            continue;
+        if (!found)
+        {
+            bounds = (*i)->BBox;
+            found = true;
+        }
+        else
+        {
+            // (stored corners, already rounded outwards: their minimum and maximum need no further rounding)
+            for (int k = 0; k < 3; k ++)
+            {
+                bounds.pmin[k] = min(bounds.pmin[k], (*i)->BBox.pmin[k]);
+                bounds.pmax[k] = max(bounds.pmax[k], (*i)->BBox.pmax[k]);
+            }
+        }
+    }
+    return found;
+}
+
 void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
 {
-    shootingDirection.compute();
+    // A parallel light's photons at an infinite target are shot only over the bounds of the scene's finite objects
+    // (see ShootingDirection::compute); the photon strategy does not shoot at all when there are none.
+    haveFiniteSceneBounds = light->Parallel && Test_Flag(target, INFINITE_FLAG) &&
+                            ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds);
+    shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
     // calculate the spacial separation (spread)
     photonSpread = target->Ph_Density*sceneData->photonSettings.surfaceSeparation;

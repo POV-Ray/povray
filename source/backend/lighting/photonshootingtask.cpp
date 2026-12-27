@@ -216,7 +216,7 @@ void PhotonShootingTask::ShootPhotonsAtObject(LightTargetCombo& combo)
 
         // FIXME: should copy from previously computed shootingdirection
         ShootingDirection shootingDirection(combo.light,combo.target);
-        shootingDirection.compute();
+        shootingDirection.compute(combo.haveFiniteSceneBounds ? &combo.finiteSceneBounds : nullptr);
 
         minphi = -M_PI + dphi*randgen()*0.5;
         maxphi = M_PI - dphi/2 + (minphi+M_PI);
