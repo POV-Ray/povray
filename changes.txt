@@ -120,6 +120,17 @@ Changed Behaviour
     machine could, most of which no display would show. The new option `+RTRF`
     (see New Features) sets another rate, and `+RTRF0` lifts the limit.
 
+  - Giving another pattern type to a pigment, normal or media density that
+    already has transformations, warps, turbulence, a noise generator or wave
+    settings (the wave type, `frequency`, `phase`) now keeps these, as v3.7
+    did. Earlier v3.8 versions dropped them without a message. This affects a
+    declared pigment, normal or density given another type, as in
+    `pigment { P gradient y }`, a `pigment` or `normal` statement in a texture
+    made from a texture identifier, and a pigment that follows a `#default`
+    pigment. A pattern type that sets a wave of its own, such as `marble` or
+    `wood`, keeps it. Scenes written with a v3.8 beta that relied on these
+    settings being dropped need them undone by hand.
+
 New Features
 ------------
 
