@@ -1038,16 +1038,18 @@ int ProcessOptions::Parse_INI_Switch(ITextStream *file, int token, POVMSObjectPt
                 else if ((value != nullptr) && (*srcptr == 0))
                     srcptr = value;
 
-                // only if a parameter is expected allow it, and vice versa
+                // only if a parameter is expected allow it, and vice versa; the first character is tested as an
+                // unsigned value, so that a name starting with a letter beyond ASCII (a byte above 0x7F) counts
+                const unsigned char firstChar = static_cast<unsigned char>(*srcptr);
                 if ((table->flags & kCmdOptFlag_Optional) ||
-                    ((*srcptr >  ' ') && (table->type != kPOVMSType_Null)) ||
-                    ((*srcptr <= ' ') && (table->type == kPOVMSType_Null)))
+                    ((firstChar >  ' ') && (table->type != kPOVMSType_Null)) ||
+                    ((firstChar <= ' ') && (table->type == kPOVMSType_Null)))
                 {
                     err = Process_Switch(table, srcptr, obj, (token != '-'));
                     break;
                 }
                 // a switch that cannot do without its parameter says so rather than being ignored
-                else if ((table->flags & kCmdOptFlag_Required) && (*srcptr <= ' '))
+                else if ((table->flags & kCmdOptFlag_Required) && (firstChar <= ' '))
                 {
                     ParseErrorAt(file, "Parameter expected for switch '%s', found none.", table->command);
                     err = kParseErr;
@@ -1356,16 +1358,18 @@ int ProcessOptions::Parse_CL_Switch(const char *&commandline, int token, POVMSOb
                 else if ((value != nullptr) && (*srcptr == 0))
                     srcptr = value;
 
-                // only if a parameter is expected allow it, and vice versa
+                // only if a parameter is expected allow it, and vice versa; the first character is tested as an
+                // unsigned value, so that a name starting with a letter beyond ASCII (a byte above 0x7F) counts
+                const unsigned char firstChar = static_cast<unsigned char>(*srcptr);
                 if ((table->flags & kCmdOptFlag_Optional) ||
-                    ((*srcptr >  ' ') && (table->type != kPOVMSType_Null)) ||
-                    ((*srcptr <= ' ') && (table->type == kPOVMSType_Null)))
+                    ((firstChar >  ' ') && (table->type != kPOVMSType_Null)) ||
+                    ((firstChar <= ' ') && (table->type == kPOVMSType_Null)))
                 {
                     err = Process_Switch(table, srcptr, obj, (token != '-'));
                     break;
                 }
                 // a switch that cannot do without its parameter says so rather than being ignored
-                else if ((table->flags & kCmdOptFlag_Required) && (*srcptr <= ' '))
+                else if ((table->flags & kCmdOptFlag_Required) && (firstChar <= ' '))
                 {
                     ParseError("Parameter expected for switch '%s', found none.", table->command);
                     err = kParseErr;
@@ -1565,7 +1569,7 @@ int ProcessOptions::Process_Switch(Cmd_Parser_Table *option, char *param, POVMSO
     }
 
     // If parameter is optional and none is specified by the user, we're done.
-    if ((option->flags & kCmdOptFlag_Optional) && (*param < ' '))
+    if ((option->flags & kCmdOptFlag_Optional) && (static_cast<unsigned char>(*param) < ' '))
         return err;
 
     switch(option->type)

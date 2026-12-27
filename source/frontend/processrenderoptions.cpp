@@ -645,7 +645,7 @@ int ProcessRenderOptions::ReadSpecialSwitchHandler(Cmd_Parser_Table *option, cha
                 err = POVMSUtil_SetInt(obj, option->key, intval);
                 file_type = *param++;
             }
-            if ((err == kNoErr) && (tolower(*param) == 'g'))
+            if ((err == kNoErr) && (tolower(static_cast<unsigned char>(*param)) == 'g'))
             {
                 if(!has16BitGrayscale)
                 {
@@ -658,16 +658,16 @@ int ProcessRenderOptions::ReadSpecialSwitchHandler(Cmd_Parser_Table *option, cha
                     ++param;
                 }
             }
-            if ((err == kNoErr) && (*param > ' '))
+            if ((err == kNoErr) && (static_cast<unsigned char>(*param) > ' '))
             {
-                if (isdigit(*param) != 0)
+                if (isdigit(static_cast<unsigned char>(*param)) != 0)
                 {
                     if (sscanf(param, "%d%n", &intval, &intval2) == 1)
                     {
                         if ((err = POVMSUtil_SetInt(obj, kPOVAttrib_BitsPerColor, intval)) == kNoErr)
                         {
                             param += intval2;
-                            if (*param > ' ')
+                            if (static_cast<unsigned char>(*param) > ' ')
                             {
                                 ParseError("Unexpected '%s' following bits per color in +F%c option.", param, file_type);
                                 err = kParamErr;
