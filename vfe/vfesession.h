@@ -1371,7 +1371,10 @@ namespace vfe
         bool permanent;
       };
       std::vector<SettingsFile> m_SettingsFiles;
-      const SettingsFile *FindSettingsFileInUse(const std::string& name) const;
+      // The names are that of a file and all its other ones from GetFileAliases().
+      // One of these may exist where the first does not: on Windows, name.ini:x
+      // is a stream of the file name.ini, and need not be there yet.
+      const SettingsFile *FindSettingsFileInUse(const std::vector<std::string>& names) const;
       std::vector<std::string> m_SettingsFileNames; // the same ones, for display
       bool m_ListSettingsFiles;
       bool m_RecordOptions;
