@@ -7,6 +7,9 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | File | Covers |
 |---|---|
 | `tests_main.cpp` | the test module itself, and sanity checks of the basic integer types |
+| `parsing.cpp`, `parsing.h` | not tests: what the tests use to parse a scene, and to see what it prints or which error it ends with |
+| `povms_hooks.h` | not tests: what the stand-ins in `povms_hooks.cpp` offer the tests, message queues for a single thread and a clock that the tests set |
+| `parser_hooks.cpp` | not tests: what the parser needs on Windows in addition to `windows_hooks.cpp`; empty on other platforms |
 | `tests_safemath.cpp` | `base/safemath.h` |
 | `tests_path.cpp` | `pov_base::Path`: how path strings are split and rendered |
 | `tests_options.cpp` | the render option parser: command-line strings and INI files |
@@ -15,6 +18,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_images.cpp` | the readers for IFF, TIFF, BMP, Radiance HDR, Targa and GIF pictures (`base/image`): files made in the test itself, whole, damaged and cut short |
 | `tests_fonts.cpp` | the TrueType fonts of text objects (`core/shape/truetype.cpp`): which glyph a character gets, letters without an outline, accents and turned parts, spacing and kerning, drawn with small fonts that the test makes |
 | `tests_numbers.cpp` | `int` and `div` beyond 2^31 (`base/mathutil.h`, `vm/fnpovfpu.cpp`), and the cache of the crackle pattern: what is in it never changes a value |
+| `tests_parser.cpp` | the parser: small scenes that are parsed as in POV-Ray, but not rendered, and what they print: `#read`, large integers, splines, mesh counts, arrays, dictionaries, macros and their parameters |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
