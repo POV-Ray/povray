@@ -186,6 +186,8 @@ namespace vfe
       virtual int ProcessUnknownString(char *, POVMSObjectPtr) override;
       virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr) override;
       virtual ITextStream *OpenSettingsFile(const char *) override;
+      virtual bool GetHomeFolder(const std::string& user, std::string& folder) const override;
+      virtual bool GetOwnVariable(const std::string& name, std::string& value) const override;
       virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr) override;
       virtual void ParseError (const char *, ...) override;
       virtual void ParseErrorAt (ITextStream *, const char *, ...) override;

@@ -114,6 +114,32 @@ class RecordingOptions : public ProcessRenderOptions
 
         virtual ITextStream *OpenSettingsFile(const char *filename) { return OpenFileForRead(filename, nullptr); }
 
+        // Two users besides the one who runs the program, and a few variables.
+        virtual bool GetHomeFolder(const std::string& user, std::string& folder) const
+        {
+            folder = user.empty() ? "/home/me" : (user == "jo") ? "/home/jo/" : "/home/Zo\xEB";
+            return user.empty() || (user == "jo") || (user == "zoe");
+        }
+
+        virtual bool GetEnvironmentValue(const std::string& name, std::string& value) const
+        {
+            static const std::map<std::string, std::string> variables = {
+                { "TEX", "/tex" }, { "TEX_2", "/tex2" }, { "EMPTY", "" }, { "ODD", "~/$TEX%OWN%" }, { "ProgramFiles(x86)", "C:/P" },
+                { "OWN", "/env" }, { "T", "/t" },
+                { "UMLAUT", "/J\xFCrgen" } }; // a value is in the system's encoding, here with one byte for each letter
+            std::map<std::string, std::string>::const_iterator i = variables.find(name);
+            if (i == variables.end())
+                return false;
+            value = i->second;
+            return true;
+        }
+
+        virtual bool GetOwnVariable(const std::string& name, std::string& value) const
+        {
+            value = "/own";
+            return (name == "OWN") || (name == "T");
+        }
+
     private:
         void Record(const char *format, va_list marker)
         {
@@ -211,6 +237,177 @@ class Parsed
 } // end of anonymous namespace
 
 BOOST_AUTO_TEST_SUITE( Options )
+
+    //--------------------------------------------------------------------------
+    // Home folders and variables in the file names of options.
+    BOOST_AUTO_TEST_CASE( FileNames )
+    {
+        struct { const char *given, *inFile, *onCommandLine; } names[] = { // (null: refused)
+            { "plain.pov",              "plain.pov",            "plain.pov" },
+            { "~/a.pov",                "/home/me/a.pov",       "/home/me/a.pov" },
+            { "~jo/a.pov",              "/home/jo/a.pov",       "/home/jo/a.pov" },
+            { "~al/a.pov",              nullptr,                nullptr },
+            { "./~al/a.pov",            "./~al/a.pov",          "./~al/a.pov" },
+            { "~a.pov",                 "~a.pov",               "~a.pov" },
+            { "x/~/a.pov",              "x/~/a.pov",            "x/~/a.pov" },
+            { "$TEX/a.pov",             "/tex/a.pov",           "$TEX/a.pov" },
+            { "$TEX_2/a.pov",           "/tex2/a.pov",          "$TEX_2/a.pov" },
+            { "${TEX}_2/a.pov",         "/tex_2/a.pov",         "${TEX}_2/a.pov" },
+            { "x$TEX${TEX}",            "x/tex/tex",            "x$TEX${TEX}" },
+            { "x$EMPTY/a.pov",          "x/a.pov",              "x$EMPTY/a.pov" },
+            { "x$ODD",                  "x~/$TEX%OWN%",         "x$ODD" },
+            { "$NONE/a.pov",            nullptr,                "$NONE/a.pov" },
+            { "${NONE}/a.pov",          nullptr,                "${NONE}/a.pov" },
+            { "$$TEX/a.pov",            "$TEX/a.pov",           "$$TEX/a.pov" },
+            { "$${TEX}/a.pov",          "${TEX}/a.pov",         "$${TEX}/a.pov" },
+            { "$$$TEX/a.pov",           "$$TEX/a.pov",          "$$$TEX/a.pov" },
+            { "5$.pov",                 "5$.pov",               "5$.pov" },
+            { "5$$.pov",                "5$$.pov",              "5$$.pov" },
+            { "$5.pov",                 "$5.pov",               "$5.pov" },
+            { "${TEX.pov",              "${TEX.pov",            "${TEX.pov" },
+            { "end$",                   "end$",                 "end$" },
+            // `%NAME%` is a variable of POV-Ray's own
+            { "%OWN%/a.pov",            "/own/a.pov",           "%OWN%/a.pov" },
+            { "$OWN/a.pov",             "/env/a.pov",           "$OWN/a.pov" },
+            { "x$TEX%OWN%${TEX}",       "x/tex/own/tex",        "x$TEX%OWN%${TEX}" },
+            { "%%OWN%/a.pov",           "%OWN%/a.pov",          "%%OWN%/a.pov" },
+            // where there is none, a percent sign stands for itself, as in a name that was saved from the web
+            { "%C3%A9t%C3%A9.png",      "%C3%A9t%C3%A9.png",    "%C3%A9t%C3%A9.png" },
+            { "My%20first%20scene.pov", "My%20first%20scene.pov", "My%20first%20scene.pov" },
+            { "%NONE%/a.pov",           "%NONE%/a.pov",         "%NONE%/a.pov" },
+            { "50%.pov",                "50%.pov",              "50%.pov" },
+            { "50% x 20%.pov",          "50% x 20%.pov",        "50% x 20%.pov" },
+            { "100%%.pov",              "100%%.pov",            "100%%.pov" },
+            { "end%",                   "end%",                 "end%" },
+#if POV_OPTION_PERCENT_VARIABLES // where it is an environment variable too
+            { "%TEX%_2/a.pov",          "/tex_2/a.pov",         "%TEX%_2/a.pov" },
+            { "%ProgramFiles(x86)%/a",  "C:/P/a",               "%ProgramFiles(x86)%/a" },
+            { "%NONE%TEX%/a.pov",       "%NONE/tex/a.pov",      "%NONE%TEX%/a.pov" },
+            { "%%TEX%/a.pov",           "%TEX%/a.pov",          "%%TEX%/a.pov" },
+#else
+            { "%TEX%_2/a.pov",          "%TEX%_2/a.pov",        "%TEX%_2/a.pov" },
+            { "%ProgramFiles(x86)%/a",  "%ProgramFiles(x86)%/a", "%ProgramFiles(x86)%/a" },
+            { "%%TEX%/a.pov",           "%%TEX%/a.pov",         "%%TEX%/a.pov" },
+#endif
+            { "\\\\host\\c$\\a.pov",       "\\\\host\\c$\\a.pov",     "\\\\host\\c$\\a.pov" },
+#ifdef _WIN32 // where a backslash separates folders too
+            { "~\\a.pov",               "/home/me\\a.pov",      "/home/me\\a.pov" },
+            { "~jo\\a.pov",             "/home/jo\\a.pov",      "/home/jo\\a.pov" },
+            { "~al\\a.pov",             nullptr,                nullptr },
+#else
+            { "~\\a.pov",               "~\\a.pov",             "~\\a.pov" },
+            { "~al\\a.pov",             "~al\\a.pov",           "~al\\a.pov" },
+#endif
+        };
+
+        for (const auto& name : names)
+        {
+            BOOST_TEST_CONTEXT( "name: " << name.given )
+            {
+                for (const char *option : { "Output_File_Name", "Input_File_Name", "All_File" })
+                {
+                    const POVMSType key = (option[0] == 'O') ? kPOVAttrib_OutputFile : (option[0] == 'I') ? kPOVAttrib_InputFile : kPOVAttrib_AllFile;
+                    const std::string text = std::string(option) + "=\"" + name.given + "\"";
+                    Parsed file = Parsed::IniFile(text + "\n");
+                    BOOST_CHECK_EQUAL(file.Ok(), name.inFile != nullptr);
+                    if (name.inFile != nullptr)
+                        BOOST_CHECK_EQUAL(file.String(key), name.inFile);
+                    else
+                        BOOST_CHECK(!file.Messages().empty());
+                    Parsed line(text.c_str());
+                    BOOST_CHECK_EQUAL(line.Ok(), name.onCommandLine != nullptr);
+                    if (name.onCommandLine != nullptr)
+                        BOOST_CHECK_EQUAL(line.String(key), name.onCommandLine);
+                }
+                if (name.inFile != nullptr)
+                    BOOST_CHECK_EQUAL(Parsed::IniFile(std::string("Library_Path=\"") + name.given + "\"\n").List(kPOVAttrib_LibraryPath), name.inFile);
+            }
+        }
+
+        // switches, and names without an option
+        BOOST_CHECK_EQUAL(Parsed::IniFile("+O$TEX/x.png\n").String(kPOVAttrib_OutputFile), "/tex/x.png");
+        BOOST_CHECK_EQUAL(Parsed::IniFile("+L~jo/inc\n").List(kPOVAttrib_LibraryPath), "/home/jo/inc");
+        BOOST_CHECK_EQUAL(Parsed("+O~/x.png +L~jo/inc +L$TEX").List(kPOVAttrib_LibraryPath), "/home/jo/inc|$TEX");
+        BOOST_CHECK_EQUAL(Parsed("~/x.pov").String(kPOVAttrib_InputFile), "/home/me/x.pov");
+        BOOST_CHECK_EQUAL(Parsed::IniFile("\"$TEX/x.pov\"\n").String(kPOVAttrib_InputFile), "/tex/x.pov");
+
+        // what is not a file name stays as it is
+        BOOST_CHECK(Parsed::IniFile("Post_Frame_Command=echo $NONE %s %NONE%\n").Ok());
+        BOOST_CHECK(Parsed::IniFile("Declare='S=\"~/$NONE\"'\n").Ok());
+    }
+
+    // Letters beyond ASCII in a value arrive as the bytes they were, also where the name is given in UTF-8 and read so.
+    BOOST_AUTO_TEST_CASE( FileNamesBeyondAscii )
+    {
+        struct { const char *given, *decoded, *bytes; } names[] = {
+            { "$UMLAUT/x.png",              "/J<FC>rgen/x.png",         "/J<FC>rgen/x.png" },
+            { "$UMLAUT/\xC3\x96.png",       "/J<FC>rgen/<D6>.png",      "/J<FC>rgen/<C3><96>.png" }, // UTF-8
+            { "$UMLAUT/\xD6.png",           "/J<FC>rgen/<D6>.png",      "/J<FC>rgen/<D6>.png" },     // one byte
+            { "~zoe/${UMLAUT}\xC3\x96",     "/home/Zo<EB>//J<FC>rgen<D6>", "/home/Zo<EB>//J<FC>rgen<C3><96>" },
+            { "~zoe/\xD6",                  "/home/Zo<EB>/<D6>",        "/home/Zo<EB>/<D6>" },
+        };
+        for (const auto& name : names)
+        {
+            RecordingOptions options;
+            options.iniFiles["a.ini"] = std::string("Output_File_Name=\"") + name.given + "\"\n";
+            POVMSObject obj;
+            BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+            BOOST_CHECK_EQUAL(options.ParseFile("a.ini", &obj), kNoErr);
+            POVMS_Object result(obj);
+            std::string shown;
+            for (unsigned int c : result.TryGetUCS2String(kPOVAttrib_OutputFile, ""))
+            {
+                char code[16];
+                std::snprintf(code, sizeof(code), (c < 0x80) ? "%c" : "<%02X>", c);
+                shown += code;
+            }
+#if POV_OPTION_FILE_NAMES_UTF8
+            BOOST_CHECK_EQUAL(shown, name.decoded);
+#else
+            BOOST_CHECK_EQUAL(shown, name.bytes);
+#endif
+        }
+    }
+
+    // A name written to an INI file is read again as the same name.
+    BOOST_AUTO_TEST_CASE( FileNamesWritten )
+    {
+        RecordingOptions writer;
+        BOOST_CHECK_EQUAL(writer.EscapeFileName("a 50% $5 b%%.pov"), "a 50% $5 b%%.pov"); // nothing to do, so older versions can read it
+        BOOST_CHECK_EQUAL(writer.EscapeFileName("$TEX/%OWN%"), "$$TEX/%%OWN%");
+#if POV_OPTION_PERCENT_VARIABLES
+        BOOST_CHECK_EQUAL(writer.EscapeFileName("%C3%A9.png"), "%%C3%A9.png"); // there might be a variable `C3`
+#else
+        BOOST_CHECK_EQUAL(writer.EscapeFileName("%C3%A9.png"), "%C3%A9.png");
+#endif
+
+        // all names of up to six of these characters
+        const std::string letters("~/$%{}T");
+        for (int length = 1; length <= 6; ++length)
+        {
+            std::vector<size_t> digits(length, 0);
+            for (;;)
+            {
+                std::string name, read;
+                for (size_t digit : digits)
+                    name += letters[digit];
+                RecordingOptions options;
+                options.iniFiles["a.ini"] = "Output_File_Name='" + writer.EscapeFileName(name) + "'\n";
+                POVMSObject obj;
+                BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+                const int err = options.ParseFile("a.ini", &obj);
+                POVMS_Object result(obj);
+                read = pov_tests::Narrow(result.TryGetUCS2String(kPOVAttrib_OutputFile, ""));
+                if ((err != kNoErr) || ((read != name) && (read != "./" + name)))
+                    BOOST_FAIL("'" << name << "' written as '" << writer.EscapeFileName(name) << "' is read as '" << read << "'");
+                int i = 0;
+                while ((i < length) && (++digits[i] == letters.size()))
+                    digits[i++] = 0;
+                if (i == length)
+                    break;
+            }
+        }
+    }
 
     //--------------------------------------------------------------------------
     // The list of settings and of where they were made.
@@ -700,7 +897,7 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(Parsed::IniFile("../x.pov\n").String(kPOVAttrib_InputFile), "../x.pov");
             BOOST_CHECK_EQUAL(Parsed::IniFile("./x.pov\n").String(kPOVAttrib_InputFile), "./x.pov");
             BOOST_CHECK_EQUAL(Parsed::IniFile("../lib/\n").List(kPOVAttrib_LibraryPath), "../lib/");
-            BOOST_CHECK_EQUAL(Parsed::IniFile("~/x.pov\n").String(kPOVAttrib_InputFile), "~/x.pov");
+            BOOST_CHECK_EQUAL(Parsed::IniFile("~/x.pov\n").String(kPOVAttrib_InputFile), "/home/me/x.pov");
             BOOST_CHECK_EQUAL(Parsed::IniFile("\"./x.pov\"\n").String(kPOVAttrib_InputFile), "./x.pov");
         }
 

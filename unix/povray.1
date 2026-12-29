@@ -65,6 +65,15 @@ in INI files or on the command\-line, the last such option overrides any
 previous ones, with the exception of the \fB+L\fP or \fBLibrary_Path\fP
 option, which is cumulative.
 
+In an INI file, the name of a file or folder can start with \fI~/\fP for your home
+directory or \fI~name/\fP for that of another user, and it can contain environment
+variables as \fI$NAME\fP or \fI${NAME}\fP. A user or variable that is not known
+stops the program. If a dollar sign in front of a name is part of the file name
+itself, write it twice: \fI$$NAME\fP. \fI%INSTALLDIR%\fP is the directory that holds
+the standard include files and scenes; any other percent sign is an ordinary
+character. On the command\-line, \fI~/\fP and \fI~name/\fP work too, also where the
+shell leaves them alone, as in \fB+L~/include\fP; variables are left to the shell.
+
 .SS Parsing options:
 .TP
 \fBI\fP<\fIinput_file_name\fP> or \fBInput_File_Name\fP=\fIfile\fP
