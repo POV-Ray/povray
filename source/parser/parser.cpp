@@ -1417,12 +1417,18 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
     Parse_Begin ();
 
     // Get the rays per pixel
-    Cam.Rays_Per_Pixel = (unsigned int) Parse_Float();
+    DBL raysPerPixel = Parse_Float();
+    if (raysPerPixel < 0.0)
+        Error("Rays per pixel may not be negative");
+    Cam.Rays_Per_Pixel = (unsigned int) raysPerPixel;
     if (Cam.Rays_Per_Pixel == 0)
         Error("Rays per pixel may not be 0");
 
     // Now get the distribution type.
-    Cam.Face_Distribution_Method = (unsigned int) Parse_Float();
+    DBL distributionMethod = Parse_Float();
+    if (distributionMethod < 0.0)
+        Error("Unrecognized distribution method");
+    Cam.Face_Distribution_Method = (unsigned int) distributionMethod;
     if (Cam.Face_Distribution_Method > 3)
         Error("Unrecognized distribution method");
     if (Cam.Face_Distribution_Method == 2 || Cam.Face_Distribution_Method == 3)
@@ -4545,6 +4551,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
 
             Parse_Begin();
             number_of_normals = (int)Parse_Float(); Parse_Comma();
+            if (number_of_normals<0)
+                Error("Number of normal vectors in mesh2 may not be negative.");
 
             if (number_of_normals>0)
             {
@@ -4578,6 +4586,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
 
             Parse_Begin();
             number_of_uvcoords = (int)Parse_Float(); Parse_Comma();
+            if (number_of_uvcoords<0)
+                Error("Number of uv vectors in mesh2 may not be negative.");
 
             if (number_of_uvcoords>0)
             {
@@ -4604,6 +4614,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
             Parse_Begin();
 
             number_of_textures = (int)Parse_Float();  Parse_Comma();
+            if (number_of_textures<0)
+                Error("Number of textures in mesh2 may not be negative.");
 
             if (number_of_textures>0)
             {
@@ -4654,7 +4666,7 @@ void Parser::Parse_Mesh2 (Mesh* Object)
     /* number faces is mandatory, so we ask how many there are */
     number_of_triangles = Parse_Float(); Parse_Comma();
 
-    if (number_of_triangles == 0)
+    if (number_of_triangles <= 0)
     {
         Error("No triangles in triangle mesh.");
     }
@@ -4808,6 +4820,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
                 Error("Number of normal indices must equal number of faces.");
             */
             number_of_normal_indices = Parse_Float();
+            if (number_of_normal_indices < 0)
+                Error("Number of normal indices may not be negative.");
             if (number_of_normal_indices > number_of_triangles)
                 Error("Number of normal indices cannot be more than the number of faces.");
 
