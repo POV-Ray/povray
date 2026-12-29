@@ -170,6 +170,7 @@ struct Sym_Table_Entry
     bool deprecatedOnce  : 1;
     bool deprecatedShown : 1;
     bool legacyUseWarned : 1;
+    bool discarded       : 1;   ///< Set when the entry left its table while there were still references to it
     SymTableEntryRefCount ref_count; ///< normally 1, but may be greater when passing symbols out of macros
 };
 
@@ -322,7 +323,8 @@ class Parser : public SceneTask
             int *NumberPtr;
             void **DataPtr;
             SYM_TABLE *table;                               ///< table or dictionary the token references an element of
-            POV_ARRAY *array;                               ///< array the token references an element of (only if is_array_elem is set)
+            SYM_ENTRY *entry;                               ///< symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none)
+            POV_ARRAY *array;                               ///< array that DataPtr and NumberPtr lead into (`nullptr` if none)
             bool is_array_elem          : 1;                ///< true if token is actually an array element reference
             bool is_mixed_array_elem    : 1;                ///< true if token is actually a mixed-type array element reference
             bool is_dictionary_elem     : 1;                ///< true if token is actually a dictionary element reference
@@ -423,6 +425,8 @@ class Parser : public SceneTask
         {
             int *NumberPtr;
             void **DataPtr;
+            SYM_ENTRY *entry;   ///< Symbol table entry these lead into, if any. The parameter has a reference to it.
+            POV_ARRAY *array;   ///< Array these lead into, if any. The parameter is one of its holders.
         };
 
         struct DATA_FILE
@@ -480,6 +484,7 @@ class Parser : public SceneTask
         void Parse_Matrix (MATRIX Matrix);
         void Destroy_Ident_Data (void *Data, int Type);
         bool PassParameterByReference (int oldTableIndex);
+        POV_PARAM *Create_Parameter ();
         bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
         const char *Get_Token_String (TOKEN Token_Id);
         void Test_Redefine(TOKEN Previous, TOKEN *NumberPtr, void *Data, bool allow_redefine = true);

@@ -1435,6 +1435,8 @@ void Parser::Read_Symbol()
             Token.is_dictionary_elem = false;
             Token.NumberPtr = &(Temp_Entry->Token_Number);
             Token.DataPtr   = &(Temp_Entry->Data);
+            Token.entry     = nullptr;
+            Token.array     = nullptr;
             Local_Index     = pseudoDictionary; // the table the pseudo-dictionary stands for
 
             table = nullptr;
@@ -1484,6 +1486,8 @@ void Parser::Read_Symbol()
                     Token.is_dictionary_elem = false;
                     Token.NumberPtr = &(Temp_Entry->Token_Number);
                     Token.DataPtr   = &(Temp_Entry->Data);
+                    Token.entry     = Temp_Entry;
+                    Token.array     = nullptr;
 
                     table = Tables[Local_Index];
 
@@ -1575,6 +1579,7 @@ void Parser::Read_Symbol()
                                     Error("Attempt to access uninitialized array element.");
                             }
 
+                            Token.entry = nullptr;
                             Token.array = a;
                             Token.DataPtr = &(a->DataPtrs[j]);
                             Token.is_mixed_array_elem = a->mixedType;
@@ -1665,6 +1670,8 @@ void Parser::Read_Symbol()
                                 Token.DataPtr   = nullptr;
                                 Token.NumberPtr = nullptr;
                             }
+                            Token.entry = Temp_Entry;
+                            Token.array = nullptr;
                             Token.is_array_elem = false;
                             Token.is_mixed_array_elem = false;
                             Token.is_dictionary_elem = true;
@@ -1683,6 +1690,16 @@ void Parser::Read_Symbol()
                             Token.is_dictionary_elem = false;
                             Token.NumberPtr = Par->NumberPtr;
                             Token.DataPtr   = Par->DataPtr;
+                            Token.entry     = Par->entry;
+                            Token.array     = Par->array;
+                            if (*(Par->DataPtr) == nullptr)
+                            {
+                                // The parameter refers to an array element that has been undefined since.
+                                if (Inside_Ifdef)
+                                    Token.Token_Id = IDENTIFIER_TOKEN;
+                                else if (!LValue_Ok)
+                                    Error("Attempt to access uninitialized array element.");
+                            }
                         }
                         break;
 
@@ -3283,6 +3300,7 @@ SYM_ENTRY *Parser::Create_Entry (const char *Name, TOKEN Number, bool copyName)
     New->deprecatedShown     = false;
     New->sinceVersion        = POVRayVersion(0);
     New->legacyUseWarned     = false;
+    New->discarded           = false;
     New->Deprecation_Message = nullptr;
     New->ref_count           = 1;
     if (copyName)
@@ -3304,6 +3322,7 @@ SYM_ENTRY *Parser::Copy_Entry (const SYM_ENTRY *oldEntry)
     newEntry->deprecated          = false;
     newEntry->deprecatedOnce      = false;
     newEntry->deprecatedShown     = false;
+    newEntry->discarded           = false;
     newEntry->sinceVersion        = POVRayVersion(0);
     newEntry->Deprecation_Message = nullptr;
     newEntry->ref_count           = 1;
@@ -3360,6 +3379,7 @@ SYM_ENTRY *Parser::Destroy_Entry (SYM_ENTRY *Entry, bool destroyName)
     // always unhook the entry from hash table (if it is still member of one)
     Next = Entry->next;
     Entry->next = nullptr;
+    Entry->discarded = true;
 
     if (Entry->ref_count <= 0)
         Error("Internal error: Symbol reference counter underflow");
@@ -3625,7 +3645,23 @@ Parser::Macro *Parser::Parse_Macro()
 void Parser::Invoke_Macro()
 {
     Macro *PMac=reinterpret_cast<Macro *>(Token.Data);
-    SYM_ENTRY **Table_Entries = nullptr;
+    // The parameters' entries, as long as they are not in the macro's symbol table. If one of the parameters cannot be parsed,
+    // this frees the ones before it, so that what they refer to is not kept forever.
+    struct ParameterEntries
+    {
+        Parser& parser;
+        vector<SYM_ENTRY*> entries;
+        explicit ParameterEntries(Parser& p) : parser(p) {}
+        ~ParameterEntries()
+        {
+            for (vector<SYM_ENTRY*>::iterator i = entries.begin(); i != entries.end(); ++i)
+            {
+                try { parser.Destroy_Entry(*i, true); }
+                catch (...) {}
+            }
+        }
+    } parameterEntries(*this);
+    vector<SYM_ENTRY*>& Table_Entries = parameterEntries.entries;
     int i,Local_Index;
 
     Inc_CS_Index();
@@ -3647,7 +3683,7 @@ void Parser::Invoke_Macro()
 
     if (PMac->parameters.size() > 0)
     {
-        Table_Entries = reinterpret_cast<SYM_ENTRY **>(POV_MALLOC(sizeof(SYM_ENTRY *)*PMac->parameters.size(),"parameters"));
+        Table_Entries.resize(PMac->parameters.size(), nullptr);
 
         /* We must parse all parameters before adding new symbol table
            or adding entries.  Otherwise recursion won't always work.
@@ -3717,9 +3753,8 @@ void Parser::Invoke_Macro()
         {
             if (Table_Entries[i] != nullptr)
                 Add_Entry(Table_Index,Table_Entries[i]);
+            Table_Entries[i] = nullptr; // now the table's
         }
-
-        POV_FREE(Table_Entries);
     }
 
     // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds

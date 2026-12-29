@@ -8916,14 +8916,14 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     // pointers into them are held, and a directive met on the way may remove such an entry from its table:
     // `#undef`, or the end of the macro or include file that a local variable lives in. A reference on each
     // keeps the entry itself alive until the assignment is done or given up (the destructor sees to it also
-    // when a parse error ends this function), and shows afterwards whether the table has let go of it.
+    // when a parse error ends this function).
     struct LValueClaims
     {
-        struct Claim { SYM_ENTRY* entry; SymTableEntryRefCount count; };
+        struct Claim { SYM_ENTRY* entry; bool discardedBefore; };
         Parser& parser;
         Claim first;            // nearly every declaration has one lvalue: that one needs no allocation
         vector<Claim> more;
-        explicit LValueClaims(Parser& p) : parser(p) { first.entry = nullptr; first.count = 0; }
+        explicit LValueClaims(Parser& p) : parser(p) { first.entry = nullptr; first.discardedBefore = false; }
         ~LValueClaims()
         {
             // an lvalue is never a reserved word, so its entry owns its name and its data
@@ -8943,7 +8943,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             parser.Acquire_Entry_Reference(entry);
             Claim claim;
             claim.entry = entry;
-            claim.count = entry->ref_count;
+            claim.discardedBefore = entry->discarded;
             if (first.entry == nullptr)
                 first = claim;
             else
@@ -8951,11 +8951,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         }
         const SYM_ENTRY* Lost() const
         {
-            if ((first.entry != nullptr) && (first.entry->ref_count < first.count))
+            if ((first.entry != nullptr) && first.entry->discarded && !first.discardedBefore)
                 return first.entry;
             for (vector<Claim>::const_iterator i = more.begin(); i != more.end(); ++i)
             {
-                if (i->entry->ref_count < i->count)
+                if (i->entry->discarded && !i->discardedBefore)
                     return i->entry;
             }
             return nullptr;
@@ -9223,16 +9223,10 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             if (Temp_Entry->Token_Number != DUMMY_SYMBOL_TOKEN)
                 claims.Add(Temp_Entry);
         }
-        else if (Token.is_array_elem)
+        else if (Token.array != nullptr)
             arrays.push_back(ArrayHold(*this, Token.array));
-        else if ((dataPtr != nullptr) && (Token.table != nullptr))
-        {
-            // an existing symbol: the token does not say which entry it is, so it is looked up by name, as
-            // Parse_RValue does, and taken only if it is the entry our pointers lead into
-            SYM_ENTRY* entry = Find_Symbol(Token.table, Token.Token_String);
-            if ((entry != nullptr) && (&(entry->Data) == dataPtr))
-                claims.Add(entry);
-        }
+        else if (Token.entry != nullptr)
+            claims.Add(Token.entry);
 
         if (lvectorDeclare && (lvalues.size() >= 5))
             more = false;
@@ -9420,6 +9414,24 @@ bool Parser::PassParameterByReference (int callingContext)
     }
 }
 
+/// Makes a macro parameter that refers to the value the current token refers to.
+///
+/// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
+Parser::POV_PARAM *Parser::Create_Parameter ()
+{
+    POV_PARAM *New = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
+
+    New->NumberPtr = Token.NumberPtr;
+    New->DataPtr   = Token.DataPtr;
+    New->entry     = Token.entry;
+    New->array     = Token.array;
+    Acquire_Entry_Reference (New->entry);
+    if (New->array != nullptr)
+        ++New->array->holders;
+
+    return New;
+}
+
 bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index)
 {
     EXPRESS Local_Express;
@@ -9436,7 +9448,6 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
     InteriorPtr* Local_Interior;
     MATERIAL *Local_Material;
     void *Temp_Data;
-    POV_PARAM *New_Par;
     bool Found=true;
     int Temp_Count=3000000;
     bool Old_Ok=Ok_To_Declare;
@@ -9445,7 +9456,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
     bool callable_identifier;
     bool had_callable_identifier;
     SYM_ENTRY* symbol_entry;
-    bool symbol_entry_names_are_copies = true;
+    vector<ArrayHold> symbol_array; // at most one
 
     bool oldParseOptionalRVaue = parseOptionalRValue;
     parseOptionalRValue = allowUndefined;
@@ -9460,11 +9471,8 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
             if ((ParFlag) && PassParameterByReference (old_table_index))
             {
                 // pass by reference
-                New_Par            = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
-                New_Par->NumberPtr = Token.NumberPtr;
-                New_Par->DataPtr   = Token.DataPtr;
                 *NumberPtr = PARAMETER_ID_TOKEN;
-                *DataPtr   = reinterpret_cast<void *>(New_Par);
+                *DataPtr   = reinterpret_cast<void *>(Create_Parameter());
             }
             else
             {
@@ -9538,20 +9546,16 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
             had_callable_identifier = false;
 
             // [CLi] If we're dealing with a local symbol, Parse_Unknown_Vector may cause it to drop out of scope,
-            // so we claim dibs on it until we're done.
-            // TODO - this is a bit hackish; ideally, if the Token is a symbol we should have it store the SYM_ENTRY pointer,
-            // so we don't need to look it up again via name.
+            // so we claim dibs on it until we're done. The same goes for the array, if it is an array element.
             if ((Token.Token_Id==FUNCT_ID_TOKEN) || (Token.Token_Id==VECTFUNCT_ID_TOKEN) || (Token.Token_Id==SPLINE_ID_TOKEN) ||
-                (Token.Token_Id==UV_ID_TOKEN) || (Token.Token_Id==VECTOR_4D_ID_TOKEN) || (Token.Token_Id==COLOUR_ID_TOKEN))
+                (Token.Token_Id==UV_ID_TOKEN) || (Token.Token_Id==VECTOR_4D_ID_TOKEN) || (Token.Token_Id==COLOUR_ID_TOKEN) ||
+                ((Token.Token_Id==FLOAT_FUNCT_TOKEN) && (Token.Function_Id==FLOAT_ID_TOKEN)) ||
+                ((Token.Token_Id==VECTOR_FUNCT_TOKEN) && (Token.Function_Id==VECTOR_ID_TOKEN)))
             {
-                symbol_entry = Find_Symbol (Token.table, Token.Token_String);
-                if (symbol_entry)
-                {
-                    // by the time the reference is given up the table may be gone (a macro's local
-                    // table, when the macro has ended), so what is needed of it then is noted now
-                    symbol_entry_names_are_copies = Token.table->namesAreCopies;
-                    Acquire_Entry_Reference(symbol_entry);
-                }
+                symbol_entry = Token.entry;
+                Acquire_Entry_Reference(symbol_entry);
+                if (Token.array != nullptr)
+                    symbol_array.push_back(ArrayHold(*this, Token.array));
             }
             else
             {
@@ -9587,12 +9591,8 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 else
                 {
                     // pass by reference
-                    New_Par            = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
-                    New_Par->NumberPtr = Token.NumberPtr;
-                    New_Par->DataPtr   = Token.DataPtr;
-
                     *NumberPtr = PARAMETER_ID_TOKEN;
-                    *DataPtr   = reinterpret_cast<void *>(New_Par);
+                    *DataPtr   = reinterpret_cast<void *>(Create_Parameter());
                 }
             }
             else // an expression has been found, so create a new identifier
@@ -9633,8 +9633,8 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                         break;
                 }
             }
-            if (symbol_entry)
-                Release_Entry_Reference (symbol_entry, symbol_entry_names_are_copies);
+            Release_Entry_Reference (symbol_entry, true); // an identifier's entry always owns its name
+            symbol_array.clear();
 
             // allow #declares again
             Ok_To_Declare = true;
@@ -9884,6 +9884,7 @@ void Parser::Destroy_Ident_Data(void *Data, int Type)
     int i;
     POV_ARRAY *a;
     DATA_FILE *Temp_File;
+    POV_PARAM *Par;
 
     if (Data == nullptr)
         return;
@@ -9986,6 +9987,10 @@ void Parser::Destroy_Ident_Data(void *Data, int Type)
             Destroy_Sym_Table (reinterpret_cast<SYM_TABLE *>(Data));
             break;
         case PARAMETER_ID_TOKEN:
+            Par = reinterpret_cast<POV_PARAM *>(Data);
+            Release_Entry_Reference(Par->entry, true);
+            if ((Par->array != nullptr) && (--Par->array->holders == 0) && Par->array->discarded)
+                Destroy_Ident_Data(Par->array, ARRAY_ID_TOKEN);
             POV_FREE(Data);
             break;
         case FILE_ID_TOKEN:
