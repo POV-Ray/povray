@@ -504,6 +504,7 @@ BEGIN
         MENUITEM "Go to the POV-Ray &Web Site", CM_GOPOVRAYORG
         MENUITEM "Check For &Update",           CM_CHECKUPDATENOW
         MENUITEM SEPARATOR
+        MENUITEM "&Changes in This Version",    CM_HELPCHANGES
         MENUITEM "POV-Ray &License",            CM_POVLEGAL
         MENUITEM "&About POV-Ray for Windows ...\tAlt+B", CM_HELPABOUT
     END
@@ -553,6 +554,13 @@ BMP_TOOLHELPIRTCCD      BITMAP                  "bitmaps\\toolbar\\helpirtccd.bm
 BMP_TOOLGOPOVRAY        BITMAP                  "bitmaps\\toolbar\\gopovray.bmp"
 BMP_TOOLGOIRTC          BITMAP                  "bitmaps\\toolbar\\goirtc.bmp"
 BMP_ABOUT               BITMAP                  "bitmaps\\about.bmp"
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Text files
+//
+
+ID_CHANGES              RCDATA                  "..\\changes.txt"
 
 #ifdef APSTUDIO_INVOKED
 /////////////////////////////////////////////////////////////////////////////
@@ -761,6 +769,7 @@ END
 STRINGTABLE
 BEGIN
     CM_POVLEGAL             "Displays the POV-Ray copyright and license terms."
+    CM_HELPCHANGES          "Displays the list of changes in this version of POV-Ray."
 END
 
 STRINGTABLE

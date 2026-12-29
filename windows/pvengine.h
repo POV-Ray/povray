@@ -124,6 +124,9 @@
   #define VERSIONVAL            POVWIN_BETA_PREFIX "VersionNo32"
 #endif
 
+// the list of changes that is built into the program (see registerChangesFile in pvengine.cpp)
+#define CHANGESFILE             "<builtin>/changes.txt"
+
 // ----------------------------------------------------------------------
 // message definitions used to be here but have been moved to pvedit.h.
 // ----------------------------------------------------------------------

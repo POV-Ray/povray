@@ -719,7 +719,8 @@ bool CCodeMax::AskFileName (EditTagStruct *t)
   memset(&tag, 0, sizeof(tag));
   if (t == NULL)
     t = &m_Tag ;
-  str = GetFilePath (t->LongName) ;
+  if (!IsBuiltinName (t->LongName))
+    str = GetFilePath (t->LongName) ;
   if (str == "")
     str = InitialDir ;
 
@@ -824,7 +825,7 @@ TSaveType CCodeMax::SaveEditorFile (void)
   PutStatusMessage ("") ;
   ClearErrorLine () ;
   strcpy (oldName, m_Tag.LongName) ;
-  if (m_Tag.LongName [0] == '\0')
+  if (m_Tag.LongName [0] == '\0' || IsBuiltinName (m_Tag.LongName))
     if (!AskFileName (&tag))
       return (stCancel) ;
   if (CreateBackups && !m_BackedUp)
@@ -855,6 +856,9 @@ TSaveType CCodeMax::SaveEditorFile (void)
     if (strcmp (tag.LongName, oldName) != 0)
     {
       m_Tag = tag ;
+      // a built-in file that has been saved is an ordinary one from now on
+      if (IsBuiltinName (oldName))
+        SetReadOnly (false) ;
       item.mask = TCIF_TEXT ;
       item.dwState = item.dwStateMask = 0 ;
       item.pszText = tag.ShortName ;

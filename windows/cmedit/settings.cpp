@@ -559,6 +559,12 @@ void GetSettings (CRegDef *t, EditConfigStruct *ec, bool RestoreFiles)
 
 //------------------------------------------------------------------------------------------------------------------------
 
+// whether the file in a tab can be opened again the next time: a tab that has no name yet cannot, nor can a built-in file
+static bool IsRestorable (CCodeMax *e)
+{
+  return (e->m_Tag.LongName [0] != '\0' && !IsBuiltinName (e->m_Tag.LongName)) ;
+}
+
 void PutSettings (CRegDef *t, EditConfigStruct *ec)
 {
   int                   count ;
@@ -657,7 +663,7 @@ void PutSettings (CRegDef *t, EditConfigStruct *ec)
       continue ;
     }
     e = Editors [i] ;
-    if (e->m_Tag.LongName [0] == '\0')
+    if (!IsRestorable (e))
     {
       openReg->DeleteValue (str) ;
       continue ;
@@ -675,7 +681,12 @@ void PutSettings (CRegDef *t, EditConfigStruct *ec)
   delete openReg ;
 
   t->WriteString ("InitialDir", InitialDir) ;
-  t->WriteInt ("CurrentTab", TabCtrl_GetCurSel (hTabWindow)) ;
+  // tabs that will not be there the next time do not count. if one of them is in front, it is the one before it then.
+  int currentTab = TabCtrl_GetCurSel (hTabWindow) ;
+  for (int i = currentTab - 1 ; i >= 0 ; i--)
+    if (!IsRestorable (Editors [i]))
+      currentTab-- ;
+  t->WriteInt ("CurrentTab", currentTab) ;
   t->WriteInt ("AutoSaveTime", AutoSaveDelay / 60) ;
   t->WriteBool ("ShowParseMessages", IsMenuItemChecked (CM_SHOWPARSEMESSAGES)) ;
   t->WriteBool ("AutoLoadErrorFile", IsMenuItemChecked (CM_AUTOLOADERRORFILE)) ;

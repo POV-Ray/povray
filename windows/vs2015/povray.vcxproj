@@ -560,6 +560,7 @@
     <ClInclude Include="..\pvguiext.h" />
     <ClInclude Include="..\pvlegal.h" />
     <ClInclude Include="..\pvmem.h" />
+    <ClInclude Include="..\pvstartupfiles.h" />
     <ClInclude Include="..\resource.h" />
     <ClInclude Include="..\winprecomp.h" />
   </ItemGroup>

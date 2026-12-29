@@ -51,6 +51,7 @@
 #include "pvguiext.h"
 #include "pvdisplay.h"
 #include "pvdialog.h"
+#include "base/builtinfiles.h"
 
 // this must be the last file included
 #include "syspovdebug.h"
@@ -280,7 +281,7 @@ INT_PTR CALLBACK PovCommandLineDialogProc (HWND hDlg, UINT message, WPARAM wPara
          {
            if ((EditGetFlags () & EDIT_MSG_SELECTED) == 0)
            {
-             if ((s = EditGetFilename(false)) != NULL)
+             if ((s = EditGetFilename(false)) != NULL && !pov_base::IsBuiltinFilePath (pov_base::ASCIItoUCS2String (s)))
              {
                EnableWindow (GetDlgItem (hDlg, IDC_PRESETSOURCEPATH), false) ;
                EnableWindow (GetDlgItem (hDlg, IDC_PRESETSOURCENAME), false) ;

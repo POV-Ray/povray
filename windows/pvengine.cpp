@@ -89,6 +89,8 @@
 #include "pvedit.h"
 #include "backend/control/benchmark.h"
 #include "pvdisplay.h"
+#include "pvstartupfiles.h"
+#include "base/builtinfiles.h"
 #include "backend/povray.h"
 
 #ifdef RTR_SUPPORT
@@ -306,6 +308,7 @@ bool                    send_system_info ;
 bool                    homeInferred = false ;
 bool                    editSettingsCopied = false ;
 bool                    FreshInstall = false;
+bool                    newVersionPending = false;      // this is the first start of a new version, but it has something to render
 bool                    output_to_file ;
 bool                    UpdateCheckDone = false ;
 bool                    AutoAppendPaths ;
@@ -1374,7 +1377,8 @@ bool inferHome (void)
   return (true) ;
 }
 
-std::string getHome(const char* ver)
+// a folder of another version, as its installer entered it: "Home" is the program's, "DocPath" the user's documents
+std::string getHome(const char* ver, const char* value = "Home")
 {
   char        str[_MAX_PATH];
   HKEY        key ;
@@ -1384,7 +1388,7 @@ std::string getHome(const char* ver)
 
   if (RegOpenKeyEx (HKEY_LOCAL_MACHINE, keyName.c_str(), 0, KEY_READ, &key) == ERROR_SUCCESS)
   {
-    if (RegQueryValueEx (key, "Home", 0, NULL, (BYTE *) str, &len) == 0)
+    if (RegQueryValueEx (key, value, 0, NULL, (BYTE *) str, &len) == 0)
     {
       RegCloseKey (key) ;
       appendPathSeparator(str);
@@ -1392,9 +1396,10 @@ std::string getHome(const char* ver)
     }
     RegCloseKey (key) ;
   }
+  len = sizeof(str);
   if (RegOpenKeyEx (HKEY_CURRENT_USER, keyName.c_str(), 0, KEY_READ, &key) == ERROR_SUCCESS)
   {
-    if (RegQueryValueEx (key, "Home", 0, NULL, (BYTE *) str, &len) == 0)
+    if (RegQueryValueEx (key, value, 0, NULL, (BYTE *) str, &len) == 0)
     {
       RegCloseKey (key) ;
       appendPathSeparator(str);
@@ -1459,6 +1464,110 @@ bool checkEditKey (const char* ver)
   return (false) ;
 }
 
+// takes the given files out of one of the lists that the editor keeps in the registry ("Open" or "Recent").
+// for the files that were open, the number of the tab in front is changed to match.
+static void cleanEditList (const char *list, int maxEntries, const std::vector<std::string>& unwanted)
+{
+  char                      name [32] ;
+  char                      value [2048] ;
+  DWORD                     type ;
+  DWORD                     len ;
+  DWORD                     currentTab = 0 ;
+  HKEY                      key ;
+  HKEY                      listKey ;
+  unsigned                  tab ;
+  const bool                isOpenList = strcmp (list, "Open") == 0 ;
+  std::vector<std::string>  entries ;
+
+  if (RegOpenKeyEx (HKEY_CURRENT_USER, "Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit", 0, KEY_READ | KEY_WRITE, &key) != ERROR_SUCCESS)
+    return ;
+  if (RegOpenKeyEx (key, list, 0, KEY_READ | KEY_WRITE, &listKey) != ERROR_SUCCESS)
+  {
+    RegCloseKey (key) ;
+    return ;
+  }
+
+  for (int i = 0 ; i < maxEntries ; i++)
+  {
+    sprintf (name, "%s%d", list, i) ;
+    len = sizeof (value) - 1 ;
+    if (RegQueryValueEx (listKey, name, 0, &type, (BYTE *) value, &len) != ERROR_SUCCESS || type != REG_SZ)
+      len = 0 ;
+    value [len] = '\0' ;
+    entries.push_back (value) ;
+  }
+  len = sizeof (currentTab) ;
+  if (!isOpenList || RegQueryValueEx (key, "CurrentTab", 0, &type, (BYTE *) &currentTab, &len) != ERROR_SUCCESS || type != REG_DWORD)
+    currentTab = 0 ;
+
+  tab = currentTab ;
+  if (RemoveFromFileList (entries, unwanted, tab))
+  {
+    for (int i = 0 ; i < maxEntries ; i++)
+    {
+      sprintf (name, "%s%d", list, i) ;
+      if (i < (int) entries.size ())
+        RegSetValueEx (listKey, name, 0, REG_SZ, (const BYTE *) entries [i].c_str (), (DWORD) entries [i].size () + 1) ;
+      else
+        RegDeleteValue (listKey, name) ;
+    }
+    currentTab = tab ;
+    if (isOpenList)
+      RegSetValueEx (key, "CurrentTab", 0, REG_DWORD, (const BYTE *) &currentTab, sizeof (currentTab)) ;
+  }
+  RegCloseKey (listKey) ;
+  RegCloseKey (key) ;
+}
+
+// takes the lists of changes that came with older versions out of the editor's lists of files. the editor's settings are
+// taken over from an older version, with the files that were open there, and its installer and the program itself had put
+// changes.txt and revision.txt among them; so without this they are opened again by every version that follows.
+static void dropOldChangeLists (void)
+{
+  std::string               parent (DocumentsPath) ;
+  std::vector<std::string>  folders ;
+  std::vector<std::string>  files ;
+
+  // the documents folders of the versions stand side by side, unless the user chose otherwise. (ours ends with a separator)
+  parent.erase (parent.find_last_of ("\\/", parent.size () - 2) + 1) ;
+
+  for (const char **oldVer = CanInheritFromVersions ; *oldVer != NULL ; ++oldVer)
+  {
+    folders.push_back (parent + *oldVer + "\\") ;
+    folders.push_back (getHome (*oldVer, "DocPath")) ;
+    folders.push_back (getHome (*oldVer)) ;
+  }
+  for (size_t i = 0 ; i < folders.size () ; i++)
+  {
+    if (folders [i].empty ())
+      continue ;
+    files.push_back (folders [i] + "changes.txt") ;
+    files.push_back (folders [i] + "revision.txt") ;
+  }
+  // our own: revision.txt is no longer kept up to date, nor installed, and the list of changes that is shown is the one
+  // in the program. what lies in the folder may be older.
+  files.push_back (std::string (DocumentsPath) + "changes.txt") ;
+  files.push_back (std::string (DocumentsPath) + "revision.txt") ;
+
+  cleanEditList ("Open", MAX_EDITORS, files) ;
+  cleanEditList ("Recent", 9, files) ;
+}
+
+// the list of changes is part of the program, as a resource. this makes it available under the same kind of name as the
+// other files that are built in.
+static void registerChangesFile (void)
+{
+  static std::string        text ;      // it has to stay in memory, and a resource has no zero at its end
+  HRSRC                     resource = FindResource (hInstance, MAKEINTRESOURCE (ID_CHANGES), RT_RCDATA) ;
+  HGLOBAL                   handle = resource != NULL ? LoadResource (hInstance, resource) : NULL ;
+  const void                *data = handle != NULL ? LockResource (handle) : NULL ;
+
+  if (data == NULL)
+    return ;
+  text.assign ((const char *) data, SizeofResource (hInstance, resource)) ;
+  RegisterBuiltinText ("changes.txt", text.c_str ()) ;
+}
+
 // called if either our registry entries don't seem to be set up, or if they do exist and
 // the FreshInstall option is set in the registry.
 bool CloneOptions (void)
@@ -1477,14 +1586,10 @@ bool CloneOptions (void)
 
   reg_printf (true, "Software\\" REGKEY "\\CurrentVersion\\Windows", VERSIONVAL, "%s", POV_RAY_SOURCE_VERSION) ;
 
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Open",   "Open0",   "%sChanges.txt,1,1,0,0,8,2",                   DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Recent", "Recent0", "%sChanges.txt,1,1,0,0,8,2",                   DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Open",   "Open1",   "%sRevision.txt,1,1,0,0,8,2",                  DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Recent", "Recent1", "%sRevision.txt,1,1,0,0,8,2",                  DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Open",   "Open2",   "%sscenes\\advanced\\biscuit.pov,1,1,0,6,8,2", DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Recent", "Recent2", "%sscenes\\advanced\\biscuit.pov,1,1,0,6,8,2", DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Open",   "Open3",   "%sscenes\\advanced\\woodbox.pov,1,1,0,6,8,2", DocumentsPath) ;
-  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Recent", "Recent3", "%sscenes\\advanced\\woodbox.pov,1,1,0,6,8,2", DocumentsPath) ;
+  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Open",   "Open0",   "%sscenes\\advanced\\biscuit.pov,1,1,0,6,8,2", DocumentsPath) ;
+  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Recent", "Recent0", "%sscenes\\advanced\\biscuit.pov,1,1,0,6,8,2", DocumentsPath) ;
+  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Open",   "Open1",   "%sscenes\\advanced\\woodbox.pov,1,1,0,6,8,2", DocumentsPath) ;
+  cond_reg_printf ("Software\\" REGKEY "\\" REGVERKEY "\\POV-Edit\\Recent", "Recent1", "%sscenes\\advanced\\woodbox.pov,1,1,0,6,8,2", DocumentsPath) ;
 
   return (true) ;
 }
@@ -3242,7 +3347,7 @@ bool handle_main_command (WPARAM wParam, LPARAM lParam)
            // EDIT_MSG_SELECTED is only ever set if use_editors == true
            if ((EditGetFlags () & EDIT_MSG_SELECTED) == 0)
            {
-             if ((s = EditGetFilename(false)) == NULL)
+             if ((s = EditGetFilename(false)) == NULL || IsBuiltinFilePath (ASCIItoUCS2String (s)))
              {
                PovMessageBox ("No file to render in current editor tab!", "Cannot render") ;
                return (true) ;
@@ -3718,6 +3823,10 @@ bool handle_main_command (WPARAM wParam, LPARAM lParam)
     case CM_HELPBUGS :
          hh_aklink.pszKeywords = "Bug Reports" ;
          HtmlHelp (NULL, engineHelpPath, HH_KEYWORD_LOOKUP, (DWORD_PTR) &hh_aklink) ;
+         return (true) ;
+
+    case CM_HELPCHANGES :
+         EditShowBuiltinFile (CHANGESFILE) ;
          return (true) ;
 
     case CM_POVLEGAL :
@@ -5404,6 +5513,8 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
   char                  str [_MAX_PATH * 2] ;
   char                  *s = szCmdLine ;
   bool                  exit_loop = false ;
+  bool                  editSettingsCopied = false ;
+  bool                  firstStart ;
   unsigned              n ;
   MSG                   msg ;
   HDC                   hDC ;
@@ -5521,7 +5632,7 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
     {
       if (checkEditKey(*oldVer))
       {
-        copyEditSettings(*oldVer);
+        editSettingsCopied = copyEditSettings(*oldVer);
         break;
       }
     }
@@ -5888,7 +5999,7 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
   else
     use_editors = false;
 
-  GetHKCU("General", VERSIONVAL, "[unknown]", str, (DWORD) strlen (str)) ;
+  GetHKCU("General", VERSIONVAL, "[unknown]", str, sizeof (str)) ;
   if (debugging)
     // TODO REVIEW - that's not data from the registry, that's data from `pvengine.ini`.
     debug_output("Registry records version %s, and we are %s\n", str, POV_RAY_VERSION) ;
@@ -5900,6 +6011,26 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
     *s = '\0';
   if (strcmp (str, POV_RAY_SOURCE_VERSION) != 0)
     newVersion = true ;
+
+  // what a new version does once, it does when somebody has started it to work with it. a start that renders something
+  // from the command line, or runs the demo or the benchmark, leaves it for the next one.
+  firstStart = newVersion || FreshInstall ;
+  if (firstStart && (argc > 1 || render_requested || exit_after_render || demo_mode || benchmark_mode))
+  {
+    firstStart = false ;
+    newVersionPending = true ;
+    if (FreshInstall)
+      reg_dword ("Software\\" REGKEY "\\" REGVERKEY "\\Windows", "FreshInstall", 1) ;
+  }
+
+#ifndef POV_RAY_HOST_VERSION
+  // once for each version only, so that a user who opens one of these files on purpose keeps it. this has to be done
+  // before the editor restores the files of the last session. (a development version that works in the folder and with
+  // the settings of an installed one leaves its lists alone: the files in them are that version's own.)
+  if (firstStart || editSettingsCopied)
+    dropOldChangeLists () ;
+#endif
+  registerChangesFile () ;
 
   if ((run_count = GetHKCU("General", "RunCount", 0)) == 0 || newVersion)
   {
@@ -6075,6 +6206,8 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
   }
   else
     EditRestoreState (!NoRestore) ;
+  if (!EditCanShowBuiltinFile ())
+    PVEnableMenuItem (CM_HELPCHANGES, MF_GRAYED) ;
 
   if (editors_enabled)
     PVCheckMenuItem (CM_USEEDITOR, MF_CHECKED) ;
@@ -6299,29 +6432,11 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
       message_printf ("Windows 95 user interface flag is set\n") ;
   }
 
-  for (i = 0 ; i < EditFileCount ; i++)
-  {
-    if (EditGetFlags () & EDIT_CAN_OPEN)
-      EditOpenFile (EditFiles [i]) ;
-    free (EditFiles [i]) ;
-    EditFiles [i] = NULL ;
-  }
-  EditFileCount = 0 ;
-
-  if (newVersion || FreshInstall)
+  // this comes before the files that were named on the command line, so that one of those is in front
+  if (firstStart)
   {
     if (EditGetFlags() & EDIT_CAN_OPEN)
-    {
-      sprintf(str, "%srevision.txt", DocumentsPath);
-      if (fileExists(str))
-        EditOpenFile(str) ;
-      if (EditGetFlags() & EDIT_CAN_OPEN)
-      {
-        sprintf(str, "%schanges.txt", DocumentsPath);
-        if (fileExists(str))
-          EditOpenFile(str) ;
-      }
-    }
+      EditShowBuiltinFile (CHANGESFILE) ;
 
     // TODO: remove this after a few betas
     tile_background = false;
@@ -6330,6 +6445,15 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
     text_colours[2] = RGB (0, 255, 255);
     background_colour = RGB (31, 0, 63);
   }
+
+  for (i = 0 ; i < EditFileCount ; i++)
+  {
+    if (EditGetFlags () & EDIT_CAN_OPEN)
+      EditOpenFile (EditFiles [i]) ;
+    free (EditFiles [i]) ;
+    EditFiles [i] = NULL ;
+  }
+  EditFileCount = 0 ;
 
 #if POV_RAY_HAS_UPDATE_CHECK
   DoUpdateCheck () ;
