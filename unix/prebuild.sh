@@ -54,6 +54,7 @@ eval `../tools/unix/get-source-version.sh ../source/base/version.h`
 pov_copyright="$POV_RAY_COPYRIGHT"
 pov_version_base="$POV_RAY_GENERATION"
 pov_version="$POV_RAY_FULL_VERSION"
+pov_version_dir="$POV_RAY_GENERATION$POV_RAY_BETA_SUFFIX"
 
 pov_config_bugreport="POV-Ray issue tracker at https://github.com/POV-Ray/povray/issues"
 
@@ -133,7 +134,7 @@ echo "make maintainer-clean" 1>&2  &&  make maintainer-clean 1>&2 ; \
   for file in \
     acinclude.m4 acx_pthread.m4 AUTHORS ChangeLog config/ configure.ac \
     COPYING INSTALL NEWS README icons/ include/ ini/ povray.1 povray.conf \
-    povray.ini.in scenes/ scripts/ VERSION
+    povray.ini.in scenes/ scripts/ VERSION VERSION_DIR
   do
     rm -r ../$file 2> /dev/null  &&  echo "Cleanup ../$file"
   done
@@ -379,6 +380,10 @@ echo "make maintainer-clean" 1>&2  &&  make maintainer-clean 1>&2 ; \
   echo "Create ../VERSION"
   echo "$pov_version" > ../VERSION  ||  echo "VERSION not created !"
 
+  # VERSION_DIR (names the folders, such as 3.8-beta for a beta and 3.8 for any other version)
+  echo "Create ../VERSION_DIR"
+  echo "$pov_version_dir" > ../VERSION_DIR  ||  echo "VERSION_DIR not created !"
+
   # icons/
   # don't copy the icons/source directory
   mkdir -p ../icons
@@ -592,11 +597,11 @@ case "$1" in
 # Please report bugs to $pov_config_bugreport
 
 # Directories.
-povlibdir = @datadir@/@PACKAGE@-@VERSION_BASE@
-povdocdir = @datadir@/doc/@PACKAGE@-@VERSION_BASE@
-povconfdir = @sysconfdir@/@PACKAGE@/@VERSION_BASE@
+povlibdir = @datadir@/@PACKAGE@-@VERSION_DIR@
+povdocdir = @datadir@/doc/@PACKAGE@-@VERSION_DIR@
+povconfdir = @sysconfdir@/@PACKAGE@/@VERSION_DIR@
 povuser = \$(HOME)/.@PACKAGE@
-povconfuser = \$(povuser)/@VERSION_BASE@
+povconfuser = \$(povuser)/@VERSION_DIR@
 povinstall = \$(top_builddir)/install.log
 povowner = @povowner@
 povgroup = @povgroup@
@@ -691,6 +696,12 @@ install-data-local:
 	done; \\
 	\$(INSTALL_DATA) \$(top_srcdir)/povray.conf \$(povconfuser)/povray.conf && chown \$(povowner) \$(povconfuser)/povray.conf && chgrp \$(povgroup) \$(povconfuser)/povray.conf  && echo "\$(povconfuser)/povray.conf" >> \$(povinstall); \\
 	\$(INSTALL_DATA) \$(top_builddir)/povray.ini \$(povconfuser)/povray.ini && chown \$(povowner) \$(povconfuser)/povray.ini && chgrp \$(povgroup) \$(povconfuser)/povray.ini  && echo "\$(povconfuser)/povray.ini" >> \$(povinstall)
+	@old=\$(povuser)/@VERSION_BASE@; \\
+	if test "@VERSION_DIR@" != "@VERSION_BASE@"; then \\
+	  if test -f \$\$old/povray.ini || test -f \$\$old/povray.conf; then \\
+	    echo "Your settings in \$\$old are not used by this beta version; copy what you need to \$(povconfuser)"; \\
+	  fi; \\
+	fi
 
 # Remove data, config, and empty folders for 'make uninstall'.
 # Use 'hook' instead of 'local' so as to properly remove *empty* folders (e.g. scripts).
@@ -1379,8 +1390,8 @@ AM_CPPFLAGS = \\
 # They cannot be placed in config.h since they indirectly rely on \$prefix.
 DEFS = \\
   @DEFS@ \\
-  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_BASE@\" \\
-  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_BASE@\" \\
+  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_DIR@\" \\
+  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_DIR@\" \\
   -DPOVCONFDIR_BACKWARD=\"@sysconfdir@\"
 pbEOF
   ;;
@@ -1471,8 +1482,8 @@ AM_CPPFLAGS = \\
 # They cannot be placed in config.h since they indirectly rely on \$prefix.
 DEFS = \\
   @DEFS@ \\
-  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_BASE@\" \\
-  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_BASE@\" \\
+  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_DIR@\" \\
+  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_DIR@\" \\
   -DPOVCONFDIR_BACKWARD=\"@sysconfdir@\"
 pbEOF
   ;;

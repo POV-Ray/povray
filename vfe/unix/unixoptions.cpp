@@ -52,12 +52,26 @@
 // Other library header files
 #include <sys/stat.h>
 
+// POV-Ray header files (base module)
+#include "base/version.h"
+
 namespace vfePlatform
 {
     using std::cerr;
     using std::endl;
 
     extern bool gShelloutsPermittedFixThis;
+
+#if !defined(__EMSCRIPTEN__) // the web build has a file system of its own for each page, and no beta folder
+    // The build files get VERSION_DIR from `version.h` by way of `prebuild.sh`. If this fails, `version.h` has
+    // been changed since: run `prebuild.sh` and `configure` again.
+    static constexpr bool SameText(const char *a, const char *b)
+    {
+        return (*a == *b) && ((*a == '\0') || SameText(a + 1, b + 1));
+    }
+    static_assert(SameText(VERSION_DIR, POV_RAY_GENERATION POV_RAY_BETA_SUFFIX),
+                  "The folder name set by configure does not match the version in source/base/version.h.");
+#endif
 
     const UnixOptionsProcessor::Option_Info UnixOptionsProcessor::Standard_Options[] =
     {
@@ -91,8 +105,8 @@ namespace vfePlatform
         // user configuration file
         if (m_home.length() > 0)
         {
-            m_user_dir = m_home + "/." PACKAGE "/" VERSION_BASE;
-            m_userconf = m_home + "/." PACKAGE "/" VERSION_BASE "/povray.conf";
+            m_user_dir = m_home + "/." PACKAGE "/" VERSION_DIR;
+            m_userconf = m_home + "/." PACKAGE "/" VERSION_DIR "/povray.conf";
         }
         else
         {
@@ -106,7 +120,7 @@ namespace vfePlatform
 
         // user ini file
         if (m_home.length() > 0)
-            m_userini = m_home + "/." PACKAGE "/" VERSION_BASE "/povray.ini";
+            m_userini = m_home + "/." PACKAGE "/" VERSION_DIR "/povray.ini";
         else
             m_userini = "";
 
@@ -1070,6 +1084,9 @@ namespace vfePlatform
                 parse_conf_file(stream, m_userconf, true);
                 m_conf = m_userconf;
             }
+            else if (only_old_user_settings())
+                fprintf(stderr, "%s: there are no settings in %s; this beta version does not use those in %s/." PACKAGE "/" VERSION_BASE "\n",
+                        PACKAGE, m_user_dir.c_str(), m_home.c_str());
             else
             {
                 fprintf(stderr, "%s: cannot open the user configuration file ", PACKAGE);
@@ -1102,6 +1119,18 @@ namespace vfePlatform
             );
 #endif
         }
+    }
+
+    // Whether the user has settings in the folder of the final release, but none in the one a beta uses.
+    bool UnixOptionsProcessor::only_old_user_settings(void)
+    {
+        const string old_dir = m_home + "/." PACKAGE "/" VERSION_BASE;
+
+        if ((m_home.length() == 0) || (old_dir == m_user_dir))
+            return false;
+        if (file_exist(m_userconf) || file_exist(m_userini))
+            return false;
+        return file_exist(old_dir + "/povray.conf") || file_exist(old_dir + "/povray.ini");
     }
 
     bool UnixOptionsProcessor::file_exist(const string &name)

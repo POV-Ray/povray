@@ -175,6 +175,7 @@ $RECYCLE.BIN/
 /NEWS
 /README
 /VERSION
+/VERSION_DIR
 /aclocal.m4
 /bootstrap
 /configure

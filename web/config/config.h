@@ -47,6 +47,7 @@
 #define PACKAGE_URL         ""
 #define VERSION             "3.8.0-alpha"
 #define VERSION_BASE        "3.8"
+#define VERSION_DIR         VERSION_BASE
 
 // Build information.
 #ifndef BUILT_BY

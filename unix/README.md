@@ -63,7 +63,7 @@ Installing
 This above installs POV-Ray under system-wide directories and needs root privileges.
 Installing as non-privileged user is also possible. By default (i.e. as root), 'make
 install' installs the following components (X.Y representing the first two fields of
-the version number, e.g. for v3.8.1 this would be 3.8):
+the version number, e.g. for v3.8.1 this would be 3.8; a beta version uses X.Y-beta):
 
     povray binary (executable)              in /usr/local/bin
     data files (e.g. includes, scene files) in /usr/local/share/povray-X.Y
