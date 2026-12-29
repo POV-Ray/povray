@@ -2270,9 +2270,10 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
                 Debug_Info("y[%d]=%lf\n", i, sub_ttglyph->y[i]);
 #endif
                 ttglyph->flags[i + n] = sub_ttglyph->flags[i];
+                /* NB: scale01 is what the x coordinate adds to y, and scale10 what the y coordinate adds to x */
                 ttglyph->x[i + n] = xscale * sub_ttglyph->x[i] +
-                                    scale01 * sub_ttglyph->y[i] + xoff;
-                ttglyph->y[i + n] = scale10 * sub_ttglyph->x[i] +
+                                    scale10 * sub_ttglyph->y[i] + xoff;
+                ttglyph->y[i + n] = scale01 * sub_ttglyph->x[i] +
                                     yscale * sub_ttglyph->y[i] + yoff;
 
 #ifdef TTF_DEBUG
