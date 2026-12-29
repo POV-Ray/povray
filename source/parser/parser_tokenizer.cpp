@@ -4279,7 +4279,7 @@ void Parser::Parse_Read()
             }
         END_CASE
 
-        CASE (STRING_ID_TOKEN)
+        CASE4 (STRING_ID_TOKEN, UV_ID_TOKEN, VECTOR_4D_ID_TOKEN, COLOUR_ID_TOKEN)
             if (!End_File)
             {
                 End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
