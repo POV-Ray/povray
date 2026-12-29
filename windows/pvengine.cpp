@@ -6428,18 +6428,8 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
   }
 
   // this comes before the files that were named on the command line, so that one of those is in front
-  if (firstStart)
-  {
-    if (EditGetFlags() & EDIT_CAN_OPEN)
-      EditShowBuiltinFile (CHANGESFILE) ;
-
-    // TODO: remove this after a few betas
-    tile_background = false;
-    text_colours[0] = RGB (255, 255, 255);
-    text_colours[1] = RGB (255, 255, 0);
-    text_colours[2] = RGB (0, 255, 255);
-    background_colour = RGB (31, 0, 63);
-  }
+  if (firstStart && (EditGetFlags() & EDIT_CAN_OPEN) != 0)
+    EditShowBuiltinFile (CHANGESFILE) ;
 
   for (i = 0 ; i < EditFileCount ; i++)
   {

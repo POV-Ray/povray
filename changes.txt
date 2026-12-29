@@ -81,6 +81,10 @@ Changed Behaviour
     that followed. The files themselves are left alone. `revision.txt`, which
     is no longer kept up to date, is not installed any more.
 
+  - POV-Ray for Windows: a new version leaves the colours of the message
+    window and its background as the user has set them. Until now each new
+    version set them back to fixed values at its first start.
+
   - POV-Ray for Windows: the About box no longer opens by itself every 14
     days. It waited for a click, also in front of a render started from the
     command line (`/RENDER`, `/EXIT`), which did not begin until somebody had

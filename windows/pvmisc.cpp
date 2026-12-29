@@ -727,8 +727,9 @@ void cloneOldIni(string oldPath, string newPath)
   string                    line;
   string                    oldPathLC = boost::to_lower_copy(oldPath);
   const string              keepSections("general^toolbar^mainwindow^renderwindow^renderer^lastrender^dontshowagain^editor^");
-  const string              skipEntries("runcount^itsabouttime^commandline^version^backgroundcolour^textcolour^"
-                                        "tilebackground^bigsplash^savesettingsonexit^");
+  // the colors of the message window belong together, so either all of them are taken over or none
+  const string              skipEntries("runcount^itsabouttime^commandline^version^backgroundcolour^textcolour^warningcolour^"
+                                        "errorcolour^tilebackground^bigsplash^savesettingsonexit^");
   std::ifstream             inF;
   map<string, bool>         hadSection;
 
