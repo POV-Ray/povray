@@ -86,12 +86,12 @@ void ParserMessageHandler::HandleMessage(const SceneData& sd, POVMSType ident, P
             Options(sd.console.get(), obj, sd.consoleoutput[RENDER_STREAM]);
             if (sd.streams[RENDER_STREAM].get() != nullptr)
             {
-                Message2Console::ParserOptions(obj, sd.streams[RENDER_STREAM].get());
+                Message2Console::ParserOptions(obj, sd.streams[RENDER_STREAM].get(), GetSettingsFiles());
                 Message2Console::OutputOptions(obj, sd.streams[RENDER_STREAM].get());
             }
             if (sd.streams[ALL_STREAM].get() != nullptr)
             {
-                Message2Console::ParserOptions(obj, sd.streams[ALL_STREAM].get());
+                Message2Console::ParserOptions(obj, sd.streams[ALL_STREAM].get(), GetSettingsFiles());
                 Message2Console::OutputOptions(obj, sd.streams[ALL_STREAM].get());
             }
             break;
@@ -148,7 +148,7 @@ void ParserMessageHandler::Options(Console *console, POVMS_Object& obj, bool con
 {
     if(conout == true)
     {
-        Message2Console::ParserOptions(obj, console);
+        Message2Console::ParserOptions(obj, console, GetSettingsFiles());
         Message2Console::OutputOptions(obj, console);
     }
 }

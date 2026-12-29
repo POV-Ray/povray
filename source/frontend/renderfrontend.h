@@ -221,7 +221,8 @@ namespace Message2Console
 void ParserStatistics(POVMS_Object& cppmsg, TextStreamBuffer *tsb);
 void RenderStatistics(POVMS_Object& cppmsg, TextStreamBuffer *tsb);
 
-void ParserOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb);
+/// @param  settingsFiles   Names of the files that settings have been read from, or `nullptr` to say nothing about them.
+void ParserOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb, const std::vector<std::string> *settingsFiles = nullptr);
 void RenderOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb);
 void OutputOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb);
 void AnimationOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb);

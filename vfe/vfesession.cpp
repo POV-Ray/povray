@@ -88,6 +88,7 @@ vfeSession::vfeSession(int id)
   m_RequestResult = 0;
   m_StartTime = 0;
   m_ProtectSettingsFiles = true;
+  m_ListSettingsFiles = false;
   m_DisplayCreator = boost::bind(&vfe::vfeSession::DefaultDisplayCreator, this, _1, _2, _3, _4);
   Reset();
 }
@@ -106,6 +107,7 @@ void vfeSession::AddSettingsFile(const std::string& name, bool permanent)
   file.identity = GetFileIdentity (name);
   file.permanent = permanent;
   m_SettingsFiles.push_back (file);
+  m_SettingsFileNames.push_back (name);
 }
 
 // See the declaration. Callers treat a refusal as an error in any case, so it is

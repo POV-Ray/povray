@@ -313,6 +313,11 @@ void vfeParserMessageHandler::Options(Console *Con, POVMS_Object& Obj, bool cono
   ParserMessageHandler::Options (Con, Obj, conout) ;
 }
 
+const std::vector<std::string> *vfeParserMessageHandler::GetSettingsFiles() const
+{
+  return m_Session->GetListedSettingsFiles();
+}
+
 void vfeParserMessageHandler::Statistics(Console *Con, POVMS_Object& Obj, bool conout)
 {
   ParserMessageHandler::Statistics (Con, Obj, conout) ;

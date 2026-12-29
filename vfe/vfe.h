@@ -151,6 +151,7 @@ namespace vfe
       virtual void Error(Console *, POVMS_Object&, bool) override;
       virtual void FatalError(Console *, POVMS_Object&, bool) override;
       virtual void DebugInfo(Console *, POVMS_Object&, bool) override;
+      virtual const std::vector<std::string> *GetSettingsFiles() const override;
 
       vfeSession* m_Session;
   };

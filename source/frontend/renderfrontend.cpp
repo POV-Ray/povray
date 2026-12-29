@@ -1084,7 +1084,7 @@ void InitInfo(POVMS_Object& cppmsg, TextStreamBuffer *tsb)
     POVMSObject_Delete(msg);
 }
 
-void ParserOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb)
+void ParserOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb, const std::vector<std::string> *settingsFiles)
 {
     POVMSObject msgobj(cppmsg());
     POVMSObjectPtr msg = &msgobj;
@@ -1106,6 +1106,13 @@ void ParserOptions(POVMS_Object& cppmsg, TextStreamBuffer *tsb)
     tsb->printf("  Remove bounds.......%s\n  Split unions........%s\n",
                   GetOptionSwitchString(msg, kPOVAttrib_RemoveBounds, true),
                   GetOptionSwitchString(msg, kPOVAttrib_SplitUnions, false));
+
+    if (settingsFiles != nullptr)
+    {
+        tsb->printf("  Settings files:%s\n", settingsFiles->empty() ? " none" : "");
+        for (std::vector<std::string>::const_iterator i = settingsFiles->begin(); i != settingsFiles->end(); ++i)
+            tsb->printf("    %s\n", i->c_str());
+    }
 
     tsb->printf("  Library paths:\n");
     if(POVMSObject_Get(msg, &attr, kPOVAttrib_LibraryPath) == kNoErr)
