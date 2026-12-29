@@ -220,6 +220,8 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
                                     if ((c >= 0) && (c <= 127))
                                     {
+                                        if (c + 1 > rowlen - nBytes)
+                                            throw POV_EXCEPTION(kFileDataErr, "Invalid data in IFF-ILBM file (run exceeds line width)");
                                         for (int k = 0; k <= c; k++)
                                             row_bytes[plane * rowlen + nBytes++] = (unsigned char)read_byte(file);
                                     }
@@ -228,6 +230,8 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                                         if ((c >= 129) && (c <= 255))
                                         {
                                             count = 257 - c;
+                                            if (count > rowlen - nBytes)
+                                                throw POV_EXCEPTION(kFileDataErr, "Invalid data in IFF-ILBM file (run exceeds line width)");
                                             c = read_byte(file);
                                             for (int k = 0; k < count; k++)
                                                 row_bytes[plane * rowlen + nBytes++] = (unsigned char)c;
@@ -259,6 +263,8 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                                 switch ((int)(creg >> 4))
                                 {
                                     case 0:
+                                        if (creg >= colormap.size())
+                                            throw POV_EXCEPTION(kFileDataErr, "IFF-ILBM color out of range in image");
                                         Previous_Red = r = (unsigned char)(colormap[creg].red*255.0);
                                         Previous_Green = g = (unsigned char)(colormap[creg].green*255.0);
                                         Previous_Blue = b = (unsigned char)(colormap[creg].blue*255.0);
