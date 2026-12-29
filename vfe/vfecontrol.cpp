@@ -522,7 +522,13 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   n = sizeof (str) ;
   if ((err = POVMSUtil_GetUCS2String (&obj, kPOVAttrib_CreateIni, str, &n)) == kNoErr && str [0] != 0)
   {
-    if (m_RecordOptions)
+    if (CreateIniNamesFileInUse (str))
+    {
+      // (it must not be written when the render starts either)
+      AppendWarningMessage ("Create_Ini leaves '" + UCS2toASCIIString (str) + "' as it is, since the file is in use for this render.");
+      ropts.Remove (kPOVAttrib_CreateIni);
+    }
+    else if (m_RecordOptions)
     {
       if (!TestWriteAllowed (str, POV_File_Text_INI))
         return (m_LastError = vfeFailedToWriteINI);
