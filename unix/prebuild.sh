@@ -718,9 +718,10 @@ install-data-local: povray.ini
 
 # Remove data, config, and empty folders for 'make uninstall'.
 # Use 'hook' instead of 'local' so as to properly remove *empty* folders (e.g. scripts).
-# The last echo prevents getting error from failed rmdir command.
+# Folders that are not empty stay, so rmdir may fail: BSD make runs these commands with "sh -e", hence the "set +e".
 uninstall-hook:
-	@if test -f \$(top_builddir)/install.log ; then \\
+	@set +e; \\
+	if test -f \$(top_builddir)/install.log ; then \\
 	  rmdir \$(DESTDIR)\$(povlibdir)/scripts; \\
 	  echo "Using install info from \$(top_builddir)/install.log"; \\
 	  echo "Removing data, documentation, and configuration files..."; \\
@@ -733,7 +734,7 @@ uninstall-hook:
 	  done; \\
 	  echo "Removing \$(top_builddir)/install.log" && rm -f \$(top_builddir)/install.log ; \\
 	else \\
-	  "Removing all data unconditionally"; \\
+	  echo "Removing all data unconditionally"; \\
 	  rm -f -r \$(DESTDIR)\$(povlibdir); \\
 	  rm -f -r \$(DESTDIR)\$(povdocdir); \\
 	  rm -f    \$(DESTDIR)\$(povconfdir)/povray.conf; \\
