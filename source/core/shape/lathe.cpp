@@ -372,7 +372,7 @@ bool Lathe::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceThreadData 
                     {
                         found = true;
                         k /= D[Y];
-                        if (k < best)
+                        if ((k < best) && !MayBeIgnored(k / len))
                             best = k;
                     }
                 }
@@ -391,7 +391,7 @@ bool Lathe::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceThreadData 
                         if(test_hit(ray, Depth_Stack, k / len, w, intervals[j].n, Thread))
                         {
                             found = true;
-                            if(k < best)
+                            if((k < best) && !MayBeIgnored(k / len))
                                 best = k;
                         }
                     }

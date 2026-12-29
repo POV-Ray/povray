@@ -236,6 +236,27 @@ class ObjectBase
         virtual bool Precompute() { return true; }
 
         virtual bool All_Intersections(const Ray&, IStack&, TraceThreadData *) = 0; // could be "const", if it wasn't for isosurface max_gradient estimation stuff
+
+        /// Whether the caller of @ref All_Intersections() may ignore an intersection because it is too close.
+        ///
+        /// So that a surface does not meet itself, callers ignore intersections too close to the start of the ray: up to
+        /// @ref SMALL_TOLERANCE for shadow rays, up to @ref MIN_ISECT_DEPTH for most others.
+        ///
+        /// @param[in]  depth   Depth of the intersection as it is reported, i.e. in world units.
+        ///
+        static bool MayBeIgnored(DBL depth) { return depth <= SMALL_TOLERANCE; }
+
+        /// Whether a shape may leave out what lies behind the intersection at the given depth.
+        ///
+        /// In a CSG object a shape must report all its intersections. On its own only the first one is needed, so
+        /// @ref All_Intersections() may save itself the search for the rest - but only once it has one that every
+        /// caller accepts. If it ended with one that is ignored, the caller would take the ray to have missed the
+        /// shape, and light would pass through it.
+        ///
+        /// @param[in]  depth   Depth of the intersection as it is reported, i.e. in world units.
+        ///
+        bool CanStopAt(DBL depth) const { return !(Type & IS_CHILD_OBJECT) && !MayBeIgnored(depth); }
+
         virtual double GetPotential (const Vector3d&, bool subtractThreshold, TraceThreadData *) const;
         virtual bool Inside(const Vector3d&, TraceThreadData *) const = 0;
         virtual void Normal(Vector3d&, Intersection *, TraceThreadData *) const = 0;
