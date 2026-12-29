@@ -41,7 +41,8 @@
 
 // C++ variants of C standard header files
 // C++ standard header files
-//  (none at the moment)
+#include <string>
+#include <vector>
 
 // POV-Ray header files (POVMS module)
 #include "povms/povmscpp.h"
@@ -68,6 +69,10 @@ class ParserMessageHandler
         virtual void Error(Console *, POVMS_Object&, bool);
         virtual void FatalError(Console *, POVMS_Object&, bool);
         virtual void DebugInfo(Console *, POVMS_Object&, bool);
+
+        /// The files that settings have been read from, to be listed with the parser options; `nullptr` if they are not
+        /// to be listed, which is the default.
+        virtual const std::vector<std::string> *GetSettingsFiles() const { return nullptr; }
 };
 
 }

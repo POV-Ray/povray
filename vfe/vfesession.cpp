@@ -44,6 +44,7 @@
 
 #include <boost/bind.hpp>
 
+#include "base/fileutil.h"
 #include "backend/povray.h"
 
 static POVMSContext POVMS_Output_Context = nullptr;
@@ -86,6 +87,9 @@ vfeSession::vfeSession(int id)
   m_RequestFlag = rqNoRequest;
   m_RequestResult = 0;
   m_StartTime = 0;
+  m_ProtectSettingsFiles = true;
+  m_ListSettingsFiles = false;
+  m_RecordOptions = false;
   m_DisplayCreator = boost::bind(&vfe::vfeSession::DefaultDisplayCreator, this, _1, _2, _3, _4);
   Reset();
 }
@@ -95,6 +99,68 @@ vfeSession::~vfeSession()
   // note: shouldn't delete m_Frontend here since it will cause a POVMS context error
   m_Initialized = false;
   m_CurrentSessionTemporaryHack = nullptr;
+}
+
+void vfeSession::AddSettingsFile(const std::string& name, bool permanent)
+{
+  SettingsFile file;
+  file.name = name;
+  file.identity = GetFileIdentity (name);
+  file.permanent = permanent;
+  m_SettingsFiles.push_back (file);
+  m_SettingsFileNames.push_back (name);
+}
+
+// See the declaration. Callers treat a refusal as an error in any case, so it is
+// thrown here, where the reason is known.
+bool vfeSession::TestWriteAllowed(const UCS2String& file, unsigned int fileType) const
+{
+  if (m_ProtectSettingsFiles)
+  {
+    // the name as it is handed to the system when the file is opened
+    const std::string name (UCS2toSysString (file));
+    const bool createIni = (fileType == POV_File_Text_INI);
+
+    std::vector<std::string> names (1, name);
+    GetFileAliases (name, names);
+    for (std::vector<std::string>::const_iterator i = names.begin(); i != names.end(); ++i)
+    {
+      const SettingsFileNameClass nameClass = ClassifySettingsFileName (*i);
+      if (createIni && (nameClass == kSettingsFileName_Reserved))
+        throw POV_EXCEPTION (kCannotOpenFileErr, "Create_Ini does not write to povray.ini or to a .conf file: '" + name + "'");
+      if (!createIni && (nameClass != kSettingsFileName_None))
+        throw POV_EXCEPTION (kCannotOpenFileErr, "POV-Ray does not write to INI or configuration files: '" + name + "'");
+    }
+
+    if (FindSettingsFileInUse (name) != nullptr)
+      throw POV_EXCEPTION (kCannotOpenFileErr, "POV-Ray does not write to a file that it has read settings from: '" + name + "'");
+  }
+
+  return TestAccessAllowed (Path(file), true);
+}
+
+const vfeSession::SettingsFile *vfeSession::FindSettingsFileInUse(const std::string& name) const
+{
+  const std::string identity (GetFileIdentity (name));
+  if (!identity.empty())
+    for (std::vector<SettingsFile>::const_iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); ++i)
+      if ((identity == i->identity) || (identity == GetFileIdentity (i->name)))
+        return &*i;
+  return nullptr;
+}
+
+bool vfeSession::CreateIniNamesFileInUse(const UCS2String& file) const
+{
+  if (!m_ProtectSettingsFiles)
+    return false;
+  const std::string name (UCS2toSysString (file));
+  std::vector<std::string> names (1, name);
+  GetFileAliases (name, names);
+  for (std::vector<std::string>::const_iterator i = names.begin(); i != names.end(); ++i)
+    if (ClassifySettingsFileName (*i) == kSettingsFileName_Reserved)
+      return false;
+  const SettingsFile *inUse = FindSettingsFileInUse (name);
+  return (inUse != nullptr) && (ClassifySettingsFileName (inUse->name) != kSettingsFileName_Reserved);
 }
 
 // Clears many of the internal state information held by VFE regarding

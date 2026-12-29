@@ -983,6 +983,8 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
         case 1:
             // set POV file
             err = POVMSUtil_SetFileNameString(obj, kPOVAttrib_InputFile, str);
+            if(err == kNoErr)
+                RecordOption("Input_File_Name", std::string("\"") + str + "\"");
             break;
         // library path
         case 2:
@@ -1007,6 +1009,8 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
             }
             if(err == kNoErr)
                 err = POVMSObject_Set(obj, &list, kPOVAttrib_LibraryPath);
+            if(err == kNoErr)
+                RecordOption("Library_Path", std::string("\"") + str + "\"");
             break;
     }
 
@@ -1016,6 +1020,11 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
 ITextStream *ProcessRenderOptions::OpenFileForRead(const char *filename, POVMSObjectPtr obj)
 {
     return OpenINIFileStream(filename, pov_base::POV_File_Text_INI, obj);
+}
+
+ITextStream *ProcessRenderOptions::OpenSettingsFile(const char *filename)
+{
+    return new IBufferedTextStream(SysToUCS2String(filename).c_str(), pov_base::POV_File_Text_INI);
 }
 
 OTextStream *ProcessRenderOptions::OpenFileForWrite(const char *filename, POVMSObjectPtr)

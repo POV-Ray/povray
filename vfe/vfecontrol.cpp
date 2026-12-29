@@ -38,6 +38,7 @@
 #include <cstring>
 
 #include <list>
+#include <map>
 
 #include "vfe.h"
 
@@ -191,6 +192,45 @@ void vfeSession::RenderStopped (void)
   NotifyEvent(stRenderShutdown);
 }
 
+static int CountLibraryPaths (POVMSObjectPtr obj)
+{
+  POVMSAttributeList list;
+  int count = 0;
+
+  if (POVMSObject_Get (obj, &list, kPOVAttrib_LibraryPath) != kNoErr)
+    return 0;
+  if (POVMSAttrList_Count (&list, &count) != kNoErr)
+    count = 0;
+  (void)POVMSAttrList_Delete (&list);
+  return count;
+}
+
+// Moves the library paths that follow the first `known` ones in front of these. The order is otherwise kept.
+static int PutNewLibraryPathsFirst (POVMSObjectPtr obj, int known)
+{
+  POVMSAttributeList list;
+  POVMSAttributeList result;
+  const int count = CountLibraryPaths (obj);
+  int err;
+
+  if ((known == 0) || (count == known))
+    return kNoErr;
+  if ((err = POVMSObject_Get (obj, &list, kPOVAttrib_LibraryPath)) != kNoErr)
+    return err;
+  err = POVMSAttrList_New (&result);
+  for (int i = 0; (i < count) && (err == kNoErr); i++)
+  {
+    POVMSAttribute item;
+    if ((err = POVMSAttr_New (&item)) == kNoErr)
+      if ((err = POVMSAttrList_GetNth (&list, (i + known) % count + 1, &item)) == kNoErr)
+        err = POVMSAttrList_Append (&result, &item);
+  }
+  (void)POVMSAttrList_Delete (&list);
+  if (err == kNoErr)
+    err = POVMSObject_Set (obj, &result, kPOVAttrib_LibraryPath);
+  return err;
+}
+
 // Sets the options to be used on the next render. Accepts a vfeRenderOptions
 // instance as its only parameter, and returns any one of a number of possible
 // error codes (and sets m_LastError), as documented below:
@@ -246,6 +286,23 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   m_RenderWidth = m_RenderHeight = 0;
   ClearOptions();
 
+  m_OptionRecords.clear();
+  if (m_RecordOptions)
+    options.RecordOptions (&m_OptionRecords);
+
+  // the files read for an earlier render are no longer in use
+  m_SettingsFileNames.clear();
+  for (std::vector<SettingsFile>::iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); )
+  {
+    if (i->permanent)
+    {
+      m_SettingsFileNames.push_back (i->name);
+      ++i;
+    }
+    else
+      i = m_SettingsFiles.erase (i);
+  }
+
   if ((err = POVMSObject_New (&obj, kPOVObjectClass_RenderOptions)) != kNoErr)
     return (m_LastError = vfeFailedToInitObject) ;
 
@@ -255,7 +312,26 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   // we set this here for potential use by the IO permissions path checking code
   m_InputFilename = opts.m_SourceFile;
 
-  // most likely povray.ini will be the first INI file processed here (as it's included by default)
+  for (std::vector<UCS2String>::iterator i = opts.m_SettingsINIs.begin(); i != opts.m_SettingsINIs.end(); i++)
+  {
+    // (see below)
+    if (!TestAccessAllowed (Path(*i), false))
+      return (m_LastError = vfeIORestrictionDeny);
+
+    // the paths are moved after the file has been read, since it may include another one that is found by way
+    // of the earlier paths.
+    const int known = CountLibraryPaths (&obj);
+    if ((err = options.ParseSettingsFile (UCS2toSysString(*i).c_str(), &obj)) != kNoErr)
+      return (m_LastError = vfeFailedToParseINI);
+    if ((err = PutNewLibraryPathsFirst (&obj, known)) != kNoErr)
+      return (m_LastError = vfeFailedToParseINI);
+
+    int n = sizeof (str);
+    if (POVMSUtil_GetUCS2String (&obj, kPOVAttrib_InputFile, str, &n) == kNoErr)
+      m_InputFilename = str;
+  }
+
+  // on platforms that do not use the above, most likely povray.ini will be the first INI file processed here
   for (std::vector<UCS2String>::iterator i = opts.m_IniFiles.begin(); i != opts.m_IniFiles.end(); i++)
   {
     // we call TestAccessAllowed() here, even though ParseFile() will do it also, since if
@@ -362,6 +438,32 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
     ropts.Set (kPOVAttrib_LibraryPath, pathlist) ;
   }
 
+  if (ropts.Exist (kPOVAttrib_Declare))
+  {
+    // as with other options, the last setting of a name counts. the scene keeps the first one it
+    // is given, so that a user's setting goes before the names the frontend adds later on, such
+    // as image_width; hence we have to drop all but the last here.
+    POVMS_List declares;
+    POVMS_List kept;
+    std::map<std::string, int> last;
+
+    ropts.Get (kPOVAttrib_Declare, declares) ;
+    for (int i = 1; i <= declares.GetListSize(); i++)
+    {
+      POVMS_Object declare;
+      declares.GetNth (i, declare);
+      last[declare.GetString (kPOVAttrib_Identifier)] = i;
+    }
+    for (int i = 1; i <= declares.GetListSize(); i++)
+    {
+      POVMS_Object declare;
+      declares.GetNth (i, declare);
+      if (last[declare.GetString (kPOVAttrib_Identifier)] == i)
+        kept.Append (declare);
+    }
+    ropts.Set (kPOVAttrib_Declare, kept) ;
+  }
+
   if (ropts.TryGetBool(kPOVAttrib_RealTimeRaytracing, false) == true)
     ropts.SetBool(kPOVAttrib_OutputToFile, false);
 
@@ -422,8 +524,21 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
 
   n = sizeof (str) ;
   if ((err = POVMSUtil_GetUCS2String (&obj, kPOVAttrib_CreateIni, str, &n)) == kNoErr && str [0] != '\0')
-    if ((err = options.WriteFile (UCS2toSysString(str).c_str(), &obj)) != kNoErr)
+  {
+    if (CreateIniNamesFileInUse (str))
+    {
+      // (it must not be written when the render starts either)
+      AppendWarningMessage ("Create_Ini leaves '" + UCS2toSysString (str) + "' as it is, since the file is in use for this render.");
+      ropts.Remove (kPOVAttrib_CreateIni);
+    }
+    else if (m_RecordOptions)
+    {
+      if (!TestWriteAllowed (str, POV_File_Text_INI))
+        return (m_LastError = vfeFailedToWriteINI);
+    }
+    else if ((err = options.WriteFile (UCS2toSysString(str).c_str(), &obj)) != kNoErr)
       return (m_LastError = vfeFailedToWriteINI);
+  }
 
   opts.m_Options = ropts;
   m_RenderOptions = opts ;
@@ -521,21 +636,21 @@ int vfeSession::StartRender()
   if (m_OptionsSet == false)
     return (m_LastError = vfeRenderOptionsNotSet);
 
-  if (m_RenderOptions.m_Options.Exist(kPOVAttrib_CreateIni))
-  {
-    // we deliberately do this twice - once here and once in SetOptions
-    POVMSUCS2String fn = m_RenderOptions.m_Options.TryGetUCS2String(kPOVAttrib_CreateIni, "");
-    if (fn.empty() == false)
-    {
-      vfeProcessRenderOptions options(this);
-      POVMSObject obj = *m_RenderOptions.GetOptions();
-      if (options.WriteFile (UCS2toSysString(fn).c_str(), &obj) != kNoErr)
-        return (m_LastError = vfeFailedToWriteINI);
-    }
-  }
-
   try
   {
+    if (m_RenderOptions.m_Options.Exist(kPOVAttrib_CreateIni))
+    {
+      // we deliberately do this twice - once here and once in SetOptions
+      POVMSUCS2String fn = m_RenderOptions.m_Options.TryGetUCS2String(kPOVAttrib_CreateIni, "");
+      if (fn.empty() == false)
+      {
+        vfeProcessRenderOptions options(this);
+        POVMSObject obj = *m_RenderOptions.GetOptions();
+        if (options.WriteFile (UCS2toSysString(fn).c_str(), &obj) != kNoErr)
+          return (m_LastError = vfeFailedToWriteINI);
+      }
+    }
+
     if (!m_Frontend->Start (m_RenderOptions.m_Options))
       return (m_LastError = vfeFailedToSendRenderStart) ;
   }

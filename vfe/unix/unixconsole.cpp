@@ -306,7 +306,21 @@ static void PrintGeneration(void)
 
 static void ErrorExit(vfeSession *session)
 {
-    fprintf(stderr, "%s\n", session->GetErrorString());
+    // The messages still waiting say what is wrong and where, for example the file and the line of a mistake
+    // in an INI file. The error string alone does not.
+    const std::string error(session->GetErrorString());
+    bool printed = false;
+    vfeSession::MessageType type;
+    std::string str;
+
+    while (session->GetNextNonStatusMessage(type, str))
+    {
+        fprintf(stderr, "%s\n", str.c_str());
+        if (str == error)
+            printed = true;
+    }
+    if (!printed)
+        fprintf(stderr, "%s\n", error.c_str());
     session->Shutdown();
     delete session;
     std::exit(RETURN_ERROR);
@@ -669,11 +683,31 @@ int main (int argc, char **argv)
     {
         char *s = std::getenv ("POVINC");
         session->SetDisplayCreator(UnixDisplayCreator);
-        session->GetUnixOptions()->Process_povray_ini(opts);
+        if (!session->GetUnixOptions()->Process_povray_ini(opts))
+        {
+            session->Shutdown();
+            delete session;
+            return RETURN_ERROR;
+        }
         if (s != nullptr)
             opts.AddLibraryPath (s);
         while (*++argv)
             opts.AddCommand (*argv);
+    }
+
+    // show the settings instead of rendering; what stops a render stops this too, after they have been shown if possible
+    if (!running_benchmark && session->GetUnixOptions()->isOptionSet("general", "print-effective-config"))
+    {
+        session->RecordOptions(true);
+        const int error = session->SetOptions(opts);
+        if ((error == vfeNoError) || (error == vfeNoInputFile))
+            session->GetUnixOptions()->PrintEffectiveConfig(opts, error == vfeNoError);
+        fflush(stdout);
+        if (error != vfeNoError)
+            ErrorExit(session);
+        session->Shutdown();
+        delete session;
+        return RETURN_OK;
     }
 
     // set all options and start rendering

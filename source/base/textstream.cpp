@@ -40,6 +40,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // C++ standard header files
 #include <algorithm>
@@ -452,28 +453,41 @@ OTextStream::OTextStream(const UCS2 *sname, OStream *sstream)
     filename = UCS2String(sname);
 }
 
+OTextStream::OTextStream() : stream(nullptr)
+{
+}
+
 OTextStream::~OTextStream()
 {
     delete stream;
     stream = nullptr;
 }
 
+void OTextStream::Output(const char *data, size_t size)
+{
+    stream->write(data, size);
+}
+
 void OTextStream::putchar(int chr)
 {
+    const char byte = (char)chr;
+
 #ifdef POV_NEW_LINE_STRING
     if (chr == '\n')
     {
-        for (char* c = POV_NEW_LINE_STRING; c != '\0'; ++c)
-            stream->Write_Byte(*c);
+        Output(POV_NEW_LINE_STRING, strlen(POV_NEW_LINE_STRING));
+        return;
     }
 #endif
 
-    stream->Write_Byte((unsigned char)chr);
+    Output(&byte, 1);
 }
 
 void OTextStream::putraw(int chr)
 {
-    stream->Write_Byte((unsigned char)chr);
+    const char byte = (char)chr;
+
+    Output(&byte, 1);
 }
 
 void OTextStream::printf(const char *format, ...)
@@ -492,19 +506,21 @@ void OTextStream::printf(const char *format, ...)
     while ((s2 = strchr (s1, '\n')) != nullptr)
     {
         *s2++ = '\0' ;
-        stream->printf("%s" POV_NEW_LINE_STRING, s1);
+        Output(s1, strlen(s1));
+        Output(POV_NEW_LINE_STRING, strlen(POV_NEW_LINE_STRING));
         s1 = s2 ;
     }
     if (*s1)
-        stream->printf("%s", s1);
+        Output(s1, strlen(s1));
 #else
-    stream->printf("%s", buffer);
+    Output(buffer, strlen(buffer));
 #endif
 }
 
 void OTextStream::flush()
 {
-    stream->flush();
+    if (stream != nullptr)
+        stream->flush();
 }
 
 }

@@ -42,7 +42,8 @@
 
 // C++ variants of C standard header files
 // C++ standard header files
-//  (none at the moment)
+#include <string>
+#include <vector>
 
 // POV-Ray header files (base module)
 #include "base/stringtypes.h"
@@ -91,11 +92,29 @@ class ProcessOptions
             int         flags;
         };
 
+        /// One setting and where it was made; see @ref RecordOptions().
+        struct OptionRecord
+        {
+            std::string file;       ///< Name of the INI file; empty for the command line.
+            POV_LONG    line;       ///< Line in the file; 0 for the command line.
+            std::string keyword;    ///< The setting, by its name in an INI file, also if a switch made it.
+            std::string value;      ///< The value, as `Create_Ini` writes it.
+        };
+        typedef std::vector<OptionRecord> OptionRecords;
+
         ProcessOptions(INI_Parser_Table *, Cmd_Parser_Table *);
         virtual ~ProcessOptions();
 
         int ParseFile(const char *, POVMSObjectPtr);
+        /// Reads a settings file such as `povray.ini`. As @ref ParseFile(), except that the name is taken as it is: no
+        /// extension is added, it is not looked for in the library paths, and it cannot name a section.
+        int ParseSettingsFile(const char *, POVMSObjectPtr);
         int ParseString(const char *, POVMSObjectPtr, bool singleswitch = false);
+
+        /// Has every setting made from now on added to a list, in the order in which they are made.
+        /// The settings themselves are not affected.
+        /// @param  records     The list, which must exist as long as it is in use, or `nullptr` to stop this.
+        void RecordOptions(OptionRecords *records) { option_records = records; }
 
         int WriteFile(const char *, POVMSObjectPtr);
         int WriteFile(OTextStream *, POVMSObjectPtr);
@@ -132,17 +151,24 @@ class ProcessOptions
         virtual int ProcessUnknownString(char *, POVMSObjectPtr);
 
         virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr) = 0;
+        virtual ITextStream *OpenSettingsFile(const char *) = 0;
         virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr) = 0;
 
         virtual void ParseError(const char *, ...);
         virtual void ParseErrorAt(ITextStream *, const char *, ...);
         virtual void WriteError(const char *, ...);
+
+        /// Adds a setting to the list given to @ref RecordOptions(), if any.
+        void RecordOption(const std::string& keyword, const std::string& value);
     private:
         INI_Parser_Table *parse_ini_table;
         Cmd_Parser_Table *parse_cmd_table;
+        OptionRecords *option_records;
+        ITextStream *current_file;
 
         int Output_INI_Option(INI_Parser_Table *, POVMSObjectPtr, OTextStream *);
 
+        int Parse_INI_File(ITextStream *, const char *filename, const char *sectionname, POVMSObjectPtr);
         int Parse_INI_Specification(const char *, char *&, char *&);
         int Parse_INI_Skip_Space(ITextStream *, bool);
         int Parse_INI_Skip_Line(ITextStream *);
@@ -160,6 +186,9 @@ class ProcessOptions
 
         int Process_INI_Option(INI_Parser_Table *, char *, POVMSObjectPtr);
         int Process_Switch(Cmd_Parser_Table *, char *, POVMSObjectPtr, bool);
+        int Set_INI_Option(INI_Parser_Table *, char *, POVMSObjectPtr);
+        int Set_Switch(Cmd_Parser_Table *, char *, POVMSObjectPtr, bool);
+        void RecordSettings(POVMSObjectPtr, const std::string& keyword, const std::string& value);
 };
 
 }

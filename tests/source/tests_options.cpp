@@ -112,6 +112,8 @@ class RecordingOptions : public ProcessRenderOptions
                                       reinterpret_cast<const unsigned char *>(i->second.data()), i->second.size(), start);
         }
 
+        virtual ITextStream *OpenSettingsFile(const char *filename) { return OpenFileForRead(filename, nullptr); }
+
     private:
         void Record(const char *format, va_list marker)
         {
@@ -137,6 +139,18 @@ class Parsed
             std::map<std::string, std::string> files;
             files["test.ini"] = content;
             return Parsed(spec.c_str(), files, true);
+        }
+
+        /// Read a settings file with the given name and content.
+        static Parsed SettingsFile(const std::string& name, const std::string& content)
+        {
+            Parsed p;
+            p.options.iniFiles[name] = content;
+            POVMSObject obj;
+            BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+            p.err = p.options.ParseSettingsFile(name.c_str(), &obj);
+            p.result = std::make_shared<POVMS_Object>(obj);
+            return p;
         }
 
         int Error() const { return err; }
@@ -174,6 +188,8 @@ class Parsed
         std::shared_ptr<POVMS_Object> result;
         int err;
 
+        Parsed() : err(kNoErr) {}
+
         Parsed(const char *text, const std::map<std::string, std::string>& iniFiles, bool isFile)
         {
             Run(text, iniFiles, isFile);
@@ -195,6 +211,48 @@ class Parsed
 } // end of anonymous namespace
 
 BOOST_AUTO_TEST_SUITE( Options )
+
+    //--------------------------------------------------------------------------
+    // The list of settings and of where they were made.
+    BOOST_AUTO_TEST_CASE( Records )
+    {
+        RecordingOptions options;
+        options.iniFiles["a.ini"] = "Width=100\n\n+H50 ; a comment\nInclude_Ini=b.ini\nQuality=5\n[no]\nWidth=7\n";
+        options.iniFiles["b.ini"] = "Antialias=on\nLibrary_Path=dir1, \"dir 2\"\n";
+        ProcessOptions::OptionRecords records;
+
+        POVMSObject obj, plain;
+        BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+        BOOST_REQUIRE_EQUAL(POVMSObject_New(&plain, kPOVObjectClass_RenderOptions), kNoErr);
+        BOOST_CHECK_EQUAL(options.ParseFile("a.ini", &plain), kNoErr);
+        BOOST_CHECK_EQUAL(options.ParseString("+W200 -D scene.pov", &plain), kNoErr);
+        options.RecordOptions(&records);
+        BOOST_CHECK_EQUAL(options.ParseFile("a.ini", &obj), kNoErr);
+        BOOST_CHECK_EQUAL(options.ParseString("+W200 -D scene.pov", &obj), kNoErr);
+
+        std::string text;
+        for (const ProcessOptions::OptionRecord& record : records)
+            text += record.file + ":" + std::to_string((long long)record.line) + " " + record.keyword + "=" + record.value + "\n";
+        BOOST_CHECK_EQUAL(text,
+            "a.ini:1 Width=100\n"
+            "a.ini:3 Height=50\n"
+            "a.ini:4 Include_Ini=b.ini\n"
+            "b.ini:1 Antialias=On\n"
+            "b.ini:2 Library_Path=\"dir1\"\n"
+            "b.ini:2 Library_Path=\"dir 2\"\n"
+            "a.ini:5 Quality=5\n"
+            ":0 Width=200\n"
+            ":0 Display=Off\n"
+            ":0 Input_File_Name=\"scene.pov\"\n");
+
+        // the settings themselves are the same with and without the list
+        POVMS_Object a(obj), b(plain);
+        for (POVMSType key : { kPOVAttrib_Width, kPOVAttrib_Height, kPOVAttrib_Quality })
+            BOOST_CHECK_EQUAL(a.TryGetInt(key, -1), b.TryGetInt(key, -2));
+        POVMS_List paths;
+        a.Get(kPOVAttrib_LibraryPath, paths);
+        BOOST_CHECK_EQUAL(paths.GetListSize(), 2);
+    }
 
     //--------------------------------------------------------------------------
     BOOST_AUTO_TEST_SUITE( CommandLine )
@@ -659,6 +717,25 @@ BOOST_AUTO_TEST_SUITE( Options )
             // with one, those lines and the named section apply
             BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[small]").Int(kPOVAttrib_Width), 200);
             BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[LARGE]").Int(kPOVAttrib_Width), 300);
+        }
+
+        // The name of a settings file is taken as it is, and names no section.
+        BOOST_AUTO_TEST_CASE( SettingsFiles )
+        {
+            const std::string content("Width=100\n[small]\nWidth=200\n");
+            for (const char *name : { "povray.ini", "/home/me/my settings", "a[small]", "/dev/null", "x.y.long" })
+            {
+                BOOST_TEST_CONTEXT( "name: " << name )
+                {
+                    Parsed p = Parsed::SettingsFile(name, content);
+                    BOOST_CHECK(p.Ok());
+                    BOOST_REQUIRE_EQUAL(p.Opened().size(), 1u);
+                    BOOST_CHECK_EQUAL(p.Opened()[0], name);
+                    BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 100);
+                }
+            }
+            BOOST_CHECK(Parsed::SettingsFile("povray.ini", "").Ok());
+            BOOST_CHECK(!Parsed::SettingsFile("povray.ini", "NoSuchOption=1\n").Ok());
         }
 
         BOOST_AUTO_TEST_CASE( SlashLines )

@@ -18,6 +18,7 @@
 #   POV_RAY_FULL_VERSION    Full version string (`X.Y.Z`[`.P`][`-PRE`])
 #   POV_RAY_PRERELEASE      Pre-release tag portion of the version string (`PRE`), or empty if not applicable
 #   POV_RAY_HOST_VERSION    First two fields of the "host" version string (`V.W`), or empty if not applicable
+#   POV_RAY_BETA_SUFFIX     Suffix a beta adds to `X.Y` (`-beta`), or empty if this version is not a beta
 
 version_h="$1"
 format="$2"
@@ -48,6 +49,13 @@ patchlevel=`GetNumericMacro "$version_h" POV_RAY_PATCHLEVEL_INT`
 
 prerelease=`GetStringMacro "$version_h" POV_RAY_PRERELEASE`
 hostversion=`GetStringMacro "$version_h" POV_RAY_HOST_VERSION`
+
+# `POVRAY_IS_BETA` has no value. The definition made for doxygen only is indented, and is to be ignored.
+if grep '^#define  *POVRAY_IS_BETA' "$version_h" > /dev/null ; then
+  betasuffix=`GetStringMacro "$version_h" POV_RAY_BETA_SUFFIX`
+else
+  betasuffix=""
+fi
 
 generation="$major.$minor"
 if test "$patchlevel" -eq 0 ; then
@@ -82,3 +90,4 @@ SetVariable POV_RAY_GENERATION   "$generation"
 SetVariable POV_RAY_FULL_VERSION "$version"
 SetVariable POV_RAY_PRERELEASE   "$prerelease"
 SetVariable POV_RAY_HOST_VERSION "$hostversion"
+SetVariable POV_RAY_BETA_SUFFIX  "$betasuffix"

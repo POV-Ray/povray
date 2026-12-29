@@ -90,7 +90,7 @@ making it difficult to obtain version-specific support or report bugs in a usefu
 POV-Ray should compile on any POSIX-compliant system with the required tools (please see
 [unix/README.md](unix/README.md) for build instructions),
 on Microsoft Windows systems that have Visual Studio 2015 Update 1 or later installed (targeting
-XP or later, both 32 and 64-bit - be sure to see [windows/README.md](windows/README.md),
+Vista or later, both 32 and 64-bit - be sure to see [windows/README.md](windows/README.md),
 otherwise your build _will not work_), and also on Mac systems (console mode only, using
 an appropriately-modified version of the unix build - not currently provided by us).
 

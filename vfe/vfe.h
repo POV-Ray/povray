@@ -151,6 +151,7 @@ namespace vfe
       virtual void Error(Console *, POVMS_Object&, bool) override;
       virtual void FatalError(Console *, POVMS_Object&, bool) override;
       virtual void DebugInfo(Console *, POVMS_Object&, bool) override;
+      virtual const std::vector<std::string> *GetSettingsFiles() const override;
 
       vfeSession* m_Session;
   };
@@ -184,6 +185,7 @@ namespace vfe
       virtual int WriteSpecialOptionHandler(INI_Parser_Table *, POVMSObjectPtr, OTextStream *) override;
       virtual int ProcessUnknownString(char *, POVMSObjectPtr) override;
       virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr) override;
+      virtual ITextStream *OpenSettingsFile(const char *) override;
       virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr) override;
       virtual void ParseError (const char *, ...) override;
       virtual void ParseErrorAt (ITextStream *, const char *, ...) override;
