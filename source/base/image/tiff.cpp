@@ -43,6 +43,7 @@
 
 // C++ standard header files
 #include <memory>
+#include <string>
 #include <vector>
 
 // Other 3rd party header files
@@ -60,6 +61,7 @@ extern "C"
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
 #include "base/povassert.h"
+#include "base/safemath.h"
 #include "base/image/colourspace.h"
 #include "base/image/encoding.h"
 #include "base/image/image.h"
@@ -306,7 +308,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image = Image::Create (width, height, imagetype, colormap) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
 
-        std::unique_ptr<unsigned char[]> buf (new unsigned char [TIFFStripSize(tif)]);
+        std::unique_ptr<unsigned char[]> buf (new unsigned char [TIFFStripSize(tif)] ());
 
         //read the tiff lines and save them in the image
         //with RGB mode, we have to change the order of the 3 samples RGB <=> BGR
@@ -321,8 +323,15 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     }
     else
     {
+        char message[1024] = "";
+        if (!TIFFRGBAImageOK(tif, message))
+        {
+            TIFFClose(tif);
+            throw POV_EXCEPTION(kFileDataErr, std::string("Unsupported kind of TIFF file: ") + message);
+        }
+
         // Allocate the row buffers for the image
-        std::unique_ptr<uint32[]> buf (new uint32 [width * height]) ;
+        std::unique_ptr<uint32[]> buf (new uint32 [SafeUnsignedProduct<size_t>(width, height)] ()) ;
 
         ImageDataType imagetype = options.itype;
         if (imagetype == ImageDataType::Undefined)
@@ -331,7 +340,12 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
 
-        TIFFReadRGBAImage(tif, width, height, buf.get(), 0);
+        if (!TIFFReadRGBAImage(tif, width, height, buf.get(), 0))
+        {
+            delete image;
+            TIFFClose(tif);
+            throw POV_EXCEPTION(kFileDataErr, "Cannot read data from TIFF file");
+        }
         uint32 abgr, *tbuf = buf.get();
         for (int i=height-1;i>=0;i--)
         {
