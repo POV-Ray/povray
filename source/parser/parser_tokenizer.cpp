@@ -4267,11 +4267,19 @@ void Parser::Parse_Read()
     LValue_Ok = true;
 
     EXPECT
-        CASE (IDENTIFIER_TOKEN)
+        CASE2 (IDENTIFIER_TOKEN, EMPTY_ARRAY_TOKEN)
             if (!End_File)
             {
-                Temp_Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,IDENTIFIER_TOKEN);
-                End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data), Temp_Entry, nullptr);
+                if (Token.is_array_elem)
+                    End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
+                else
+                {
+                    if (Token.is_dictionary_elem)
+                        Temp_Entry = Add_Symbol (Token.table,Token.Token_String,IDENTIFIER_TOKEN);
+                    else
+                        Temp_Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,IDENTIFIER_TOKEN);
+                    End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data), Temp_Entry, nullptr);
+                }
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
