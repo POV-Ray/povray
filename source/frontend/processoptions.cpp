@@ -39,6 +39,7 @@
 // C++ variants of C standard header files
 #include <cstdarg>
 #include <cstdio>
+#include <memory>
 
 // C++ standard header files
 //  (none at the moment)
@@ -78,12 +79,9 @@ ProcessOptions::~ProcessOptions()
 int ProcessOptions::ParseFile(const char *filespec, POVMSObjectPtr obj)
 {
     ITextStream *file = nullptr;
-    const char *currentsection = nullptr;
     char *sectionname = nullptr;
     char *filename = nullptr;
     int err = kNoErr;
-    POVMSObjectPtr section = nullptr;
-    int currentline = 1;
 
     // split the INI files specification into filename and optional section name
     err = Parse_INI_Specification(filespec, filename, sectionname);
@@ -99,6 +97,39 @@ int ProcessOptions::ParseFile(const char *filespec, POVMSObjectPtr obj)
     }
 
     if(err == kNoErr)
+        err = Parse_INI_File(file, filename, sectionname, obj);
+
+    if (filename != nullptr)
+        delete[] filename;
+
+    if (sectionname != nullptr)
+        delete[] sectionname;
+
+    if (file != nullptr)
+        delete file;
+
+    return err;
+}
+
+int ProcessOptions::ParseSettingsFile(const char *filename, POVMSObjectPtr obj)
+{
+    std::unique_ptr<ITextStream> file(OpenSettingsFile(filename));
+
+    if (file == nullptr)
+    {
+        ParseError("Cannot open INI file '%s'.", filename);
+        return kCannotOpenFileErr;
+    }
+    return Parse_INI_File(file.get(), filename, nullptr, obj);
+}
+
+int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, const char *sectionname, POVMSObjectPtr obj)
+{
+    const char *currentsection = nullptr;
+    int err = kNoErr;
+    POVMSObjectPtr section = nullptr;
+    int currentline = 1;
+
     {
         int token = 0;
 
@@ -246,15 +277,6 @@ int ProcessOptions::ParseFile(const char *filespec, POVMSObjectPtr obj)
         if (currentsection != nullptr)
             delete[] currentsection;
     }
-
-    if (filename != nullptr)
-        delete[] filename;
-
-    if (sectionname != nullptr)
-        delete[] sectionname;
-
-    if (file != nullptr)
-        delete file;
 
     return err;
 }

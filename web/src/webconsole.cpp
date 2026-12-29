@@ -417,7 +417,8 @@ static ReturnValue RenderJob(vfeUnixSession *session, const std::vector<std::str
     opts.SetThreadCount(std::min(nthreads, kMaxDefaultThreads));
 
     // process INI settings
-    session->GetUnixOptions()->Process_povray_ini(opts);
+    if (!session->GetUnixOptions()->Process_povray_ini(opts))
+        return RETURN_ERROR;
     for (const std::string& arg : args)
         opts.AddCommand (arg);
 

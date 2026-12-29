@@ -229,6 +229,7 @@ $RECYCLE.BIN/
 .dirstamp
 # Files created by make check
 /povray.ini
+/povray-user.ini
 /tests/povtests
 
 # ===========================

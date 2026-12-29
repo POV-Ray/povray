@@ -42,18 +42,16 @@ SYSCONFDIR=$DEFAULT_DIR/etc
 
 install_dir()
 {
-  if [ -z "$POVINI" ] ; then
-    test -f "$SYSCONFDIR/povray.ini" && POVINI="$SYSCONFDIR/povray.ini"
-    test -f "$HOME/.povrayrc" && POVINI="$HOME/.povrayrc"
-    test -f "$SYSCONFDIR/povray/$VERSION/povray.ini" && POVINI="$SYSCONFDIR/povray/$VERSION/povray.ini"
-    test -f "$HOME/.povray/$VERSION/povray.ini" && POVINI="$HOME/.povray/$VERSION/povray.ini"
-  fi
-
-  if [ ! -z "$POVINI" ] ; then
-    # this is not a completely failsafe method but it should work in most cases
-    INSTALL_DIR=`grep -E -i "^library_path=.*share/$VER_DIR" "$POVINI" | head -n 1 | sed "s?[^=]*=\"*??;s?/share/$VER_DIR.*??"`
-    echo "$INSTALL_DIR"
-  fi
+  # this is not a completely failsafe method but it should work in most cases
+  for INI in "$POVINI" "$HOME/.povray/$VERSION/povray.ini" "$SYSCONFDIR/povray/$VERSION/povray.ini" "$SYSCONFDIR/povray.ini" ; do
+    if [ -f "$INI" ] ; then
+      INSTALL_DIR=`grep -E -i "^library_path=.*share/$VER_DIR" "$INI" | head -n 1 | sed "s?[^=]*=\"*??;s?/share/$VER_DIR.*??"`
+      if [ ! -z "$INSTALL_DIR" ] ; then
+        echo "$INSTALL_DIR"
+        return
+      fi
+    fi
+  done
 }
 
 OPTIONS="$1 $2 $3 $4 $5 $6 $7 $8"
@@ -76,6 +74,12 @@ test "$4" = "-d" && SCENE_DIR="$5"
 test "$5" = "-d" && SCENE_DIR="$6"
 test "$6" = "-d" && SCENE_DIR="$7"
 test "$7" = "-d" && SCENE_DIR="$8"
+
+# this script is installed in a folder beside the scenes
+BESIDE="`dirname "$0"`/../scenes"
+if [ -z "$SCENE_DIR" ] && [ -d "$BESIDE" ] ; then
+  SCENE_DIR="`cd "$BESIDE" && pwd`"
+fi
 
 if [ -z "$SCENE_DIR" ] ; then
   INSTALL_DIR="`install_dir`"

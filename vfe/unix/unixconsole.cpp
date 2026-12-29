@@ -683,7 +683,12 @@ int main (int argc, char **argv)
     {
         char *s = std::getenv ("POVINC");
         session->SetDisplayCreator(UnixDisplayCreator);
-        session->GetUnixOptions()->Process_povray_ini(opts);
+        if (!session->GetUnixOptions()->Process_povray_ini(opts))
+        {
+            session->Shutdown();
+            delete session;
+            return RETURN_ERROR;
+        }
         if (s != nullptr)
             opts.AddLibraryPath (s);
         while (*++argv)

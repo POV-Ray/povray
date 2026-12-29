@@ -620,7 +620,7 @@ EXTRA_DIST = \\
   povray.conf povray.ini.in changes.txt revision.txt
 
 # Additional files to clean with 'make distclean'.
-DISTCLEANFILES = \$(top_builddir)/povray.ini
+DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini
 CONFIG_CLEAN_FILES = 
 
 # Build and run the unit tests (tests/source) for 'make unit-tests' and 'make check'.
@@ -642,9 +642,24 @@ povdoc_DATA = AUTHORS ChangeLog NEWS
 
 # Build the INI file. It is installed with povray.conf in install-data-local below, which keeps a copy of
 # files that have been edited.
-noinst_DATA = povray.ini
+noinst_DATA = povray.ini povray-user.ini
 povray.ini: \$(top_srcdir)/povray.ini.in Makefile
 	cat \$(top_srcdir)/povray.ini.in | sed "s,__POVLIBDIR__,\$(povlibdir),g" > \$(top_builddir)/povray.ini
+
+# The user's own file is read after the system-wide one, so it starts with every setting commented out: a setting
+# in it would hide later changes to the system-wide file.
+povray-user.ini: povray.ini
+	{ echo "; YOUR OWN SETTINGS"; \\
+	  echo ";"; \\
+	  echo "; POV-Ray first reads the system-wide file"; \\
+	  echo ";   \$(povconfdir)/povray.ini"; \\
+	  echo "; then this one, and then a povray.ini in the current directory if there is one.  A setting"; \\
+	  echo "; in a later file replaces the same setting in an earlier one; a Library_Path is searched"; \\
+	  echo "; before those of the earlier files.  The settings below are those of the system-wide file,"; \\
+	  echo "; commented out.  Remove the semicolon in front of the ones you want to change."; \\
+	  echo ";"; \\
+	  sed 's/^\([^; ]\)/;\1/' \$(top_builddir)/povray.ini; \\
+	} > \$(top_builddir)/povray-user.ini
 
 # Install man page.
 dist_man_MANS = povray.1
@@ -672,7 +687,7 @@ povbackup = \\
 # Creates an install.log file to record created folders and files.
 # Folder paths are prepended (using POSIX printf) to ease later removal in 'make uninstall'.
 # Don't be too verbose so as to easily spot possible problems.
-install-data-local: povray.ini
+install-data-local: povray.ini povray-user.ini
 	cat /dev/null > \$(povinstall);
 	@echo "Creating data directories..."; \\
 	list='\$(top_srcdir)/icons \$(top_srcdir)/include \$(top_srcdir)/ini \$(top_srcdir)/scenes'; \\
@@ -708,8 +723,8 @@ install-data-local: povray.ini
 	  \$(mkdir_p) \$\$p && chown \$(povowner) \$\$p && chgrp \$(povgroup) \$\$p && printf "%s\\n" "\$\$p" "\`cat \$(povinstall)\`" > \$(povinstall); \\
 	done
 	@echo "Copying user configuration and INI files..."; \\
-	for f in \$(top_srcdir)/povray.conf \$(top_builddir)/povray.ini ; do \\
-	  to=\$(povconfuser)/\`basename \$\$f\`; \\
+	for f in \$(top_srcdir)/povray.conf \$(top_builddir)/povray-user.ini ; do \\
+	  to=\$(povconfuser)/\`basename \$\$f | sed s,-user,,\`; \\
 	  \$(povbackup); \\
 	  \$(INSTALL_DATA) \$\$f \$\$to && chown \$(povowner) \$\$to && chgrp \$(povgroup) \$\$to && echo "\$\$to" >> \$(povinstall); \\
 	done

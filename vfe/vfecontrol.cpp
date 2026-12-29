@@ -192,6 +192,45 @@ void vfeSession::RenderStopped (void)
   NotifyEvent(stRenderShutdown);
 }
 
+static int CountLibraryPaths (POVMSObjectPtr obj)
+{
+  POVMSAttributeList list;
+  int count = 0;
+
+  if (POVMSObject_Get (obj, &list, kPOVAttrib_LibraryPath) != kNoErr)
+    return 0;
+  if (POVMSAttrList_Count (&list, &count) != kNoErr)
+    count = 0;
+  (void)POVMSAttrList_Delete (&list);
+  return count;
+}
+
+// Moves the library paths that follow the first `known` ones in front of these. The order is otherwise kept.
+static int PutNewLibraryPathsFirst (POVMSObjectPtr obj, int known)
+{
+  POVMSAttributeList list;
+  POVMSAttributeList result;
+  const int count = CountLibraryPaths (obj);
+  int err;
+
+  if ((known == 0) || (count == known))
+    return kNoErr;
+  if ((err = POVMSObject_Get (obj, &list, kPOVAttrib_LibraryPath)) != kNoErr)
+    return err;
+  err = POVMSAttrList_New (&result);
+  for (int i = 0; (i < count) && (err == kNoErr); i++)
+  {
+    POVMSAttribute item;
+    if ((err = POVMSAttr_New (&item)) == kNoErr)
+      if ((err = POVMSAttrList_GetNth (&list, (i + known) % count + 1, &item)) == kNoErr)
+        err = POVMSAttrList_Append (&result, &item);
+  }
+  (void)POVMSAttrList_Delete (&list);
+  if (err == kNoErr)
+    err = POVMSObject_Set (obj, &result, kPOVAttrib_LibraryPath);
+  return err;
+}
+
 // Sets the options to be used on the next render. Accepts a vfeRenderOptions
 // instance as its only parameter, and returns any one of a number of possible
 // error codes (and sets m_LastError), as documented below:
@@ -265,7 +304,26 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   // we set this here for potential use by the IO permissions path checking code
   m_InputFilename = opts.m_SourceFile;
 
-  // most likely povray.ini will be the first INI file processed here (as it's included by default)
+  for (std::vector<UCS2String>::iterator i = opts.m_SettingsINIs.begin(); i != opts.m_SettingsINIs.end(); i++)
+  {
+    // (see below)
+    if (!TestAccessAllowed (Path(*i), false))
+      return (m_LastError = vfeIORestrictionDeny);
+
+    // the paths are moved after the file has been read, since it may include another one that is found by way
+    // of the earlier paths.
+    const int known = CountLibraryPaths (&obj);
+    if ((err = options.ParseSettingsFile (UCS2toSysString(*i).c_str(), &obj)) != kNoErr)
+      return (m_LastError = vfeFailedToParseINI);
+    if ((err = PutNewLibraryPathsFirst (&obj, known)) != kNoErr)
+      return (m_LastError = vfeFailedToParseINI);
+
+    int n = sizeof (str);
+    if (POVMSUtil_GetUCS2String (&obj, kPOVAttrib_InputFile, str, &n) == kNoErr)
+      m_InputFilename = str;
+  }
+
+  // on platforms that do not use the above, most likely povray.ini will be the first INI file processed here
   for (std::vector<UCS2String>::iterator i = opts.m_IniFiles.begin(); i != opts.m_IniFiles.end(); i++)
   {
     // we call TestAccessAllowed() here, even though ParseFile() will do it also, since if

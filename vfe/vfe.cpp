@@ -559,6 +559,13 @@ ITextStream *vfeProcessRenderOptions::OpenFileForRead(const char *Name, POVMSObj
   return file;
 }
 
+ITextStream *vfeProcessRenderOptions::OpenSettingsFile(const char *Name)
+{
+  ITextStream *file = ProcessRenderOptions::OpenSettingsFile (Name);
+  m_Session->AddSettingsFile (UCS2toSysString (file->name()), false);
+  return file;
+}
+
 OTextStream *vfeProcessRenderOptions::OpenFileForWrite(const char *Name, POVMSObjectPtr Obj)
 {
   return (ProcessRenderOptions::OpenFileForWrite (Name, Obj)) ;

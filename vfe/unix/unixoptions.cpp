@@ -40,7 +40,10 @@
 #include "unixoptions.h"
 
 // C++ variants of C standard header files
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // C++ standard header files
 #include <fstream>
@@ -51,7 +54,9 @@
 #include <boost/lexical_cast.hpp>
 
 // Other library header files
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 // POV-Ray header files (base module)
 #include "base/version.h"
@@ -128,11 +133,6 @@ namespace vfePlatform
         else
             m_userini = "";
 
-        if (m_home.length() > 0)
-            m_userini_old = m_home + "/.povrayrc";
-        else
-            m_userini_old = "";
-
 #ifdef UNIX_DEBUG
         cerr << "PATHS" << endl;
         cerr << "  HOME        = " << m_home << endl;
@@ -141,7 +141,6 @@ namespace vfePlatform
         cerr << "  SYSINI      = " << m_sysini << endl;
         cerr << "  SYSINI_OLD  = " << m_sysini_old << endl;
         cerr << "  USERINI     = " << m_userini << endl;
-        cerr << "  USERINI_OLD = " << m_userini_old << endl;
 #endif
 #if 0
         cerr << "--- tests ---" << endl;
@@ -1091,47 +1090,54 @@ namespace vfePlatform
             m_Session->AddExcludedPath(m_user_dir);
 
         // read system configuration file
+        std::string reason;
         if(m_sysconf.length() != 0)
         {
-            std::ifstream stream ( m_sysconf.c_str() );
-            if ( stream.is_open() )
+            const SettingsFileState state = settings_file_state(m_sysconf, reason);
+            if (state == SETFILE_USABLE)
             {
+                std::ifstream stream ( m_sysconf.c_str() );
                 parse_conf_file(stream, m_sysconf, false);
                 m_conf = m_sysconf;
                 m_Session->AddSettingsFile(m_sysconf, true);
             }
+            else if (state == SETFILE_MISSING)
+                fprintf(stderr, "%s: cannot open the system configuration file %s: %s\n", PACKAGE, m_sysconf.c_str(), reason.c_str());
             else
-            {
-                fprintf(stderr, "%s: cannot open the system configuration file ", PACKAGE);
-                perror(m_sysconf.c_str());
-            }
+                m_conf_error = "cannot read the system configuration file " + m_sysconf + ": " + reason;
         }
 
         // read user configuration file
         if(m_userconf.length() != 0)
         {
-            std::ifstream stream ( m_userconf.c_str() );
-            if ( stream.is_open() )
+            const SettingsFileState state = settings_file_state(m_userconf, reason);
+            if (state == SETFILE_USABLE)
             {
+                std::ifstream stream ( m_userconf.c_str() );
                 parse_conf_file(stream, m_userconf, true);
                 m_conf = m_userconf;
                 m_Session->AddSettingsFile(m_userconf, true);
+            }
+            else if (state == SETFILE_UNUSABLE)
+            {
+                if (m_conf_error.empty())
+                    m_conf_error = "cannot read the user configuration file " + m_userconf + ": " + reason;
             }
             else if (only_old_user_settings())
                 fprintf(stderr, "%s: there are no settings in %s; this beta version does not use those in %s/." PACKAGE "/" VERSION_BASE "\n",
                         PACKAGE, m_user_dir.c_str(), m_home.c_str());
             else
-            {
-                fprintf(stderr, "%s: cannot open the user configuration file ", PACKAGE);
-                perror(m_userconf.c_str());
-            }
+                fprintf(stderr, "%s: cannot open the user configuration file %s: %s\n", PACKAGE, m_userconf.c_str(), reason.c_str());
         }
 
         m_Session->ProtectSettingsFiles(m_settings_access != SET_WRITABLE);
 
         // no file was read, disable I/O restrictions
         if(m_conf.length() == 0)
-            fprintf(stderr, "%s: I/O restrictions are disabled\n", PACKAGE);
+        {
+            if (m_conf_error.empty())
+                fprintf(stderr, "%s: I/O restrictions are disabled\n", PACKAGE);
+        }
 
         // if no paths specified, at least include POVLIBDIR and POVCONFDIR
         else if(m_permitted_paths.empty())
@@ -1180,62 +1186,147 @@ namespace vfePlatform
         return true;
     }
 
-    // based on v3.6 unix_process_povray_ini()
-    void UnixOptionsProcessor::Process_povray_ini(vfeRenderOptions &opts)
+    UnixOptionsProcessor::SettingsFileState UnixOptionsProcessor::settings_file_state(const std::string &name, std::string &reason)
     {
-        // try the file pointed to by POVINI
-        string povini;
-        char * povini_c = std::getenv("POVINI");
-        if (povini_c)
+        struct stat info;
+
+        reason.clear();
+        if (stat(name.c_str(), &info) != 0)
         {
-            povini = povini_c;
-            if (file_exist(povini))
+            const int error = errno;
+            reason = std::strerror(error);
+            if ((error == ENOENT) || (error == ENOTDIR))
             {
-                opts.AddINI(povini);
-                return;
+                // a link that leads nowhere is there, and whoever made it expects the settings to be used
+                if (lstat(name.c_str(), &info) != 0)
+                    return SETFILE_MISSING;
+                reason = "it is a link to a file that does not exist";
+                return SETFILE_UNUSABLE;
             }
-            else
+            return (error == EACCES) ? SETFILE_HIDDEN : SETFILE_UNUSABLE;
+        }
+        if (S_ISDIR(info.st_mode))
+        {
+            reason = std::strerror(EISDIR);
+            return SETFILE_UNUSABLE;
+        }
+        // (opening a pipe only to close it again would disturb it)
+        if (S_ISREG(info.st_mode))
+        {
+            const int file = open(name.c_str(), O_RDONLY);
+            if (file < 0)
             {
-                fprintf(stderr, "%s: POVINI environment: cannot open ", PACKAGE);
-                perror(povini.c_str());
+                reason = std::strerror(errno);
+                return SETFILE_UNUSABLE;
             }
+            close(file);
+        }
+        return SETFILE_USABLE;
+    }
+
+    // Whether to read a povray.ini file. If it is there but cannot be used, says so and sets `error`.
+    bool UnixOptionsProcessor::settings_file_wanted(const std::string &name, bool system_wide, bool &error)
+    {
+        std::string reason;
+
+        switch (settings_file_state(name, reason))
+        {
+            case SETFILE_USABLE:
+                return true;
+
+            case SETFILE_MISSING:
+                return false;
+
+            case SETFILE_HIDDEN:
+                if (!system_wide)
+                {
+                    // such as when a service is started with the home folder of another user
+                    fprintf(stderr, "%s: going on without %s, which may or may not exist: %s\n", PACKAGE, name.c_str(), reason.c_str());
+                    return false;
+                }
+                break;
+
+            case SETFILE_UNUSABLE:
+                break;
         }
 
-        // try any INI file in the current directory
-        povini = "./povray.ini";
-        if (file_exist(povini))
+        fprintf(stderr, "%s: cannot read the settings file %s: %s\n", PACKAGE, name.c_str(), reason.c_str());
+        error = true;
+        return false;
+    }
+
+    std::string UnixOptionsProcessor::settings_file_identity(const std::string &name)
+    {
+        struct stat info;
+
+        if (stat(name.c_str(), &info) != 0)
+            return name;
+        return std::to_string((unsigned long long)(info.st_dev)) + ":" + std::to_string((unsigned long long)(info.st_ino));
+    }
+
+    // based on v3.6 unix_process_povray_ini()
+    bool UnixOptionsProcessor::Process_povray_ini(vfeRenderOptions &opts)
+    {
+        // a povray.conf that cannot be read may hold restrictions
+        if (!m_conf_error.empty())
         {
-            opts.AddINI(povini);
-            return;
+            fprintf(stderr, "%s: %s\n", PACKAGE, m_conf_error.c_str());
+            return false;
         }
 
-        // try the user or system INI file
-        if ((m_home.length() != 0) && file_exist(m_userini))
+        // the file named by POVINI is used alone; set to nothing, it counts as not set
+        const char *povini = std::getenv("POVINI");
+        if ((povini != nullptr) && (*povini != '\0'))
         {
-            opts.AddINI(m_userini);
-            return;
-        }
-        if (file_exist(m_sysini))
-        {
-            opts.AddINI(m_sysini);
-            return;
-        }
-
-        // try older user or system INI files
-        if ((m_home.length() != 0) && file_exist(m_userini_old))
-        {
-            opts.AddINI(m_userini_old);
-            return;
-        }
-        if (file_exist(m_sysini_old))
-        {
-            opts.AddINI(m_sysini_old);
-            return;
+            std::string reason;
+            if (settings_file_state(povini, reason) != SETFILE_USABLE)
+            {
+                fprintf(stderr, "%s: cannot read the file named by the environment variable POVINI, %s: %s\n", PACKAGE, povini, reason.c_str());
+                return false;
+            }
+            opts.AddSettingsINI(povini);
+            return true;
         }
 
-        // warn that no INI file was found and add minimal library_path setting
-        fprintf(stderr, "%s: cannot open an INI file, adding default library path\n", PACKAGE);
-        opts.AddLibraryPath(string(POVLIBDIR "/include"));
+        // every file found is read, so that a later one need only have the settings that differ
+        std::vector<std::string> files;
+        bool error = false;
+
+        if (settings_file_wanted(m_sysini, true, error))
+            files.push_back(m_sysini);
+        if (!error && !m_userini.empty() && settings_file_wanted(m_userini, false, error))
+            files.push_back(m_userini);
+        if (!error && settings_file_wanted("./povray.ini", false, error))
+            files.push_back("./povray.ini");
+
+        // the system file of old versions, as a last resort
+        if (!error && files.empty() && settings_file_wanted(m_sysini_old, true, error))
+            files.push_back(m_sysini_old);
+
+        if (error)
+            return false;
+
+        for (std::vector<std::string>::size_type i = 0; i < files.size(); i++)
+        {
+            // one file by two names, such as in the current directory and the personal one, is read once, the last time
+            bool again = false;
+            for (std::vector<std::string>::size_type j = i + 1; j < files.size(); j++)
+                again = again || (settings_file_identity(files[i]) == settings_file_identity(files[j]));
+            if (!again)
+                opts.AddSettingsINI(files[i]);
+        }
+
+        if (files.empty())
+        {
+            // the personal file of version 3.5 and earlier
+            if (!m_userini.empty() && file_exist(m_home + "/.povrayrc"))
+                fprintf(stderr, "%s: %s/.povrayrc is no longer read; the file for your settings is %s\n", PACKAGE, m_home.c_str(), m_userini.c_str());
+
+            // warn that no INI file was found and add minimal library_path setting
+            fprintf(stderr, "%s: cannot open an INI file, adding default library path\n", PACKAGE);
+            opts.AddLibraryPath(std::string(POVLIBDIR "/include"));
+        }
+        return true;
     }
 
 #if 0

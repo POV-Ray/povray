@@ -1018,6 +1018,11 @@ ITextStream *ProcessRenderOptions::OpenFileForRead(const char *filename, POVMSOb
     return OpenINIFileStream(filename, pov_base::POV_File_Text_INI, obj);
 }
 
+ITextStream *ProcessRenderOptions::OpenSettingsFile(const char *filename)
+{
+    return new IBufferedTextStream(SysToUCS2String(filename).c_str(), pov_base::POV_File_Text_INI);
+}
+
 OTextStream *ProcessRenderOptions::OpenFileForWrite(const char *filename, POVMSObjectPtr)
 {
     return new OTextStream(SysToUCS2String(filename).c_str(), pov_base::POV_File_Text_INI);

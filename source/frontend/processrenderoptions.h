@@ -70,6 +70,7 @@ class ProcessRenderOptions : public ProcessOptions
         virtual int ProcessUnknownString(char *, POVMSObjectPtr) override;
 
         virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr) override;
+        virtual ITextStream *OpenSettingsFile(const char *) override;
         virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr) override;
 
         ITextStream *OpenINIFileStream(const char *, unsigned int, POVMSObjectPtr);
