@@ -304,6 +304,8 @@ class Parser : public SceneTask
 
         // tokenize.h/tokenize.cpp
 
+        struct POV_ARRAY;
+
         /// Structure holding information about the current token
         struct Token_Struct
         {
@@ -320,6 +322,7 @@ class Parser : public SceneTask
             int *NumberPtr;
             void **DataPtr;
             SYM_TABLE *table;                               ///< table or dictionary the token references an element of
+            POV_ARRAY *array;                               ///< array the token references an element of (only if is_array_elem is set)
             bool is_array_elem          : 1;                ///< true if token is actually an array element reference
             bool is_mixed_array_elem    : 1;                ///< true if token is actually a mixed-type array element reference
             bool is_dictionary_elem     : 1;                ///< true if token is actually a dictionary element reference
@@ -337,6 +340,40 @@ class Parser : public SceneTask
         };
 
         Token_Struct Token;
+
+        /// Something that is only marked, and not freed, when the scene undefines or replaces it while a @ref Hold is on it.
+        struct Holdable
+        {
+            int  holders   = 0;
+            bool discarded = false;
+        };
+
+        /// Keeps an array or a dictionary from being freed while the parser has pointers into it.
+        ///
+        /// A directive may stand almost anywhere, so a scene can undefine or replace an array in the middle of the
+        /// statement that uses one of its elements. The last hold on it then frees it.
+        template<typename T, TOKEN TYPE>
+        class Hold
+        {
+            public:
+                Hold(Parser& p, T* t) : parser(p), target(t), before(t->discarded) { ++target->holders; }
+                Hold(const Hold& o) : parser(o.parser), target(o.target), before(o.before) { ++target->holders; }
+                ~Hold()
+                {
+                    if ((--target->holders == 0) && target->discarded)
+                    {
+                        try { parser.Destroy_Ident_Data(target, TYPE); }
+                        catch (...) {}
+                    }
+                }
+                /// Whether the target was undefined or replaced since this hold began.
+                bool Lost() const { return target->discarded && !before; }
+            private:
+                Parser& parser;
+                T* target;
+                bool before;
+                Hold& operator=(const Hold&) = delete;
+        };
 
         struct MacroParameter
         {
@@ -358,7 +395,7 @@ class Parser : public SceneTask
             size_t CacheSize;
         };
 
-        struct POV_ARRAY
+        struct POV_ARRAY : Holdable
         {
             static const int kMaxDimensions = 5;
             int maxDim;                             ///< Index of highest dimension.
@@ -379,6 +416,8 @@ class Parser : public SceneTask
             void GrowTo(size_t delta);
             void Shrink();
         };
+
+        typedef Hold<POV_ARRAY, ARRAY_ID_TOKEN> ArrayHold;
 
         struct POV_PARAM
         {
@@ -672,11 +711,12 @@ class Parser : public SceneTask
             DECLARING_MACRO_COND    ///< skipping a `#macro` body during its declaration
         } COND_TYPE;
 
-        struct SYM_TABLE
+        struct SYM_TABLE : Holdable
         {
             SYM_ENTRY *Table[SYM_TABLE_SIZE];
             bool namesAreCopies;
         };
+        typedef Hold<SYM_TABLE, DICTIONARY_ID_TOKEN> DictionaryHold;
 
         SYM_TABLE *Tables[MAX_NUMBER_OF_TABLES];
 

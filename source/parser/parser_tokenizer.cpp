@@ -1520,6 +1520,8 @@ void Parser::Read_Symbol()
                                 // array of arrays and `Foo[A]` is uninitialized.
                                 Error("Attempt to access uninitialized nested array.");
 
+                            ArrayHold arrayHold(*this, a); // a subscript may contain directives
+
                             for (i=0; i <= a->maxDim; i++)
                             {
                                 Parse_Square_Begin();
@@ -1557,6 +1559,9 @@ void Parser::Read_Symbol()
                                 Parse_Square_End();
                             }
 
+                            if (arrayHold.Lost())
+                                Error("Cannot access an array element: the array was undefined or replaced while the element's subscript was being read.");
+
                             if (!LValue_Ok && !Inside_Ifdef)
                             {
                                 // Note that this does not (and must not) trigger in e.g.
@@ -1568,6 +1573,7 @@ void Parser::Read_Symbol()
                                     Error("Attempt to access uninitialized array element.");
                             }
 
+                            Token.array = a;
                             Token.DataPtr = &(a->DataPtrs[j]);
                             Token.is_mixed_array_elem = a->mixedType;
                             Token.NumberPtr = &(a->ElementType(j));
@@ -1627,9 +1633,12 @@ void Parser::Read_Symbol()
                                     Error ("Attempt to access uninitialized array element.");
                                 }
 
+                                DictionaryHold dictionaryHold(*this, table);
                                 Parse_Square_Begin();
                                 dictIndex = Parse_C_String();
                                 Parse_Square_End();
+                                if (dictionaryHold.Lost())
+                                    Error("Cannot access a dictionary element: the dictionary was undefined or replaced while the element's index was being read.");
 
                                 Temp_Entry = Find_Symbol (table, dictIndex);
                             }
@@ -3184,6 +3193,8 @@ void Parser::init_sym_tables()
 Parser::SYM_TABLE *Parser::Create_Sym_Table (bool copyNames)
 {
     SYM_TABLE *New = reinterpret_cast<SYM_TABLE *>(POV_MALLOC(sizeof(SYM_TABLE),"symbol table"));
+    New->holders        = 0;
+    New->discarded      = false;
     New->namesAreCopies = copyNames;
 
     for (int i = 0; i < SYM_TABLE_SIZE; i++)
@@ -3208,6 +3219,12 @@ void Parser::Add_Sym_Table()
 void Parser::Destroy_Sym_Table (Parser::SYM_TABLE *Table)
 {
     SYM_ENTRY *Entry;
+
+    if (Table->holders > 0)
+    {
+        Table->discarded = true;
+        return;
+    }
 
     for(int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {

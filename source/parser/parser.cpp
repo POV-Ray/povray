@@ -8962,6 +8962,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         }
     };
     LValueClaims claims(*this);
+    vector<ArrayHold> arrays; // likewise the arrays that elements to be assigned to belong to
     bool deprecated = false;
     bool deprecated_once = false;
     int Previous;
@@ -9222,7 +9223,9 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             if (Temp_Entry->Token_Number != DUMMY_SYMBOL_TOKEN)
                 claims.Add(Temp_Entry);
         }
-        else if ((dataPtr != nullptr) && !Token.is_array_elem && (Token.table != nullptr))
+        else if (Token.is_array_elem)
+            arrays.push_back(ArrayHold(*this, Token.array));
+        else if ((dataPtr != nullptr) && (Token.table != nullptr))
         {
             // an existing symbol: the token does not say which entry it is, so it is looked up by name, as
             // Parse_RValue does, and taken only if it is the entry our pointers lead into
@@ -9383,6 +9386,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     // entry that nothing refers to any more. Say so, rather than let the value vanish.
     if (const SYM_ENTRY* lost = claims.Lost())
         Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lost->Token_Name);
+    for (vector<ArrayHold>::const_iterator i = arrays.begin(); i != arrays.end(); ++i)
+    {
+        if (i->Lost())
+            Error("Cannot assign to an array element: the array was undefined or replaced while the element's new value was being read.");
+    }
 
     // discard any dummy symbol entries we may have created as stand-in for omitted identifiers
     // in tuple-style declarations
@@ -9962,6 +9970,11 @@ void Parser::Destroy_Ident_Data(void *Data, int Type)
             break;
         case ARRAY_ID_TOKEN:
             a = reinterpret_cast<POV_ARRAY *>(Data);
+            if (a->holders > 0)
+            {
+                a->discarded = true;
+                break;
+            }
             for (i = 0; i < a->DataPtrs.size(); ++i)
                 Destroy_Ident_Data(a->DataPtrs[i], a->ElementType(i));
             delete a;
