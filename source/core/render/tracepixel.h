@@ -82,6 +82,18 @@ class TracePixel : public Trace
         /// @param[in]  height  Vertical size of the image in pixels.
         /// @param[out] colour  Computed colour of the (sub-)pixel.
         void operator()(DBL x, DBL y, DBL width, DBL height, RGBTColour& colour);
+
+        /// Create one of the rays of a pixel or sub-pixel.
+        /// @note                   Public only so that unit tests can ask for single rays.
+        /// @param[out] ray         The ray.
+        /// @param[in]  x           X-coordinate of the (sub-)pixel's center, as for operator().
+        /// @param[in]  y           Y-coordinate of the (sub-)pixel's center, as for operator().
+        /// @param[in]  width       Horizontal size of the image in pixels.
+        /// @param[in]  height      Vertical size of the image in pixels.
+        /// @param[in]  ray_number  Which of the rays of this pixel, starting at 0.
+        /// @return                 `false` if there is no such ray, for example beyond the edge of a fisheye image.
+        bool CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, size_t ray_number);
+
     private:
         // Focal blur data
         class FocalBlurData
@@ -138,8 +150,6 @@ class TracePixel : public Trace
         /// Thread-local instances of user-defined camera functions
         GenericScalarFunctionInstancePtr mpCameraLocationFn[3];
         GenericScalarFunctionInstancePtr mpCameraDirectionFn[3];
-
-        bool CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, size_t ray_number);
 
         void InitRayContainerState(Ray& ray, bool compute = false);
         void InitRayContainerStateTree(Ray& ray, BBOX_TREE *node);
