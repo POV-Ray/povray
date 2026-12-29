@@ -306,7 +306,21 @@ static void PrintGeneration(void)
 
 static void ErrorExit(vfeSession *session)
 {
-    fprintf(stderr, "%s\n", session->GetErrorString());
+    // The messages still waiting say what is wrong and where, for example the file and the line of a mistake
+    // in an INI file. The error string alone does not.
+    const std::string error(session->GetErrorString());
+    bool printed = false;
+    vfeSession::MessageType type;
+    std::string str;
+
+    while (session->GetNextNonStatusMessage(type, str))
+    {
+        fprintf(stderr, "%s\n", str.c_str());
+        if (str == error)
+            printed = true;
+    }
+    if (!printed)
+        fprintf(stderr, "%s\n", error.c_str());
     session->Shutdown();
     delete session;
     std::exit(RETURN_ERROR);
