@@ -204,7 +204,7 @@ static void Read_BMP_1b(Image *image, IStream& in, unsigned width, unsigned heig
                 c = Read_Safe_Char (in);
             if (x<width)
             {
-                image->SetBitValue (x, y, (c & 0x80) ? 1 : 0);
+                image->SetIndexedValue (x, y, (c & 0x80) ? 1 : 0);
                 c <<= 1;
             }
         }
