@@ -118,6 +118,7 @@ CodemaxLanguage LangINI =
   "Output_Alpha\n"
   "Output_File_Name\n"
   "Output_File_Type\n"
+  "Output_Metadata\n"
   "Output_To_File\n"
   "Palette\n"
   "Pause_When_Done\n"

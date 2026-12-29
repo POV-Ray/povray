@@ -179,6 +179,7 @@ struct ProcessOptions::INI_Parser_Table RenderOptions_INI_Table[] =
     { "Output_Alpha",        kPOVAttrib_OutputAlpha,        kPOVMSType_Bool },
     { "Output_File_Name",    kPOVAttrib_OutputFile,         kPOVMSType_UCS2String },
     { "Output_File_Type",    kPOVAttrib_OutputFileType,     kUseSpecialHandler },
+    { "Output_Metadata",     kPOVAttrib_OutputMetadata,     kPOVMSType_Bool },
     { "Output_To_File",      kPOVAttrib_OutputToFile,       kPOVMSType_Bool },
 
     { "Palette",             kPOVAttrib_Palette,            kUseSpecialHandler },

@@ -305,34 +305,38 @@ void Write (OStream *file, const Image *image, const Image::WriteOptions& option
     // let's prepare the Extension area, then write Extension then footer
     ext[EXT_SIZE_OFF+1] = (unsigned char) ((495 >> 8) & 0xff);
     ext[EXT_SIZE_OFF] = (unsigned char) (495 & 0xff);
-    string soft = meta.getSoftware().substr(0,EXT_SOFT_DIM-1);
-    sprintf(&ext[EXT_SOFT_OFF],"%s",soft.c_str());
+    // (the fields for the software, the comments and the date are all zeros if there is nothing to say there)
+    if (options.metadata)
+    {
+        string soft = meta.getSoftware().substr(0,EXT_SOFT_DIM-1);
+        sprintf(&ext[EXT_SOFT_OFF],"%s",soft.c_str());
 
-    string com = meta.getComment1().substr(0,EXT_COMMENT_DIM-1);
-    if (!com.empty())
-        sprintf(&ext[EXT_COMMENT_OFF],"%s",com.c_str());
-    com = meta.getComment2().substr(0,EXT_COMMENT_DIM-1);
-    if (!com.empty())
-        sprintf(&ext[EXT_COMMENT_OFF+EXT_COMMENT_DIM],"%s",com.c_str());
-    com = meta.getComment3().substr(0,EXT_COMMENT_DIM-1);
-    if (!com.empty())
-        sprintf(&ext[EXT_COMMENT_OFF+EXT_COMMENT_DIM*2],"%s",com.c_str());
-    com = meta.getComment4().substr(0,EXT_COMMENT_DIM-1);
-    if (!com.empty())
-        sprintf(&ext[EXT_COMMENT_OFF+EXT_COMMENT_DIM*3],"%s",com.c_str());
+        string com = meta.getComment1().substr(0,EXT_COMMENT_DIM-1);
+        if (!com.empty())
+            sprintf(&ext[EXT_COMMENT_OFF],"%s",com.c_str());
+        com = meta.getComment2().substr(0,EXT_COMMENT_DIM-1);
+        if (!com.empty())
+            sprintf(&ext[EXT_COMMENT_OFF+EXT_COMMENT_DIM],"%s",com.c_str());
+        com = meta.getComment3().substr(0,EXT_COMMENT_DIM-1);
+        if (!com.empty())
+            sprintf(&ext[EXT_COMMENT_OFF+EXT_COMMENT_DIM*2],"%s",com.c_str());
+        com = meta.getComment4().substr(0,EXT_COMMENT_DIM-1);
+        if (!com.empty())
+            sprintf(&ext[EXT_COMMENT_OFF+EXT_COMMENT_DIM*3],"%s",com.c_str());
 
-    ext[EXT_DATE_OFF]    = meta.getMonth();
-    ext[EXT_DATE_OFF+1]  = 0;
-    ext[EXT_DATE_OFF+2]  = meta.getDay();
-    ext[EXT_DATE_OFF+3]  = 0;
-    ext[EXT_DATE_OFF+4]  = meta.getYear()%256;
-    ext[EXT_DATE_OFF+5]  = meta.getYear()/256;
-    ext[EXT_DATE_OFF+6]  = meta.getHour();
-    ext[EXT_DATE_OFF+7]  = 0;
-    ext[EXT_DATE_OFF+8]  = meta.getMin();
-    ext[EXT_DATE_OFF+9]  = 0;
-    ext[EXT_DATE_OFF+10] = meta.getSec();
-    ext[EXT_DATE_OFF+11] = 0;
+        ext[EXT_DATE_OFF]    = meta.getMonth();
+        ext[EXT_DATE_OFF+1]  = 0;
+        ext[EXT_DATE_OFF+2]  = meta.getDay();
+        ext[EXT_DATE_OFF+3]  = 0;
+        ext[EXT_DATE_OFF+4]  = meta.getYear()%256;
+        ext[EXT_DATE_OFF+5]  = meta.getYear()/256;
+        ext[EXT_DATE_OFF+6]  = meta.getHour();
+        ext[EXT_DATE_OFF+7]  = 0;
+        ext[EXT_DATE_OFF+8]  = meta.getMin();
+        ext[EXT_DATE_OFF+9]  = 0;
+        ext[EXT_DATE_OFF+10] = meta.getSec();
+        ext[EXT_DATE_OFF+11] = 0;
+    }
 
     // we do not use the version field, but All 0 is not good enough
     ext[EXT_VERSION_OFF]=0;

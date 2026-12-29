@@ -267,24 +267,27 @@ void Write(OStream *file, const Image *image, const Image::WriteOptions& options
             else
                 channels = WRITE_RGB; // write RGB
 
-        Metadata meta;
-        string comments;
-        if (!meta.getComment1().empty())
-            comments += meta.getComment1() + "\n";
-        if (!meta.getComment2().empty())
-            comments += meta.getComment2() + "\n";
-        if (!meta.getComment3().empty())
-            comments += meta.getComment3() + "\n";
-        if (!meta.getComment4().empty())
-            comments += meta.getComment4() + "\n";
+        if (options.metadata)
+        {
+            Metadata meta;
+            string comments;
+            if (!meta.getComment1().empty())
+                comments += meta.getComment1() + "\n";
+            if (!meta.getComment2().empty())
+                comments += meta.getComment2() + "\n";
+            if (!meta.getComment3().empty())
+                comments += meta.getComment3() + "\n";
+            if (!meta.getComment4().empty())
+                comments += meta.getComment4() + "\n";
 
-        if (!comments.empty())
-            hdr.insert("comments",StringAttribute(comments.c_str()));
+            if (!comments.empty())
+                hdr.insert("comments",StringAttribute(comments.c_str()));
 
-        string software= meta.getSoftware();
-        string datetime= meta.getDateTime();
-        hdr.insert("software",StringAttribute(software.c_str()));
-        hdr.insert("creation",StringAttribute(datetime.c_str()));
+            string software= meta.getSoftware();
+            string datetime= meta.getDateTime();
+            hdr.insert("software",StringAttribute(software.c_str()));
+            hdr.insert("creation",StringAttribute(datetime.c_str()));
+        }
 
         RgbaOutputFile rof(os, hdr, channels);
         rof.setFrameBuffer(pixels.get(), 1, width);

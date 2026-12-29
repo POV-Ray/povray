@@ -86,7 +86,8 @@ Image::WriteOptions::WriteOptions() :
     alphaMode(kAlphaMode_None),
     bitsPerChannel(8),
     compression(-1),
-    grayscale(false)
+    grayscale(false),
+    metadata(true)
 {}
 
 template<class Allocator = allocator<bool> >

@@ -430,6 +430,16 @@ New Features
     of a build for Windows or the web. In POV-Ray for Windows, the file
     properties show the commit as well.
 
+  - The new INI option `Output_Metadata` (default `on`) can be set to `off` to
+    leave out what POV-Ray writes into an image file about its making: the
+    software and its version, the date and time, the platform and the
+    compiler. The same picture then always gives exactly the same file. What
+    says how to show the image, such as its gamma, is still written.
+
+  - If the version of POV-Ray says which commit it was built from, that full
+    version is written into image files too, in a line of its own. The
+    `Software` text, which other programs may look at, is as before.
+
   - On Unix, the render preview has a native X11 window again, as POV-Ray 3.6
     had. It needs only the X11 library (libX11), not SDL, and is the default
     preview where it has been built. The SDL 1.2 preview remains as the

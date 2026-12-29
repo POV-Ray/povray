@@ -308,6 +308,10 @@
     <ProjectReference Include="povbackend.vcxproj">
       <Project>{c6d9b754-11eb-4fc3-8683-593b53e9ad1f}</Project>
     </ProjectReference>
+    <ProjectReference Include="build_id.vcxproj">
+      <Project>{aafe327e-28b6-4a69-9b7f-ac59a4949d1f}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
     <ProjectReference Include="povbase.vcxproj">
       <Project>{c6d9b754-11eb-4fc3-8683-593b2377d043}</Project>
     </ProjectReference>
@@ -360,6 +364,7 @@
     <ClCompile Include="..\..\tests\source\tests_parser.cpp" />
     <ClCompile Include="..\..\tests\source\tests_path.cpp" />
     <ClCompile Include="..\..\tests\source\tests_precisedelay.cpp" />
+    <ClCompile Include="..\..\tests\source\tests_metadata.cpp" />
     <ClCompile Include="..\..\tests\source\tests_safemath.cpp" />
     <ClCompile Include="..\..\tests\source\tests_shapes.cpp" />
     <ClCompile Include="..\..\tests\source\tests_shellout.cpp" />
