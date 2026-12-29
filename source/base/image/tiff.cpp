@@ -196,7 +196,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     // Get basic information about the image
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
-    TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
     TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
     TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);
     TIFFGetField(tif, TIFFTAG_ORIENTATION, &Orientation);
@@ -222,8 +222,6 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     }
 
     LineSize = TIFFScanlineSize(tif);
-    POV_IMAGE_ASSERT(SamplePerPixel == (int) (LineSize / width) / BytesPerSample);
-    // SamplePerPixel = (int)(LineSize / width);
 
 #if 0
     // For now we are ignoring the orientation of the image...
@@ -252,9 +250,13 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     //PhotometricInterpretation = 2 image is RGB
     //PhotometricInterpretation = 3 image have a color palette
-    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0))
+    // NB: We only read the palette indices ourselves if there is exactly one byte per pixel.
+    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) &&
+        (BitsPerSample == 8) && (SamplePerPixel == 1))
     {
         uint16 *red, *green, *blue;
+
+        POV_IMAGE_ASSERT(SamplePerPixel == (int) (LineSize / width) / BytesPerSample);
 
         //load the palette
         int cmap_len = (1 << BitsPerSample);
