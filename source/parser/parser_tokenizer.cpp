@@ -2036,6 +2036,10 @@ void Parser::Invoke_Macro()
             Error("Error in Invoke_Macro");
     }
 
+    // The macro may be undefined or defined anew before it returns, for example by itself, or by an include file
+    // that is read a second time.
+    Cond_Stack.back().macroHold = std::make_shared<Hold<Macro>>(PMac);
+
     Check_Macro_Vers();
 
     Parse_Paren_Begin();

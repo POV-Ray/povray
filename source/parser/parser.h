@@ -712,6 +712,7 @@ class Parser final
             bool Macro_Same_Flag;
             bool Switch_Case_Ok_Flag;
             Macro *PMac;
+            std::shared_ptr<Hold<Macro>> macroHold; ///< Keeps the macro while it is running.
             UTF8String Loop_Identifier;
             DBL For_Loop_End;
             DBL For_Loop_Step;

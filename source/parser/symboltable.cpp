@@ -373,7 +373,7 @@ void SymbolTable::Destroy_Ident_Data(void *Data, int Type)
             break;
         case MACRO_ID_TOKEN:
         case TEMPORARY_MACRO_ID_TOKEN:
-            DeleteData<Assignable>(Data);
+            Discard(reinterpret_cast<Assignable*>(Data)); // it may be running
             break;
         case STRING_ID_TOKEN:
             POV_FREE(Data);
