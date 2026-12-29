@@ -283,6 +283,10 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   m_RenderWidth = m_RenderHeight = 0;
   ClearOptions();
 
+  m_OptionRecords.clear();
+  if (m_RecordOptions)
+    options.RecordOptions (&m_OptionRecords);
+
   // the files read for an earlier render are no longer in use
   m_SettingsFileNames.clear();
   for (std::vector<SettingsFile>::iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); )
@@ -517,8 +521,15 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
 
   n = sizeof (str) ;
   if ((err = POVMSUtil_GetUCS2String (&obj, kPOVAttrib_CreateIni, str, &n)) == kNoErr && str [0] != 0)
-    if ((err = options.WriteFile (UCS2toASCIIString(str).c_str(), &obj)) != kNoErr)
+  {
+    if (m_RecordOptions)
+    {
+      if (!TestWriteAllowed (str, POV_File_Text_INI))
+        return (m_LastError = vfeFailedToWriteINI);
+    }
+    else if ((err = options.WriteFile (UCS2toASCIIString(str).c_str(), &obj)) != kNoErr)
       return (m_LastError = vfeFailedToWriteINI);
+  }
 
   opts.m_Options = ropts;
   m_RenderOptions = opts ;

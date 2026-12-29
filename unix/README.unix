@@ -77,6 +77,8 @@ INI files
    instead of these three.  If there is none of these files, for backward
    compatibility with version 3.5 and earlier, POV-Ray finally looks for a
    "povray.ini" file in PREFIX/etc (where PREFIX is /usr/local by default).
+   To see which settings apply to a render, and which file each of them comes
+   from, add --print-effective-config to its options.
 
    The other INI files found under the ini/ directory, such as zipfli.ini
    and tgaflc.ini are of limited use under UNIX but are included as examples

@@ -81,6 +81,7 @@ vfeSession::vfeSession(int id)
   m_StartTime = 0;
   m_ProtectSettingsFiles = true;
   m_ListSettingsFiles = false;
+  m_RecordOptions = false;
   m_DisplayCreator = boost::bind(&vfe::vfeSession::DefaultDisplayCreator, this, _1, _2, _3, _4);
   Reset();
 }

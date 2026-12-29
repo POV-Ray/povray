@@ -671,6 +671,21 @@ int main (int argc, char **argv)
             opts.AddCommand (*argv);
     }
 
+    // show the settings instead of rendering; what stops a render stops this too, after they have been shown if possible
+    if (!running_benchmark && session->GetUnixOptions()->isOptionSet("general", "print-effective-config"))
+    {
+        session->RecordOptions(true);
+        const int error = session->SetOptions(opts);
+        if ((error == vfeNoError) || (error == vfeNoInputFile))
+            session->GetUnixOptions()->PrintEffectiveConfig(opts, error == vfeNoError);
+        fflush(stdout);
+        if (error != vfeNoError)
+            ErrorExit(session);
+        session->Shutdown();
+        delete session;
+        return RETURN_OK;
+    }
+
     // set all options and start rendering
     if (session->SetOptions(opts) != vfeNoError)
     {

@@ -975,6 +975,8 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
         case 1:
             // set POV file
             err = POVMSUtil_SetFileNameString(obj, kPOVAttrib_InputFile, str);
+            if(err == kNoErr)
+                RecordOption("Input_File_Name", string("\"") + str + "\"");
             break;
         // library path
         case 2:
@@ -999,6 +1001,8 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
             }
             if(err == kNoErr)
                 err = POVMSObject_Set(obj, &list, kPOVAttrib_LibraryPath);
+            if(err == kNoErr)
+                RecordOption("Library_Path", string("\"") + str + "\"");
             break;
     }
 
