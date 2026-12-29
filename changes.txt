@@ -504,7 +504,8 @@ New Features
     user or a `$NAME` that is not known is reported as an error.
 
     On the command line, `~/` and `~name/` are replaced where the shell has
-    left them alone, as in `+L~/include`.
+    left them alone, as in `+L~/include`. The folders in `povray.conf` can be
+    given with them too, but not with environment variables.
 
 
 Performance Improvements
