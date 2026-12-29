@@ -1,0 +1,731 @@
+//******************************************************************************
+///
+/// @file tests/source/tests_shapes.cpp
+///
+/// POV-Ray unit tests for the intersections that shapes report for a ray (`core/shape`).
+///
+/// The rule they check is stated with @ref pov::ObjectBase::CanStopAt() in `core/scene/object.h`:
+/// a shape that is not part of a CSG object may leave out what lies behind its first
+/// intersection, but only if that one is far enough from the start of the ray for every caller
+/// to accept it. Otherwise the caller takes the ray to have missed the shape, and light passes
+/// through it.
+///
+/// The tests build a shape with two walls a known distance apart, and start rays at different
+/// distances in front of the first wall, and between the two. The caller is imitated: what counts
+/// is the nearest intersection beyond the depth up to which it ignores them, @ref MIN_ISECT_DEPTH
+/// for most rays and @ref SMALL_TOLERANCE for shadow rays. Where the shape can also be told to
+/// report everything, as it does in a CSG object, the same is expected of that form.
+///
+/// @copyright
+/// @parblock
+///
+/// Persistence of Vision Ray Tracer ('POV-Ray') version 3.8.
+/// Copyright 1991-2021 Persistence of Vision Raytracer Pty. Ltd.
+///
+/// POV-Ray is free software: you can redistribute it and/or modify
+/// it under the terms of the GNU Affero General Public License as
+/// published by the Free Software Foundation, either version 3 of the
+/// License, or (at your option) any later version.
+///
+/// POV-Ray is distributed in the hope that it will be useful,
+/// but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+/// GNU Affero General Public License for more details.
+///
+/// You should have received a copy of the GNU Affero General Public License
+/// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+///
+/// ----------------------------------------------------------------------------
+///
+/// POV-Ray is based on the popular DKB raytracer version 2.12.
+/// DKBTrace was originally written by David K. Buck.
+/// DKBTrace Ver 2.0-2.12 were written by David K. Buck & Aaron A. Collins.
+///
+/// @endparblock
+///
+//******************************************************************************
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+// configbase.h must always be the first POV file included; tests.h must follow suite.
+#include "base/configbase.h"
+#include "tests.h"
+
+#include "base/image/image.h"
+
+#include "core/coretypes.h"
+#include "core/math/matrix.h"
+#include "core/render/ray.h"
+#include "core/render/trace.h"
+#include "core/scene/object.h"
+#include "core/scene/scenedata.h"
+#include "core/scene/tracethreaddata.h"
+#include "core/shape/fractal.h"
+#include "core/shape/heightfield.h"
+#include "core/shape/isosurface.h"
+#include "core/shape/lathe.h"
+#include "core/shape/mesh.h"
+#include "core/shape/sor.h"
+#include "core/shape/superellipsoid.h"
+#include "core/support/imageutil.h"
+
+// this must be the last file included
+#include "base/povdebug.h"
+
+using namespace pov;
+
+namespace
+{
+
+//******************************************************************************
+// Helpers
+//******************************************************************************
+
+struct ObjectDeleter
+{
+    void operator()(ObjectBase *object) const { Destroy_Object(object); }
+};
+
+typedef std::unique_ptr<ObjectBase, ObjectDeleter> Shape;
+
+/// What the shapes need in order to be tested outside a scene.
+struct World
+{
+    std::shared_ptr<SceneData> scene;
+    std::unique_ptr<TraceThreadData> thread;
+
+    World() :
+        scene(new SceneData())
+    {
+        scene->numberOfWaves = 0; // setting up the sources of the waves pattern would need the noise tables
+        scene->Fractal_Iteration_Stack_Length = 100;
+        thread.reset(new TraceThreadData(scene, 0));
+    }
+};
+
+/// A ray that passes through two walls of a shape.
+struct Crossing
+{
+    const char *what;
+    Vector3d entry;     ///< where the ray meets the first wall
+    Vector3d exit;      ///< where it meets the next one
+};
+
+/// The depths of all intersections a shape reports for a ray, nearest first.
+std::vector<double> ReportedDepths(ObjectBase& shape, const Vector3d& origin, const Vector3d& direction, TraceThreadData& thread)
+{
+    TraceTicket ticket(5, 0.0);
+    Ray ray(ticket, origin, direction);
+    std::vector<double> depths;
+    IStack found(thread.stackPool);
+
+    shape.All_Intersections(ray, found, &thread);
+    while (found->size() > 0)
+    {
+        depths.push_back(found->top().Depth);
+        found->pop();
+    }
+    std::sort(depths.begin(), depths.end());
+    return depths;
+}
+
+/// The intersection used by a caller that ignores everything up to the given depth; infinite if there is none.
+double FirstBeyond(double ignored, const std::vector<double>& depths)
+{
+    for (double depth : depths)
+        if (depth > ignored)
+            return depth;
+    return std::numeric_limits<double>::infinity();
+}
+
+std::string List(const std::vector<double>& depths)
+{
+    std::ostringstream s;
+    for (double depth : depths)
+        s << " " << depth;
+    return depths.empty() ? " nothing" : s.str();
+}
+
+/// How exact a shape is. Both values are distances in its own space.
+struct Precision
+{
+    double blind;   ///< a wall this close to the start of a ray is not found
+    double error;   ///< the depths it reports may be off by this much
+
+    Precision(double b = 0.0, double e = 5e-7) : blind(b), error(e) { }
+};
+
+/// Checks what a shape reports for rays that start at different distances in front of its first wall, or behind it.
+void CheckWallsAtScale(double scale, const std::function<Shape(World&)>& make, const std::vector<Crossing>& crossings, const Precision& precision)
+{
+    World world;
+    Shape shape(make(world));
+
+    if (scale != 1.0) // (some shapes have no transformation at all until they get one)
+    {
+        TRANSFORM transform;
+        Compute_Scaling_Transform(&transform, Vector3d(scale));
+        Scale_Object(shape.get(), Vector3d(scale), &transform);
+    }
+
+    for (const Crossing& crossing : crossings)
+    {
+        const Vector3d entry = crossing.entry * scale;
+        const Vector3d direction = (crossing.exit - crossing.entry).normalized();
+        const double thickness = (crossing.exit - crossing.entry).length() * scale;
+        const double tolerance = 1e-5 + precision.error * scale;
+
+        for (double distance : { 0.00002, 0.00005, 0.0002, 0.0005, 0.00095, 0.002, 0.05, -0.4 * thickness })
+        {
+            const std::vector<double> depths = ReportedDepths(*shape, entry - direction * distance, direction, *world.thread);
+
+            for (double ignored : { MIN_ISECT_DEPTH, SMALL_TOLERANCE })
+            {
+                const double limit = std::max(ignored, precision.blind * scale);
+
+                if (std::fabs(distance - limit) <= tolerance)
+                    continue; // the shape is not exact enough to tell whether the first wall counts
+
+                const bool firstWallCounts = (distance > limit);
+                const double expected = (firstWallCounts ? distance : distance + thickness);
+                const double found = FirstBeyond(ignored, depths);
+
+                std::ostringstream message;
+                message << crossing.what << ", scaled by " << scale << ", the ray starts " << distance << " in front of the first wall: "
+                        << "a caller that ignores intersections up to " << ignored << " should get the "
+                        << (firstWallCounts ? "first" : "second") << " wall at " << expected << ", but gets " << found
+                        << " (reported:" << List(depths) << ")";
+                BOOST_CHECK_MESSAGE(std::fabs(found - expected) <= tolerance, message.str());
+            }
+        }
+    }
+}
+
+/// Distances and limits are in world units, so the size of the shape must make no difference.
+void CheckWalls(const std::function<Shape(World&)>& make, const std::vector<Crossing>& crossings, const Precision& precision = Precision())
+{
+    for (double scale : { 1.0, 0.05, 40.0 })
+    {
+        // Each shape gets a thread of its own: an isosurface remembers per thread which ray missed it last, and tells
+        // itself from others only by its address, which can be that of a shape that is gone.
+        std::thread([&]() { CheckWallsAtScale(scale, make, crossings, precision); }).join();
+    }
+}
+
+/// As @ref CheckWalls, for a shape on its own and for the same shape as part of a CSG object.
+void CheckWallsAloneAndInCSG(const std::function<Shape(World&)>& make, const std::vector<Crossing>& crossings,
+                             const Precision& precision = Precision())
+{
+    BOOST_TEST_CONTEXT("on its own")
+        CheckWalls(make, crossings, precision);
+    BOOST_TEST_CONTEXT("in a CSG object")
+        CheckWalls([&make](World& world) { Shape shape(make(world)); shape->Type |= IS_CHILD_OBJECT; return shape; }, crossings, precision);
+}
+
+//******************************************************************************
+// Shapes made from a curve
+//******************************************************************************
+
+/// A closed cylinder of radius 1 that reaches from height 0 to 8, in segments of height 1.
+Shape MakeSor(World& world)
+{
+    std::vector<Vector2d> points;
+    for (int i = -1; i <= 9; i++) // the first and the last point only set the slope at the ends
+        points.push_back(Vector2d(1.0, i));
+
+    Sor *sor = new Sor();
+    Shape shape(sor);
+    sor->Number = int(points.size()) - 3;
+    sor->Compute_Sor(points.data(), world.thread.get());
+    sor->Compute_BBox();
+    return shape;
+}
+
+Shape MakeLathe(World& world, int splineType, std::vector<Vector2d> points)
+{
+    Lathe *lathe = new Lathe();
+    Shape shape(lathe);
+    lathe->Spline_Type = splineType;
+    lathe->Number = int(points.size());
+    lathe->Compute_Lathe(points.data(), world.thread.get());
+    lathe->Compute_BBox();
+    return shape;
+}
+
+/// An open tube of radius 1 that reaches from height 0 to 8, in segments of height 1.
+Shape MakeTube(World& world, int splineType)
+{
+    std::vector<Vector2d> points;
+    switch (splineType)
+    {
+        case LINEAR_SPLINE:
+        case QUADRATIC_SPLINE:
+        case CUBIC_SPLINE:
+            // the first point of the quadratic spline and both end points of the cubic one only set the slope
+            for (int i = (splineType == LINEAR_SPLINE ? 0 : -1); i <= (splineType == CUBIC_SPLINE ? 9 : 8); i++)
+                points.push_back(Vector2d(1.0, i));
+            break;
+
+        case BEZIER_SPLINE:
+            for (int i = 0; i < 8; i++)
+                for (int k = 0; k <= 3; k++)
+                    points.push_back(Vector2d(1.0, i + k / 3.0));
+            break;
+    }
+    return MakeLathe(world, splineType, points);
+}
+
+//******************************************************************************
+// Shapes made from functions
+//******************************************************************************
+
+/// A C++ function in the place of a user-defined one.
+class NativeFunction : public GenericScalarFunction
+{
+    public:
+
+        typedef std::function<double (const std::vector<double>& arguments)> Code;
+
+        explicit NativeFunction(Code c) : code(c) { }
+
+        virtual GenericFunctionContextPtr AcquireContext(TraceThreadData*) override { return new Context(); }
+        virtual void ReleaseContext(GenericFunctionContextPtr context) override { delete context; }
+        virtual void InitArguments(GenericFunctionContextPtr context) override { Arguments(context).clear(); }
+        virtual void PushArgument(GenericFunctionContextPtr context, double argument) override { Arguments(context).push_back(argument); }
+        virtual double Execute(GenericFunctionContextPtr context) override { return code(Arguments(context)); }
+        virtual NativeFunction* Clone() const override { return new NativeFunction(code); }
+
+    private:
+
+        struct Context : public GenericFunctionContext
+        {
+            std::vector<double> arguments;
+        };
+
+        static std::vector<double>& Arguments(GenericFunctionContextPtr context) { return static_cast<Context *>(context)->arguments; }
+
+        Code code;
+};
+
+double DistanceFromUnitSphere(const std::vector<double>& p) { return std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 1.0; }
+double XCoordinate(const std::vector<double>& p)            { return p[0]; }
+double AlwaysInside(const std::vector<double>&)             { return -1.0; }
+double ThinLayers(const std::vector<double>& p)             { return std::sin(p[0] * 1e5); }
+double Layers(const std::vector<double>& p)                 { return std::sin(p[0] * 1e4); }
+
+/// How exactly the shapes made from functions look for the surface. Within a few times this distance of its start they
+/// take a ray to lie on the surface, so with the default, 0.001, they never report an intersection that is too close.
+const double kFineAccuracy = 0.00001;
+
+/// The volume in which a function is negative, contained by a box.
+Shape MakeIsosurface(NativeFunction::Code code, double boxSize, int maxTrace)
+{
+    IsoSurface *isosurface = new IsoSurface();
+    Shape shape(isosurface);
+    std::shared_ptr<ContainedByBox> box(new ContainedByBox());
+    box->corner1 = Vector3d(-boxSize);
+    box->corner2 = Vector3d(boxSize);
+    isosurface->container = box;
+    isosurface->Function = new NativeFunction(code);
+    isosurface->accuracy = kFineAccuracy;
+    isosurface->max_trace = maxTrace;
+    isosurface->Compute_BBox();
+    return shape;
+}
+
+//******************************************************************************
+// Other shapes
+//******************************************************************************
+
+/// A superellipsoid with the exponents as in the scene language.
+Shape MakeSuperellipsoid(double e, double n)
+{
+    Superellipsoid *superellipsoid = new Superellipsoid();
+    Shape shape(superellipsoid);
+    superellipsoid->Power = Vector3d(2.0 / e, e / n, 2.0 / n);
+    superellipsoid->Compute_BBox();
+    return shape;
+}
+
+/// The quaternion Julia set of the given real number.
+Shape MakeJuliaFractal(double parameter)
+{
+    Fractal *fractal = new Fractal();
+    Shape shape(fractal);
+    fractal->Julia_Parm[X] = parameter;
+    fractal->SetUp_Fractal();
+    return shape;
+}
+
+/// A hypercomplex Julia set of the arc tangent. Nothing ever escapes, so it takes up all of the sphere of radius 4 that bounds
+/// the search for such sets.
+Shape MakeFullJuliaFractal()
+{
+    Fractal *fractal = new Fractal();
+    Shape shape(fractal);
+    fractal->Algebra = HYPERCOMPLEX_TYPE;
+    fractal->Sub_Type = ATAN_STYPE;
+    fractal->Julia_Parm[X] = fractal->Julia_Parm[Y] = fractal->Julia_Parm[Z] = 0.1;
+    fractal->SetUp_Fractal();
+    return shape;
+}
+
+/// A height field with cells of size 1 and plateaus of height 1. Along the first axis its height is 1 at the points 11 and
+/// 12 and from 20 to 44, and 0 elsewhere; along the other one it does not change.
+Shape MakeHeightField(bool alongX, bool smooth)
+{
+    const int size = 65;
+    ImageData image;
+    image.iwidth = image.iheight = size;
+    image.width = image.height = float(size);
+    image.data = Image::Create(size, size, Image::Gray_Int16);
+    for (int z = 0; z < size; z++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const int i = (alongX ? x : z);
+            const bool high = ((i >= 11) && (i <= 12)) || ((i >= 20) && (i <= 44));
+            image.data->SetGrayValue(x, size - 1 - z, high ? 1.0f : 0.0f); // (the first row of the image is the far edge)
+        }
+    }
+
+    HField *field = new HField();
+    Shape shape(field);
+    field->bounding_corner1 = Vector3d(0.0, 0.0, 0.0);
+    field->bounding_corner2 = Vector3d(size - 1.0, 65536.0, size - 1.0);
+    Compute_Scaling_Transform(field->Trans, Vector3d(1.0, 1.0 / 65535.0, 1.0));
+    if (smooth)
+        Set_Flag(field, SMOOTHED_FLAG);
+    field->Compute_HField(&image);
+    field->Compute_BBox();
+    return shape;
+}
+
+/// Two parallel walls of triangles, at x = 0 and x = 2, that reach from 0 to 1 along the other axes.
+Shape MakeMesh(bool insideVector)
+{
+    const int cells = 4; // along each side of a wall
+    const int vertices = 2 * (cells + 1) * (cells + 1);
+    const int triangles = 2 * cells * cells * 2;
+
+    Mesh *mesh = new Mesh();
+    mesh->Data = reinterpret_cast<MESH_DATA *>(POV_MALLOC(sizeof(MESH_DATA), "test mesh"));
+    Shape shape(mesh);
+    mesh->Data->References = 1;
+    mesh->Data->Tree = nullptr;
+    mesh->Data->UVCoords = nullptr;
+    mesh->Data->Vertices = reinterpret_cast<MeshVector *>(POV_MALLOC(vertices * sizeof(MeshVector), "test mesh"));
+    mesh->Data->Normals = reinterpret_cast<MeshVector *>(POV_MALLOC(triangles * sizeof(MeshVector), "test mesh"));
+    mesh->Data->Triangles = reinterpret_cast<MESH_TRIANGLE *>(POV_MALLOC(triangles * sizeof(MESH_TRIANGLE), "test mesh"));
+    mesh->Data->Number_Of_UVCoords = 0;
+    mesh->Data->Number_Of_Vertices = vertices;
+    mesh->Data->Number_Of_Normals = triangles;
+    mesh->Data->Number_Of_Triangles = triangles;
+    mesh->Data->Inside_Vect = Vector3d(1.0, 0.0, 0.0);
+    mesh->has_inside_vector = insideVector;
+
+    int triangle = 0;
+    for (int wall = 0; wall < 2; wall++)
+    {
+        const int first = wall * (cells + 1) * (cells + 1);
+        for (int i = 0; i <= cells; i++)
+            for (int k = 0; k <= cells; k++)
+                mesh->Data->Vertices[first + i * (cells + 1) + k] = MeshVector(2.0 * wall, double(i) / cells, double(k) / cells);
+        for (int i = 0; i < cells; i++)
+        {
+            for (int k = 0; k < cells; k++)
+            {
+                const int a = first + i * (cells + 1) + k;
+                const int corners[2][3] = { { a, a + 1, a + cells + 2 }, { a, a + cells + 2, a + cells + 1 } };
+                for (int half = 0; half < 2; half++)
+                {
+                    MESH_TRIANGLE *t = &mesh->Data->Triangles[triangle];
+                    Vector3d normal;
+                    mesh->Init_Mesh_Triangle(t);
+                    t->P1 = corners[half][0];
+                    t->P2 = corners[half][1];
+                    t->P3 = corners[half][2];
+                    mesh->Compute_Mesh_Triangle(t, false, Vector3d(mesh->Data->Vertices[t->P1]), Vector3d(mesh->Data->Vertices[t->P2]),
+                                                Vector3d(mesh->Data->Vertices[t->P3]), normal);
+                    t->Normal_Ind = triangle;
+                    mesh->Data->Normals[triangle] = MeshVector(normal);
+                    triangle++;
+                }
+            }
+        }
+    }
+
+    mesh->Compute_BBox();
+    mesh->Build_Mesh_BBox_Tree();
+    return shape;
+}
+
+}
+
+BOOST_AUTO_TEST_SUITE( Shapes )
+
+//******************************************************************************
+// Intersections too close to the start of the ray
+//******************************************************************************
+
+BOOST_AUTO_TEST_SUITE( WallBehindWall )
+
+BOOST_AUTO_TEST_CASE( SurfaceOfRevolution )
+{
+    CheckWallsAloneAndInCSG(MakeSor,
+    {
+        { "in through the side, out through another segment", Vector3d(-1.0, 1.5, 0.0), Vector3d(1.0, 5.5, 0.0) },
+        { "in through the base, out through the side",        Vector3d(0.5, 0.0, 0.0),  Vector3d(1.0, 3.5, 0.0) },
+        { "in through the cap, out through the side",         Vector3d(0.5, 8.0, 0.0),  Vector3d(1.0, 3.5, 0.0) },
+        { "in through the side, out through the cap",         Vector3d(-1.0, 2.5, 0.0), Vector3d(0.2, 8.0, 0.0) },
+        { "in through the base, out through the cap",         Vector3d(0.3, 0.0, 0.2),  Vector3d(0.3, 8.0, 0.2) }
+    });
+}
+
+BOOST_AUTO_TEST_CASE( LatheTube )
+{
+    for (int splineType : { LINEAR_SPLINE, QUADRATIC_SPLINE, CUBIC_SPLINE, BEZIER_SPLINE })
+    {
+        BOOST_TEST_CONTEXT("spline type " << splineType)
+        {
+            CheckWallsAloneAndInCSG([splineType](World& world) { return MakeTube(world, splineType); },
+            {
+                { "in through one segment, out through another one", Vector3d(-1.0, 1.5, 0.0), Vector3d(1.0, 5.5, 0.0) }
+            });
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( LatheRing )
+{
+    // A ring with a wall of thickness 1. Rays at a right angle to the axis are solved in another way than the others.
+    CheckWallsAloneAndInCSG([](World& world)
+    {
+        return MakeLathe(world, LINEAR_SPLINE, { Vector2d(2, 0), Vector2d(2, 1), Vector2d(1, 1), Vector2d(1, 0), Vector2d(2, 0) });
+    },
+    {
+        { "in from outside, at a right angle to the axis", Vector3d(-2.0, 0.5, 0.0), Vector3d(-1.0, 0.5, 0.0) },
+        { "in from outside, at a slant",                   Vector3d(-2.0, 0.3, 0.0), Vector3d(-1.0, 0.7, 0.0) },
+        { "in from the hole, at a right angle",            Vector3d(1.0, 0.5, 0.0),  Vector3d(2.0, 0.5, 0.0) }
+    });
+}
+
+BOOST_AUTO_TEST_CASE( SuperellipsoidShape )
+{
+    const Precision precision(0.0001); // it looks for intersections only from there on
+
+    BOOST_TEST_CONTEXT("nearly a cube")
+    {
+        CheckWallsAloneAndInCSG([](World&) { return MakeSuperellipsoid(0.1, 0.1); },
+        {
+            { "from side to side", Vector3d(0.3, 0.2, -1.0), Vector3d(0.3, 0.2, 1.0) }
+        }, precision);
+    }
+    BOOST_TEST_CONTEXT("a sphere")
+    {
+        // The intersections are looked for piece by piece between the planes through the axes and the diagonals. The second
+        // ray passes in and out within one such piece.
+        CheckWallsAloneAndInCSG([](World&) { return MakeSuperellipsoid(1.0, 1.0); },
+        {
+            { "through the middle", Vector3d(-1.0, 0.0, 0.0),                            Vector3d(1.0, 0.0, 0.0) },
+            { "within one piece",   Vector3d(0.80, 0.15, 0.45).normalized(),             Vector3d(0.75, 0.25, 0.55).normalized() }
+        }, precision);
+    }
+}
+
+BOOST_AUTO_TEST_CASE( JuliaFractal )
+{
+    // For a real number c from -3/4 to 1/4, the Julia set of z^2 + c takes up the x axis between the two points where
+    // |x| = (1 + sqrt(1 - 4c)) / 2, and nothing beyond them.
+    const double end = 0.5 * (1.0 + std::sqrt(3.0));
+    BOOST_TEST_CONTEXT("c = -1/2")
+    {
+        CheckWallsAloneAndInCSG([](World&) { return MakeJuliaFractal(-0.5); },
+        {
+            { "along the x axis", Vector3d(-end, 0.0, 0.0), Vector3d(end, 0.0, 0.0) }
+        });
+    }
+    // For c = 0 it is the unit ball, which is also what the search is bounded by: the ray leaves both at the same point.
+    BOOST_TEST_CONTEXT("c = 0")
+    {
+        CheckWallsAloneAndInCSG([](World&) { return MakeJuliaFractal(0.0); },
+        {
+            { "through the middle", Vector3d(-1.0, 0.0, 0.0), Vector3d(1.0, 0.0, 0.0) },
+            { "off the middle",     Vector3d(-0.8, 0.6, 0.0), Vector3d(0.6, 0.0, 0.8) }
+        });
+    }
+}
+
+BOOST_AUTO_TEST_CASE( JuliaFractalCutOffByItsBound )
+{
+    // Whether a point on the sphere counts as inside is up to rounding, so this takes a number of rays.
+    std::vector<Crossing> crossings;
+    for (double angle = 0.1; angle < 3.0; angle += 0.37)
+    {
+        crossings.push_back({ "across the sphere", Vector3d(-std::cos(angle), std::sin(angle), 0.0) * 4.0,
+                                                   Vector3d(0.6, -0.8 * std::cos(angle), 0.8 * std::sin(angle)) * 4.0 });
+    }
+    CheckWallsAloneAndInCSG([](World&) { return MakeFullJuliaFractal(); }, crossings);
+}
+
+BOOST_AUTO_TEST_CASE( JuliaFractalAtTheRimOfItsBound )
+{
+    // Close to the rim of the sphere, the way through the set is shorter than one step of the search (0.05).
+    World world;
+    Shape shape(MakeFullJuliaFractal());
+    for (double way : { 0.04, 0.01, 0.001 })
+    {
+        for (double angle = 0.1; angle < 3.0; angle += 0.37)
+        {
+            const Vector3d across(std::cos(angle), std::sin(angle), 0.0), direction(-0.6 * std::sin(angle), 0.6 * std::cos(angle), 0.8);
+            const Vector3d origin = across * std::sqrt(16.0 - Sqr(0.5 * way)) - direction * 10.0;
+            const double entry = 10.0 - 0.5 * way;
+            shape->Type |= IS_CHILD_OBJECT; // (so that it reports both walls)
+            const std::vector<double> depths = ReportedDepths(*shape, origin, direction, *world.thread);
+            BOOST_CHECK_MESSAGE((depths.size() == 2) && (std::fabs(depths[0] - entry) < 1e-6) && (std::fabs(depths[1] - entry - way) < 1e-6),
+                                "the ray should enter the set at " << entry << " and leave it at " << entry + way << ", reported:" << List(depths));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( JuliaFractalLeftByRays )
+{
+    // A ray that starts where another one met the set, and leads away from it at a small angle, must not meet it again, however
+    // large the set is. These sets take up all of the sphere that bounds them, so there is nothing else to meet.
+    for (bool full : { false, true })
+    {
+        const double radius = (full ? 4.0 : 1.0);
+        for (double scale : { 0.05, 1.0, 100.0, 10000.0 })
+        {
+            World world;
+            Shape shape(full ? MakeFullJuliaFractal() : MakeJuliaFractal(0.0));
+            TRANSFORM transform;
+            Compute_Scaling_Transform(&transform, Vector3d(scale));
+            Scale_Object(shape.get(), Vector3d(scale), &transform);
+
+            int metAgain = 0;
+            for (int i = 0; i < 400; i++)
+            {
+                const double u = 0.0157 * i, slant = 0.0025 * i, angle = 0.001 + 0.0007 * i;
+                const Vector3d normal(std::cos(u), std::sin(u), 0.0), along(-std::sin(u), std::cos(u), 0.0);
+                const Vector3d inwards = along * std::sin(slant) - normal * std::cos(slant);
+                const Vector3d eye = normal * (radius * scale) - inwards * (3.0 * radius * scale);
+                const double seen = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, eye, inwards, *world.thread));
+                const Vector3d leaving = along * std::cos(angle) + normal * std::sin(angle);
+                if (FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, eye + inwards * seen, leaving, *world.thread)) < HUGE_VAL)
+                    metAgain++;
+            }
+            BOOST_CHECK_MESSAGE(metAgain == 0, "radius " << radius << ", scaled by " << scale << ": " << metAgain << " of 400 rays that leave the set meet it again");
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( HeightField )
+{
+    // The rays pass at half the height, so they meet each slope in the middle of a cell.
+    for (bool alongX : { true, false })
+    {
+        for (bool smooth : { false, true })
+        {
+            BOOST_TEST_CONTEXT((alongX ? "along x" : "along z") << (smooth ? ", smooth" : ""))
+            {
+                std::vector<Crossing> crossings;
+                for (double slant : { 0.0, 0.4, -0.7 })
+                {
+                    for (double side : { 30.1, 31.45, 33.8 })
+                    {
+                        const Vector3d walls[2][2] = {
+                            { Vector3d(10.5, 0.5, side), Vector3d(12.5, 0.5, side + slant * 2.0) },
+                            { Vector3d(19.5, 0.5, side), Vector3d(44.5, 0.5, side + slant * 25.0) }
+                        };
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Vector3d in = walls[i][0];
+                            Vector3d out = walls[i][1];
+                            if (!alongX)
+                            {
+                                std::swap(in[X], in[Z]);
+                                std::swap(out[X], out[Z]);
+                            }
+                            crossings.push_back({ i == 0 ? "through a narrow ridge" : "through a wide plateau", in, out });
+                        }
+                    }
+                }
+                CheckWallsAloneAndInCSG([alongX, smooth](World&) { return MakeHeightField(alongX, smooth); }, crossings);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( TriangleMesh )
+{
+    // A mesh does not go by whether it is part of a CSG object, but by whether it has an inside.
+    for (bool insideVector : { false, true })
+    {
+        BOOST_TEST_CONTEXT((insideVector ? "with" : "without") << " an inside vector")
+        {
+            CheckWalls([insideVector](World&) { return MakeMesh(insideVector); },
+            {
+                { "straight through both walls", Vector3d(0.0, 0.37, 0.61), Vector3d(2.0, 0.37, 0.61) },
+                { "at a slant",                  Vector3d(0.0, 0.13, 0.27), Vector3d(2.0, 0.83, 0.71) }
+            });
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( Isosurface )
+{
+    // How many surfaces an isosurface reports is up to `max_trace`, also in a CSG object.
+    for (int maxTrace : { 1, ISOSURFACE_MAXTRACE })
+    {
+        BOOST_TEST_CONTEXT("max_trace " << maxTrace)
+        {
+            CheckWalls([maxTrace](World&) { return MakeIsosurface(DistanceFromUnitSphere, 1.5, maxTrace); },
+            {
+                { "in and out through the surface", Vector3d(-1.0, 0.0, 0.0), Vector3d(1.0, 0.0, 0.0) }
+            });
+            CheckWalls([maxTrace](World&) { return MakeIsosurface(XCoordinate, 1.0, maxTrace); },
+            {
+                { "in through the container, out through the surface", Vector3d(-1.0, 0.2, 0.3), Vector3d(0.0, 0.2, 0.3) },
+                { "in through the surface, out through the container", Vector3d(0.0, 0.2, 0.3),  Vector3d(-1.0, 0.2, 0.3) }
+            });
+            CheckWalls([maxTrace](World&) { return MakeIsosurface(AlwaysInside, 1.0, maxTrace); },
+            {
+                { "in and out through the container", Vector3d(-1.0, 0.2, 0.3), Vector3d(1.0, 0.2, 0.3) }
+            });
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( IsosurfaceOfThinLayers )
+{
+    // Surfaces that are too close to count do not use up `max_trace`...
+    const double distance = M_PI * 1e-4;
+    World world;
+    Shape layers(MakeIsosurface(Layers, 1.0, 1));
+    static_cast<IsoSurface *>(layers.get())->accuracy = 1e-7;
+    static_cast<IsoSurface *>(layers.get())->max_gradient = 1.1e4;
+    const std::vector<double> found = ReportedDepths(*layers, Vector3d(0.5 * distance, 0.0, 0.0), Vector3d(1.0, 0.0, 0.0), *world.thread);
+    BOOST_CHECK_MESSAGE(std::fabs(FirstBeyond(SMALL_TOLERANCE, found) - 3.5 * distance) < 1e-6,
+                        "the first surface that counts is at " << 3.5 * distance << ", reported:" << List(found));
+
+    // ... but there is a limit to how many of them are passed over. Here there are 31 within SMALL_TOLERANCE.
+    Shape thinLayers(MakeIsosurface(ThinLayers, 1.0, 1));
+    static_cast<IsoSurface *>(thinLayers.get())->accuracy = 1e-6;
+    static_cast<IsoSurface *>(thinLayers.get())->max_gradient = 1.1e5;
+    const std::vector<double> depths = ReportedDepths(*thinLayers, Vector3d(-0.5, 0.0, 0.0), Vector3d(1.0, 0.0, 0.0), *world.thread);
+    BOOST_CHECK_GE(depths.size(), 1);
+    BOOST_CHECK_LE(depths.size(), 1 + ISOSURFACE_MAXTRACE);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

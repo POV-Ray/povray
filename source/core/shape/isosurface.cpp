@@ -115,7 +115,7 @@ inline void intrusive_ptr_release(ISO_Max_Gradient* f) { if (!(--f->mRefCounter)
 
 bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadData *Thread)
 {
-    int Side1 = 0, Side2 = 0, itrace = 0;
+    int Side1 = 0, Side2 = 0, itrace = 0, iclose = 0;
     DBL Depth1 = 0.0, Depth2 = 0.0;
     BasicRay New_Ray;
     Vector3d IPoint;
@@ -123,7 +123,7 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
     DBL tmax = 0.0, tmin = 0.0, tmp = 0.0;
     DBL maxg = max_gradient;
     int i = 0 ; /* count of intervals in stack - 1      */
-    int IFound = false;
+    int IFound = 0;     /* number of intersections found */
     int begin = 0, end = 0;
     bool in_shadow_test = false;
     Vector3d VTmp;
@@ -156,6 +156,9 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
 
         if(closed != false)
         {
+            // If the first surface may be too close for the caller to accept, the one at the far end is needed, too.
+            const bool needFarSide = (Depth1 <= accuracy) || MayBeIgnored(Depth1);
+
             VTmp = Plocal + Depth1 * Dlocal;
             tmp = EvaluatePolarized (fn, VTmp);
             if(Depth1 > accuracy)
@@ -166,8 +169,9 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
                     if(Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
                     {
                         Depth_Stack->push(Intersection(Depth1, IPoint, this, 1, Side1));
-                        IFound = true;
-                        itrace++;
+                        IFound++;
+                        if(!MayBeIgnored(Depth1))
+                            itrace++;
                         Thread->isosurfaceData->Inv3 *= -1;
                     }
                 }
@@ -182,6 +186,9 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
                         Thread->isosurfaceData->Inv3 = -1;
                     /* Change the sign of the function (IPoint is in the bounding shpae.)*/
                 }
+            }
+            if(needFarSide)
+            {
                 VTmp = Plocal + Depth2 * Dlocal;
                 if (IsInside (fn, VTmp))
                 {
@@ -189,7 +196,7 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
                     if(Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
                     {
                         Depth_Stack->push(Intersection(Depth2, IPoint, this, 1, Side2));
-                        IFound = true;
+                        IFound++;
                     }
                 }
             }
@@ -200,7 +207,7 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
         tmin = Depth1 = min(Depth2, Depth1);
         if((tmax - tmin) < accuracy)
         {
-            if (IFound)
+            for (; IFound > 0; IFound--)
                 Depth_Stack->pop(); // we added an intersection already, so we need to undo that
             return (false);
         }
@@ -221,7 +228,7 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
 
         Thread->isosurfaceData->pFn = &fn;
 
-        for (; itrace < max_trace; itrace++)
+        while ((itrace < max_trace) && (iclose < ISOSURFACE_MAXTRACE))
         {
             if(Function_Find_Root(*(Thread->isosurfaceData), Plocal, Dlocal, &tmin, &tmax, maxg, in_shadow_test, Thread) == false)
                 break;
@@ -231,9 +238,14 @@ bool IsoSurface::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
                 if(Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
                 {
                     Depth_Stack->push(Intersection(tmin, IPoint, this, 0, 0 /*Side1*/));
-                    IFound = true;
+                    IFound++;
                 }
             }
+            // A surface that may be too close for the caller to accept does not count towards max_trace.
+            if(MayBeIgnored(tmin))
+                iclose++;
+            else
+                itrace++;
             tmin += accuracy * 5.0;
             if((tmax - tmin) < accuracy)
                 break;

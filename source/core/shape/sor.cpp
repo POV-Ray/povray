@@ -301,7 +301,7 @@ bool Sor::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceThreadData *T
                 {
                     found = true;
 
-                    if (k < best)
+                    if ((k < best) && !MayBeIgnored(k / len))
                     {
                         best = k;
                     }
@@ -326,7 +326,7 @@ bool Sor::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceThreadData *T
                 {
                     found = true;
 
-                    if (k < best)
+                    if ((k < best) && !MayBeIgnored(k / len))
                     {
                         best = k;
                     }
@@ -396,7 +396,7 @@ bool Sor::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceThreadData *T
                 {
                     found = true;
 
-                    if (y[n] < best)
+                    if ((k < best) && !MayBeIgnored(k / len))
                     {
                         best = k;
                     }

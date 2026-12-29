@@ -120,7 +120,8 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
     bool Intersection_Found;
     bool LastIsInside = false;
     bool CurrentIsInside, NextIsInside;
-    DBL Depth, Depth_Max;
+    bool Entering, Leaving;
+    DBL Depth, Depth_Max, Next_Depth;
     DBL Dist, Dist_Next, LenSqr, LenInv;
 
     Vector3d IPoint, Mid_Point, Next_Point, Real_Pt;
@@ -174,8 +175,22 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
         return (false);
     }
 
-    if (Depth < Fractal_Tolerance)
+    /*
+     * The set ends where the bound does, at the latest. So a ray is outside the set where it enters the bound and where it
+     * leaves it. The iteration can't tell: whether a point on the bound counts as inside is up to rounding.
+     */
+
+    Entering = (Depth >= Fractal_Tolerance);
+
+    if (!Entering)
     {
+        /* A ray that starts on the bound (to within the error of its start) and leads out of it has nothing left to cross. */
+
+        if ((Depth + Depth_Max < 0.0) && (-Depth * Depth_Max < 100.0 * Fractal_Tolerance))
+        {
+            return (false);
+        }
+
         Depth = Fractal_Tolerance;
     }
 
@@ -184,6 +199,20 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
     Next_Point = New_Ray.Origin + Direction * Depth;
 
     CurrentIsInside = D_Iteration(Next_Point, this, Direction, &Dist, Thread->Fractal_IStack);
+
+    if (Entering)
+    {
+        CurrentIsInside = false;
+
+        /* If the set reaches the bound here, cross its surface at once: this part of it may be thinner than a step. */
+
+        Entering = Iteration(Next_Point + (2.0 * Fractal_Tolerance) * Direction, this, Thread->Fractal_IStack);
+
+        if (Entering)
+        {
+            Dist = 2.0 * Fractal_Tolerance;
+        }
+    }
 
     /* Light ray starting inside ? */
 
@@ -212,10 +241,22 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
 
         while (1)
         {
-            if (Dist < Precision)
+            if ((Dist < Precision) && !Entering)
                 Dist = Precision;
 
-            Depth += Dist;
+            Entering = false;
+
+            /* A ray that is inside still has a surface to cross, so its last step ends at the bound. */
+
+            Leaving = (CurrentIsInside && (Depth + Dist >= Depth_Max));
+
+            if (Leaving)
+            {
+                Dist = Depth_Max - Depth;
+                Depth = Depth_Max;
+            }
+            else
+                Depth += Dist;
 
             if (Depth > Depth_Max)
             {
@@ -227,12 +268,13 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
             IPoint = Next_Point;
             Next_Point += Dist * Direction;
 
-            NextIsInside = D_Iteration(Next_Point, this, Direction, &Dist_Next, Thread->Fractal_IStack);
+            NextIsInside = D_Iteration(Next_Point, this, Direction, &Dist_Next, Thread->Fractal_IStack) && !Leaving;
 
             if (NextIsInside != CurrentIsInside)
             {
                 /* Set surface was crossed... */
 
+                Next_Depth = Depth;
                 Depth -= Dist;
                 break;
             }
@@ -242,7 +284,9 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
             }
         }
 
-        /* then, polish the root via bisection method... */
+        /* then, polish the root via bisection method... (which there is no need for if the last step was very short) */
+
+        LastIsInside = NextIsInside;
 
         while (Dist > Fractal_Tolerance)
         {
@@ -300,9 +344,9 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
             Depth_Stack->push(Intersection(Depth * LenInv, Real_Pt, Real_Normal, this));
             Intersection_Found = true;
 
-            /* If fractal isn't used with CSG we can exit now. */
+            /* If fractal isn't used with CSG we can exit now, unless the intersection is too close to count. */
 
-            if (!(Type & IS_CHILD_OBJECT))
+            if (CanStopAt(Depth * LenInv))
             {
                 break;
             }
@@ -311,6 +355,7 @@ bool Fractal::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThread
         /* Start over where work was left */
 
         IPoint = Next_Point;
+        Depth = Next_Depth;
         Dist = Dist_Next;
         CurrentIsInside = NextIsInside;
 
