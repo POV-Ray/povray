@@ -511,7 +511,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
 
             /* Shift next glyph by the width of this one excluding the left offset*/
             total_offset[X] = (ffile->info->hmtx_table[ttf->glyph->myMetrics].advanceWidth -
-                               ffile->info->hmtx_table[ttf->glyph->myMetrics].lsb) * funit_size;
+                               ffile->info->hmtx_table[ttf->glyph->glyph_index].lsb) * funit_size;
 
 #ifdef TTF_DEBUG
             Debug_Info("aw(%d): %g\n", i,
@@ -615,9 +615,12 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
             /*
              * Offset this character so that the left edge of the glyph is at
              * the previous offset + the lsb + any kerning amount.
+             *
+             * NB: A glyph made up of others may have the advance width of one of them, but its left edge is its own, so
+             * the lsb that goes with it must be its own too.
              */
             local_offset[X] = total_offset[X] +
-                              (DBL)(ffile->info->hmtx_table[ttf->glyph->myMetrics].lsb -
+                              (DBL)(ffile->info->hmtx_table[ttf->glyph->glyph_index].lsb -
                                     ttf->glyph->header.xMin + kern_value_x) * funit_size;
             local_offset[Y] = total_offset[Y] + (DBL)kern_value_y * funit_size;
             // The Z part of the offset steps each character back ("any extra translation between each character").
@@ -2169,17 +2172,21 @@ GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index,
                 Debug_Info("y[%d]=%lf\n", i+n, ttglyph->y[i+n]);
 #endif
 
-                if (ttglyph->x[i + n] < ttglyph->header.xMin)
-                    ttglyph->header.xMin = ttglyph->x[i + n];
+                /* NB: The header is in font units */
+                const SHORT xUnits = SHORT(floor(ttglyph->x[i + n] * ffile->info->unitsPerEm + 0.5));
+                const SHORT yUnits = SHORT(floor(ttglyph->y[i + n] * ffile->info->unitsPerEm + 0.5));
 
-                if (ttglyph->x[i + n] > ttglyph->header.xMax)
-                    ttglyph->header.xMax = ttglyph->x[i + n];
+                if (xUnits < ttglyph->header.xMin)
+                    ttglyph->header.xMin = xUnits;
 
-                if (ttglyph->y[i + n] < ttglyph->header.yMin)
-                    ttglyph->header.yMin = ttglyph->y[i + n];
+                if (xUnits > ttglyph->header.xMax)
+                    ttglyph->header.xMax = xUnits;
 
-                if (ttglyph->y[i + n] > ttglyph->header.yMax)
-                    ttglyph->header.yMax = ttglyph->y[i + n];
+                if (yUnits < ttglyph->header.yMin)
+                    ttglyph->header.yMin = yUnits;
+
+                if (yUnits > ttglyph->header.yMax)
+                    ttglyph->header.yMax = yUnits;
             }
 
             /* Free up the sub glyph outline information */
