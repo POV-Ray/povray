@@ -84,10 +84,11 @@ SymbolTable::SymbolTable(const SymbolTable& obj) : Holdable()
     for (int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
         SYM_ENTRY* oldEntry = obj.mapHashTable[i];
+        mapHashTable[i] = nullptr;
         while (oldEntry)
         {
             SYM_ENTRY* newEntry = Copy_Entry(oldEntry);
-            newEntry->next = obj.mapHashTable[i];
+            newEntry->next = mapHashTable[i];
             mapHashTable[i] = newEntry;
             oldEntry = oldEntry->next;
         }
