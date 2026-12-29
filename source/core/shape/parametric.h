@@ -111,6 +111,7 @@ class Parametric : public NonsolidObject
 
         void Precompute_Parametric_Values(char flags, int depth, TraceThreadData *Thread);
     protected:
+        DBL Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, Vector2d& uv, TraceThreadData *Thread) const;
         void Precomp_Par_Int(int depth, DBL umin, DBL vmin, DBL umax, DBL vmax, GenericScalarFunctionInstance aFn[3]);
         PRECOMP_PAR_DATA *Copy_PrecompParVal();
         void Destroy_PrecompParVal();
