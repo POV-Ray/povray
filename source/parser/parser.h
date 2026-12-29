@@ -325,6 +325,8 @@ class Parser : public SceneTask
             SYM_TABLE *table;                               ///< table or dictionary the token references an element of
             SYM_ENTRY *entry;                               ///< symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none)
             POV_ARRAY *array;                               ///< array that DataPtr and NumberPtr lead into (`nullptr` if none)
+            SYM_ENTRY *heldEntry;                           ///< kept from being freed while the token waits to be read again, and is in use
+            POV_ARRAY *heldArray;                           ///< likewise
             bool is_array_elem          : 1;                ///< true if token is actually an array element reference
             bool is_mixed_array_elem    : 1;                ///< true if token is actually a mixed-type array element reference
             bool is_dictionary_elem     : 1;                ///< true if token is actually a dictionary element reference
@@ -488,6 +490,7 @@ class Parser : public SceneTask
         bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
         const char *Get_Token_String (TOKEN Token_Id);
         void Test_Redefine(TOKEN Previous, TOKEN *NumberPtr, void *Data, bool allow_redefine = true);
+        void Assign_LValue(const LValue& lvalue, TOKEN type, void *data);
         void Expectation_Error(const char *);
         void *Copy_Identifier(void *Data, int Type);
         TRANSFORM *Parse_Transform(TRANSFORM *Trans = nullptr);
@@ -526,6 +529,9 @@ class Parser : public SceneTask
         // tokenize.h/tokenize.cpp
         void Get_Token (void);
         void Unget_Token (void);
+        bool CurrentTokenRefersToValue() const;
+        void Hold_Waiting_Token_Value();
+        void Release_Held_Token_Value();
         void Read_String_Literal(void);
         void Where_Error (POVMSObjectPtr msg);
         void Where_Warning (POVMSObjectPtr msg);

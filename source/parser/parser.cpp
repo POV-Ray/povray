@@ -9146,7 +9146,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
 
             CASE (EMPTY_ARRAY_TOKEN)
                 POV_PARSER_ASSERT(Token.is_array_elem);
-                allow_redefine = true; // should actually be irrelevant downstream, thanks to Previous==EMPTY_ARRAY_TOKEN
+                allow_redefine = false; // another element may have set the array's type by the time this one gets its value
                 numberPtr = Token.NumberPtr;
                 dataPtr   = Token.DataPtr;
                 Previous  = Token.Token_Id;
@@ -9274,16 +9274,9 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         Promote_Express(expr,&terms,lvalues.size());
         for (int i = 0; i < lvalues.size(); ++i)
         {
-            numberPtr = lvalues[i].numberPtr;
-            dataPtr = lvalues[i].dataPtr;
-            Previous = lvalues[i].previous;
-            Temp_Entry = lvalues[i].symEntry;
-            allow_redefine = lvalues[i].allowRedefine;
-
-            *numberPtr = FLOAT_ID_TOKEN;
-            Test_Redefine(Previous, numberPtr, *dataPtr, allow_redefine);
-            *dataPtr = reinterpret_cast<void *>(Create_Float());
-            *(reinterpret_cast<DBL *>(*dataPtr)) = expr[i];
+            DBL *value = Create_Float();
+            *value = expr[i];
+            Assign_LValue(lvalues[i], FLOAT_ID_TOKEN, reinterpret_cast<void *>(value));
         }
     }
     else if (larrayDeclare)
@@ -9305,15 +9298,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             if (!a->HasElement(i))
                 Error ("cannot assign from partially uninitialized array");
 
-            numberPtr = lvalues[i].numberPtr;
-            dataPtr = lvalues[i].dataPtr;
-            Previous = lvalues[i].previous;
-            Temp_Entry = lvalues[i].symEntry;
-            allow_redefine = lvalues[i].allowRedefine;
-
-            *numberPtr = a->ElementType(i);
-            Test_Redefine(Previous, numberPtr, *dataPtr, allow_redefine);
-            *dataPtr = Copy_Identifier(a->DataPtrs[i], a->ElementType(i));
+            Assign_LValue(lvalues[i], a->ElementType(i), Copy_Identifier(a->DataPtrs[i], a->ElementType(i)));
         }
 
         Destroy_Entry (rvalue, false);
@@ -9326,19 +9311,23 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         }
         for (int i = 0; i < lvalues.size(); ++i)
         {
-            numberPtr = lvalues[i].numberPtr;
-            dataPtr = lvalues[i].dataPtr;
             Previous = lvalues[i].previous;
             Temp_Entry = lvalues[i].symEntry;
             allow_redefine = lvalues[i].allowRedefine;
             optional = lvalues[i].optional;
+            // The value is read to its end before it is stored, because reading it can run directives that give the
+            // target another value, or another type.
+            TOKEN newType = IDENTIFIER_TOKEN;
+            void *newData = nullptr;
 
             if (i > 0)
             {
                 GET (COMMA_TOKEN)
             }
             bool finalParameter = (i == lvalues.size()-1);
-            if (!Parse_RValue (Previous, numberPtr, dataPtr, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES))
+            if (Parse_RValue (Previous, &newType, &newData, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES))
+                Assign_LValue(lvalues[i], newType, newData);
+            else
             {
                 EXPECT_ONE
                     CASE (IDENTIFIER_TOKEN)
@@ -9399,6 +9388,28 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         Ok_To_Declare = false;
         ALLOW( SEMI_COLON_TOKEN );
         Ok_To_Declare = true;
+    }
+}
+
+/// Gives an lvalue its new value, and frees the old one by the type the lvalue has now (not when it was parsed).
+void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
+{
+    // To see where the value ends, the parser may have read one token too many, and that may refer to something that is
+    // freed here.
+    Hold_Waiting_Token_Value();
+
+    TOKEN previous = *lvalue.numberPtr;
+    *lvalue.numberPtr = type;
+    Test_Redefine(previous, lvalue.numberPtr, *lvalue.dataPtr, lvalue.allowRedefine);
+    *lvalue.dataPtr = data;
+
+    // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one.
+    if (Token.Unget_Token && CurrentTokenRefersToValue() && (Token.DataPtr == lvalue.dataPtr))
+    {
+        Token.Token_Id = Conversion_Util_Table[type];
+        Token.Function_Id = type;
+        Token.NumberPtr = lvalue.numberPtr;
+        Token.Data = data;
     }
 }
 
@@ -9823,7 +9834,10 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
             // anyway. However, allowing such code now would cause problems
             // implementing recursive functions in future versions!
             if (sym != nullptr)
+            {
+                sym->Token_Number = FUNCT_ID_TOKEN; // already now, so that a call of the function in its own body is recognized
                 Temp_Data  = reinterpret_cast<void *>(Parse_DeclareFunction(NumberPtr, sym->Token_Name, is_local));
+            }
             else
                 Temp_Data  = reinterpret_cast<void *>(Parse_DeclareFunction(NumberPtr, nullptr, is_local));
             Test_Redefine(Previous, NumberPtr, *DataPtr, false);
