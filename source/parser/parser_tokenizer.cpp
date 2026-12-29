@@ -164,6 +164,8 @@ void Parser::pre_init_tokenizer ()
     Parsing_Directive   = false;
     parseRawIdentifiers = false;
     parseOptionalRValue = false;
+    Allow_Identifier_In_Call = false;
+    Identifier_In_Call  = false;
     POV_EXPERIMENTAL_ASSERT(mSymbolStack.GetLocalTableIndex() == -1);
 
     // TODO - implement a mechanism to expose to user
