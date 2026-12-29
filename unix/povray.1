@@ -318,6 +318,13 @@ setting and the \fB[Permitted Paths]\fP list are read but not enforced, so
 or write. Do not rely on them to protect a machine from a scene file that is
 not trusted; use the means of the operating system for that, such as
 a separate user account, file permissions, a container or a virtual machine.
+.LP
+Whatever these settings say, \fBPOV\-Ray\fP does not write to settings files:
+neither a scene nor an output option can write to a file whose name ends in
+\fI.ini\fP or \fI.conf\fP, in upper or lower case, or to a file that settings
+have been read from. \fBCreate_Ini\fP can still write an INI file, but not
+\fIpovray.ini\fP. The \fB[Settings Files]\fP section of \fIpovray.conf\fP
+can switch this off. Shell\-out commands, if allowed, are not held back by it.
 
 .SH SEE ALSO
 kill(1) and Full documentation at:

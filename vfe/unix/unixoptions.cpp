@@ -97,6 +97,7 @@ namespace vfePlatform
         // Any restrictions must come from system or user configuration.
         m_file_io  = IO_UNSET;
         m_shellout = SHL_UNSET;
+        m_settings_access = SET_UNSET;
 
         // system configuration file
         m_conf    = "";
@@ -764,7 +765,7 @@ namespace vfePlatform
         bool            shellout_is_set;
         short           i;
 
-        typedef enum { NONE, FILE_IO, SHELLOUT, PERMITTED_PATHS, UNKNOWN } SectionVal;
+        typedef enum { NONE, FILE_IO, SHELLOUT, PERMITTED_PATHS, SETTINGS_FILES, UNKNOWN } SectionVal;
         SectionVal section;
         typedef struct Section { const char *label; const SectionVal value; } Section;
         const Section sections[] =
@@ -773,6 +774,7 @@ namespace vfePlatform
             { "[File I/O Security]", FILE_IO         },
             { "[Shellout Security]", SHELLOUT        },
             { "[Permitted Paths]"  , PERMITTED_PATHS },
+            { "[Settings Files]"   , SETTINGS_FILES  },
             { nullptr              , UNKNOWN         }   // sentinel
         };
 
@@ -802,6 +804,7 @@ namespace vfePlatform
         section = NONE;
         file_io = IO_UNSET;
         shellout = SHL_UNSET;
+        const bool system_protects_settings = user_mode && (m_settings_access == SET_PROTECTED);
 
 #ifdef UNIX_DEBUG
         cerr << "PARSE CONF '" << conf_name << "'" << endl;
@@ -1009,6 +1012,31 @@ namespace vfePlatform
                 gShelloutsPermittedFixThis = shellout == SHL_ALLOWED;
             }  // shellout security
 
+            // whether POV-Ray may write to settings files
+            else if(section == SETTINGS_FILES)
+            {
+                if(line == "protected")
+                    m_settings_access = SET_PROTECTED;
+                else if(line == "writable")
+                {
+                    if(system_protects_settings)
+                        fprintf(stderr,
+                            "%s: %s: %lu: "
+                            "the user setting '%s' for %s is less restrictive than "
+                            "the system setting in '%s': using system setting\n",
+                            PACKAGE, conf_name.c_str(), line_number,
+                            line.c_str(), sections[section].label, m_conf.c_str()
+                        );
+                    else
+                        m_settings_access = SET_WRITABLE;
+                }
+                else
+                    fprintf(stderr,
+                        "%s: %s: %lu: unknown '%s' setting for %s: ignored\n",
+                        PACKAGE, conf_name.c_str(), line_number, line.c_str(), sections[section].label
+                    );
+            }
+
             // permitted paths
             else if(section == PERMITTED_PATHS)
                 add_permitted_path(paths, line, conf_name, line_number);
@@ -1067,6 +1095,7 @@ namespace vfePlatform
             {
                 parse_conf_file(stream, m_sysconf, false);
                 m_conf = m_sysconf;
+                m_Session->AddSettingsFile(m_sysconf, true);
             }
             else
             {
@@ -1083,6 +1112,7 @@ namespace vfePlatform
             {
                 parse_conf_file(stream, m_userconf, true);
                 m_conf = m_userconf;
+                m_Session->AddSettingsFile(m_userconf, true);
             }
             else if (only_old_user_settings())
                 fprintf(stderr, "%s: there are no settings in %s; this beta version does not use those in %s/." PACKAGE "/" VERSION_BASE "\n",
@@ -1093,6 +1123,8 @@ namespace vfePlatform
                 perror(m_userconf.c_str());
             }
         }
+
+        m_Session->ProtectSettingsFiles(m_settings_access != SET_WRITABLE);
 
         // no file was read, disable I/O restrictions
         if(m_conf.length() == 0)

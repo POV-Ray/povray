@@ -92,6 +92,24 @@ extern POV_File_Extensions gPOV_File_Extensions[];
 extern const int gFile_Type_To_Mask[];
 
 int InferFileTypeFromExt(const pov_base::UCS2String& ext);
+
+/// What a file's name says about its use for settings; see @ref ClassifySettingsFileName().
+enum SettingsFileNameClass
+{
+    kSettingsFileName_None,     ///< Not a settings file by its name.
+    kSettingsFileName_Ini,      ///< An INI file, but not `povray.ini`.
+    kSettingsFileName_Reserved  ///< `povray.ini`, or any `.conf` file.
+};
+
+/// Tells from its name whether a file is one that POV-Ray takes settings from.
+///
+/// The case of the letters `A` to `Z` makes no difference, whatever the file system or the locale: a file written as
+/// `POVRAY.INI` on one system may be read as `povray.ini` on another.
+///
+/// @param  name    Name of the file, with or without a path, in the form handed to the operating system.
+///
+SettingsFileNameClass ClassifySettingsFileName(const std::string& name);
+
 IMemStream *Internal_Font_File(int font_id);
 
 /// @}

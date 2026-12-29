@@ -188,6 +188,31 @@ int InferFileTypeFromExt(const UCS2String& ext)
     return NO_FILE;
 }
 
+SettingsFileNameClass ClassifySettingsFileName(const std::string& name)
+{
+#ifdef _WIN32
+    const char* separators = "/\\:";
+#else
+    const char* separators = "/";
+#endif
+    std::string::size_type pos = name.find_last_of(separators);
+    std::string file = (pos == std::string::npos) ? name : name.substr(pos + 1);
+
+    // not tolower(), which follows the locale: in a Turkish one, `I` and `i` are not a pair
+    for (std::string::iterator i = file.begin(); i != file.end(); ++i)
+        if ((*i >= 'A') && (*i <= 'Z'))
+            *i += 'a' - 'A';
+
+    pos = file.rfind('.');
+    const std::string extension = (pos == std::string::npos) ? std::string() : file.substr(pos);
+
+    if ((extension == ".conf") || (file == "povray.ini"))
+        return kSettingsFileName_Reserved;
+    if (extension == ".ini")
+        return kSettingsFileName_Ini;
+    return kSettingsFileName_None;
+}
+
 /*****************************************************************************
 *
 * FUNCTION

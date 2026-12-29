@@ -47,6 +47,7 @@
 #include "base/configbase.h"
 #include "tests.h"
 
+#include "base/fileutil.h"
 #include "base/path.h"
 #include "base/pov_err.h"
 #include "base/stringutilities.h"
@@ -393,6 +394,45 @@ BOOST_AUTO_TEST_SUITE( PathClass )
         p.Clear();
         BOOST_CHECK(p.Empty());
         BOOST_CHECK_EQUAL(Narrow(p.GetFolder()), "");
+    }
+
+    // The names that count as settings files, which POV-Ray does not write to. The case of the letters makes no
+    // difference on any system.
+    BOOST_AUTO_TEST_CASE( SettingsFileNames )
+    {
+        const struct { const char *name; pov_base::SettingsFileNameClass expected; } cases[] =
+        {
+            { "povray.ini",             pov_base::kSettingsFileName_Reserved },
+            { "POVRAY.INI",             pov_base::kSettingsFileName_Reserved },
+            { "Povray.Ini",             pov_base::kSettingsFileName_Reserved },
+            { "/dir/povray.ini",        pov_base::kSettingsFileName_Reserved },
+            { "./povray.conf",          pov_base::kSettingsFileName_Reserved },
+            { "test.Conf",              pov_base::kSettingsFileName_Reserved },
+            { ".conf",                  pov_base::kSettingsFileName_Reserved },
+            { "Test.INI",               pov_base::kSettingsFileName_Ini },
+            { "Render.ini",             pov_base::kSettingsFileName_Ini },
+            { "/dir/mypovray.ini",      pov_base::kSettingsFileName_Ini },
+            { "/povray.ini/scene.ini",  pov_base::kSettingsFileName_Ini },
+            { "a.b.ini",                pov_base::kSettingsFileName_Ini },
+            { "",                       pov_base::kSettingsFileName_None },
+            { "ini",                    pov_base::kSettingsFileName_None },
+            { "scene.inc",              pov_base::kSettingsFileName_None },
+            { "povray.ini.txt",         pov_base::kSettingsFileName_None },
+            { "povray.init",            pov_base::kSettingsFileName_None },
+            { "x.config",               pov_base::kSettingsFileName_None },
+            { "/dir.ini/scene.txt",     pov_base::kSettingsFileName_None },
+            { "/dir.ini/scene",         pov_base::kSettingsFileName_None },
+            { "x.\xC4\xB0ni",         pov_base::kSettingsFileName_None },    // a Turkish capital I with a dot
+#ifdef _WIN32
+            { "C:\\dir\\POVRAY.INI",    pov_base::kSettingsFileName_Reserved },
+            { "C:povray.ini",           pov_base::kSettingsFileName_Reserved },
+#endif
+        };
+        for (const auto& c : cases)
+        {
+            BOOST_TEST_CONTEXT( "name: " << c.name )
+            BOOST_CHECK_EQUAL(int(pov_base::ClassifySettingsFileName(c.name)), int(c.expected));
+        }
     }
 
 BOOST_AUTO_TEST_SUITE_END()
