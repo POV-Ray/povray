@@ -613,7 +613,7 @@ SUBDIRS = source vfe platform unix tests
 EXTRA_DIST = \\
   bootstrap kde_install.sh \\
   doc icons include ini scenes scripts \\
-  povray.ini.in changes.txt revision.txt
+  povray.conf povray.ini.in changes.txt revision.txt
 
 # Additional files to clean with 'make distclean'.
 DISTCLEANFILES = \$(top_builddir)/povray.ini
@@ -636,11 +636,9 @@ nobase_povlib_SCRIPTS = `echo $scriptfiles`
 # Install documentation in povdocdir.
 povdoc_DATA = AUTHORS ChangeLog NEWS
 
-# Install configuration and INI files in povconfdir.
-dist_povconf_DATA = povray.conf
-povray.conf:
-
-povconf_DATA = povray.ini
+# Build the INI file. It is installed with povray.conf in install-data-local below, which keeps a copy of
+# files that have been edited.
+noinst_DATA = povray.ini
 povray.ini: \$(top_srcdir)/povray.ini.in Makefile
 	cat \$(top_srcdir)/povray.ini.in | sed "s,__POVLIBDIR__,\$(povlibdir),g" > \$(top_builddir)/povray.ini
 
@@ -656,11 +654,21 @@ dist-hook:
 	rm -f -r \`find \$(distdir) -name autom4te.cache\`
 	rm -f -r \`find \$(distdir) -name .libs\`
 
+# Shell commands for install-data-local: before the file \$\$f is installed as \$\$to, rename an existing \$\$to that
+# differs from it, to a name with the day of the install and, if that name is taken, a number.
+povbackup = \\
+  if test -f \$\$to && ! cmp -s \$\$f \$\$to; then \\
+    day=\`date +%Y%m%d\`; bak=\$\$to.\$\$day.bak; n=2; \\
+    while test -e \$\$bak; do bak=\$\$to.\$\$day-\$\$n.bak; n=\`expr \$\$n + 1\`; done; \\
+    echo "Renaming \$\$to to \`basename \$\$bak\`"; \\
+    mv -f \$\$to \$\$bak || exit 1; \\
+  fi
+
 # Manage various data files for 'make install'.
 # Creates an install.log file to record created folders and files.
 # Folder paths are prepended (using POSIX printf) to ease later removal in 'make uninstall'.
 # Don't be too verbose so as to easily spot possible problems.
-install-data-local:
+install-data-local: povray.ini
 	cat /dev/null > \$(povinstall);
 	@echo "Creating data directories..."; \\
 	list='\$(top_srcdir)/icons \$(top_srcdir)/include \$(top_srcdir)/ini \$(top_srcdir)/scenes'; \\
@@ -683,19 +691,24 @@ install-data-local:
 	for f in \$\$filelist ; do \\
 	  \$(INSTALL_DATA) \$(top_srcdir)/doc/\$\$f \$(DESTDIR)\$(povdocdir)/\$\$f && echo "\$(DESTDIR)\$(povdocdir)/\$\$f" >> \$(povinstall); \\
 	done
+	@echo "Copying system configuration and INI files..."; \\
+	\$(mkdir_p) \$(DESTDIR)\$(povconfdir) || exit 1; \\
+	for f in \$(top_srcdir)/povray.conf \$(top_builddir)/povray.ini ; do \\
+	  to=\$(DESTDIR)\$(povconfdir)/\`basename \$\$f\`; \\
+	  \$(povbackup); \\
+	  \$(INSTALL_DATA) \$\$f \$\$to || exit 1; \\
+	  echo "\$\$to" >> \$(povinstall); \\
+	done
 	@echo "Creating user directories..."; \\
 	for p in \$(povuser) \$(povconfuser) ; do \\
 	  \$(mkdir_p) \$\$p && chown \$(povowner) \$\$p && chgrp \$(povgroup) \$\$p && printf "%s\\n" "\$\$p" "\`cat \$(povinstall)\`" > \$(povinstall); \\
 	done
 	@echo "Copying user configuration and INI files..."; \\
-	for f in povray.conf povray.ini ; do \\
-	  if test -f \$(povconfuser)/\$\$f; then \\
-	    echo "Creating backup of \$(povconfuser)/\$\$f"; \\
-	    mv -f \$(povconfuser)/\$\$f \$(povconfuser)/\$\$f.bak; \\
-	  fi; \\
-	done; \\
-	\$(INSTALL_DATA) \$(top_srcdir)/povray.conf \$(povconfuser)/povray.conf && chown \$(povowner) \$(povconfuser)/povray.conf && chgrp \$(povgroup) \$(povconfuser)/povray.conf  && echo "\$(povconfuser)/povray.conf" >> \$(povinstall); \\
-	\$(INSTALL_DATA) \$(top_builddir)/povray.ini \$(povconfuser)/povray.ini && chown \$(povowner) \$(povconfuser)/povray.ini && chgrp \$(povgroup) \$(povconfuser)/povray.ini  && echo "\$(povconfuser)/povray.ini" >> \$(povinstall)
+	for f in \$(top_srcdir)/povray.conf \$(top_builddir)/povray.ini ; do \\
+	  to=\$(povconfuser)/\`basename \$\$f\`; \\
+	  \$(povbackup); \\
+	  \$(INSTALL_DATA) \$\$f \$\$to && chown \$(povowner) \$\$to && chgrp \$(povgroup) \$\$to && echo "\$\$to" >> \$(povinstall); \\
+	done
 	@old=\$(povuser)/@VERSION_BASE@; \\
 	if test "@VERSION_DIR@" != "@VERSION_BASE@"; then \\
 	  if test -f \$\$old/povray.ini || test -f \$\$old/povray.conf; then \\
@@ -723,6 +736,7 @@ uninstall-hook:
 	  "Removing all data unconditionally"; \\
 	  rm -f -r \$(DESTDIR)\$(povlibdir); \\
 	  rm -f -r \$(DESTDIR)\$(povdocdir); \\
+	  rm -f    \$(DESTDIR)\$(povconfdir)/povray.conf; \\
 	  rm -f    \$(DESTDIR)\$(povconfdir)/povray.ini; \\
 	  rmdir    \$(DESTDIR)\$(povconfdir); \\
 	  rmdir    \$(DESTDIR)\$(sysconfdir)/@PACKAGE@; \\
@@ -731,6 +745,9 @@ uninstall-hook:
 	  rmdir    \$(povconfuser); \\
 	  rmdir    \$(povuser); \\
 	fi; \\
+	for f in \$(DESTDIR)\$(povconfdir)/povray.*.bak \$(povconfuser)/povray.*.bak ; do \\
+	  if test -f \$\$f; then echo "Kept your earlier settings: \$\$f"; fi; \\
+	done; \\
 	echo "Uninstall finished"
 pbEOF
   ;;
