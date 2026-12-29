@@ -748,6 +748,24 @@ namespace vfePlatform
                     );
                 else if(i-begin)  // store given directory
                 {
+                    // `~/` and `~name/` stand for a home folder, as in an INI file. There are no other variables
+                    // here than the two of CanonicalizePath(): a user could widen the paths by setting one.
+                    const std::string::size_type slash = s.find('/', begin);
+                    if((s[begin] == '~') && (slash != std::string::npos) && (slash < std::string::size_type(i)))
+                    {
+                        const std::string user(s, begin + 1, slash - begin - 1);
+                        std::string home;
+                        if(!m_Session->GetHomeFolder(user, home))
+                        {
+                            fprintf(stderr,
+                                "%s: %s: %lu: ignored entry: no home folder is known for '%s'\n",
+                                PACKAGE, conf_name.c_str(), line_number, s.substr(begin, slash - begin).c_str()
+                            );
+                            return;
+                        }
+                        s.replace(begin, slash - begin, home);
+                        i += int(home.length()) - int(slash - begin);
+                    }
                     string directory = s.substr(begin, i-begin) + "/";
                     s = CanonicalizePath(directory);
 
