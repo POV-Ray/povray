@@ -38,6 +38,7 @@
 #include <cstring>
 
 #include <list>
+#include <map>
 
 #include "vfe.h"
 
@@ -360,6 +361,32 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
       pathlist.Append(attr);
     }
     ropts.Set (kPOVAttrib_LibraryPath, pathlist) ;
+  }
+
+  if (ropts.Exist (kPOVAttrib_Declare))
+  {
+    // as with other options, the last setting of a name counts. the scene keeps the first one it
+    // is given, so that a user's setting goes before the names the frontend adds later on, such
+    // as image_width; hence we have to drop all but the last here.
+    POVMS_List declares;
+    POVMS_List kept;
+    std::map<std::string, int> last;
+
+    ropts.Get (kPOVAttrib_Declare, declares) ;
+    for (int i = 1; i <= declares.GetListSize(); i++)
+    {
+      POVMS_Object declare;
+      declares.GetNth (i, declare);
+      last[declare.GetString (kPOVAttrib_Identifier)] = i;
+    }
+    for (int i = 1; i <= declares.GetListSize(); i++)
+    {
+      POVMS_Object declare;
+      declares.GetNth (i, declare);
+      if (last[declare.GetString (kPOVAttrib_Identifier)] == i)
+        kept.Append (declare);
+    }
+    ropts.Set (kPOVAttrib_Declare, kept) ;
   }
 
   if (ropts.TryGetBool(kPOVAttrib_RealTimeRaytracing, false) == true)
