@@ -153,14 +153,9 @@ bool vfeSession::CreateIniNamesFileInUse(const UCS2String& file) const
 {
   if (!m_ProtectSettingsFiles)
     return false;
-  const std::string name (UCS2toSysString (file));
-  std::vector<std::string> names (1, name);
-  GetFileAliases (name, names);
-  for (std::vector<std::string>::const_iterator i = names.begin(); i != names.end(); ++i)
-    if (ClassifySettingsFileName (*i) == kSettingsFileName_Reserved)
-      return false;
-  const SettingsFile *inUse = FindSettingsFileInUse (name);
-  return (inUse != nullptr) && (ClassifySettingsFileName (inUse->name) != kSettingsFileName_Reserved);
+  // (the permanent ones are the povray.conf files)
+  const SettingsFile *inUse = FindSettingsFileInUse (UCS2toSysString (file));
+  return (inUse != nullptr) && !inUse->permanent;
 }
 
 // Clears many of the internal state information held by VFE regarding

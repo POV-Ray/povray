@@ -1037,7 +1037,8 @@ namespace vfe
       // Returns true if `Create_Ini` names an INI file that has been read for
       // this render. A file that it has written names itself in this way, and has
       // to be usable for another render, so this is no error: the file is left as
-      // it is. False for povray.ini and .conf files, which are always refused.
+      // it is. That includes a povray.ini, which older versions let `Create_Ini`
+      // write. False for the povray.conf files, which are always refused.
       bool CreateIniNamesFileInUse(const UCS2String& file) const;
 
       // Adds a file to those that count as settings files whatever their names.
