@@ -1494,8 +1494,15 @@ void Poly::Compute_BBox()
 {
     Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2, BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);
 
-    if(!Clip.empty())
-        BBox = Clip[0]->BBox; // FIXME - does not seem to support more than one bounding object? [trf]
+    // An inverted clip object limits nothing (it cuts a hole), so its bounding box must not be used.
+    for (const ObjectPtr& clip : Clip)
+    {
+        if (!Test_Flag(clip, INVERTED_FLAG))
+        {
+            BBox = clip->BBox; // FIXME - only considers one clip object [trf]
+            break;
+        }
+    }
 }
 
 bool Poly::Intersect_BBox(BBoxDirection, const BBoxVector3d&, const BBoxVector3d&, BBoxScalar) const
