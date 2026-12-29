@@ -84,7 +84,21 @@ void PrintStatus (vfeSession *session)
 
 void ErrorExit(vfeSession *session)
 {
-  fprintf (stderr, "%s\n", session->GetErrorString());
+  // The messages still waiting say what is wrong and where, for example the file and the line of a mistake
+  // in an INI file. The error string alone does not.
+  const string error (session->GetErrorString());
+  bool printed = false;
+  vfeSession::MessageType type;
+  string str;
+
+  while (session->GetNextNonStatusMessage (type, str))
+  {
+    fprintf (stderr, "%s\n", str.c_str());
+    if (str == error)
+      printed = true;
+  }
+  if (!printed)
+    fprintf (stderr, "%s\n", error.c_str());
   session->Shutdown();
   delete session;
   exit (1);

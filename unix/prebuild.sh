@@ -54,6 +54,7 @@ eval `../tools/unix/get-source-version.sh ../source/base/version.h`
 pov_copyright="$POV_RAY_COPYRIGHT"
 pov_version_base="$POV_RAY_GENERATION"
 pov_version="$POV_RAY_FULL_VERSION"
+pov_version_dir="$POV_RAY_GENERATION$POV_RAY_BETA_SUFFIX"
 
 pov_config_bugreport="POV-Ray issue tracker at https://github.com/POV-Ray/povray/issues"
 
@@ -133,7 +134,7 @@ echo "make maintainer-clean" 1>&2  &&  make maintainer-clean 1>&2 ; \
   for file in \
     acinclude.m4 acx_pthread.m4 AUTHORS ChangeLog config/ configure.ac \
     COPYING INSTALL NEWS README icons/ include/ ini/ povray.1 povray.conf \
-    povray.ini.in scenes/ scripts/ VERSION
+    povray.ini.in scenes/ scripts/ VERSION VERSION_DIR
   do
     rm -r ../$file 2> /dev/null  &&  echo "Cleanup ../$file"
   done
@@ -379,6 +380,10 @@ echo "make maintainer-clean" 1>&2  &&  make maintainer-clean 1>&2 ; \
   echo "Create ../VERSION"
   echo "$pov_version" > ../VERSION  ||  echo "VERSION not created !"
 
+  # VERSION_DIR (names the folders, such as 3.8-beta for a beta and 3.8 for any other version)
+  echo "Create ../VERSION_DIR"
+  echo "$pov_version_dir" > ../VERSION_DIR  ||  echo "VERSION_DIR not created !"
+
   # icons/
   # don't copy the icons/source directory
   mkdir -p ../icons
@@ -592,11 +597,11 @@ case "$1" in
 # Please report bugs to $pov_config_bugreport
 
 # Directories.
-povlibdir = @datadir@/@PACKAGE@-@VERSION_BASE@
-povdocdir = @datadir@/doc/@PACKAGE@-@VERSION_BASE@
-povconfdir = @sysconfdir@/@PACKAGE@/@VERSION_BASE@
+povlibdir = @datadir@/@PACKAGE@-@VERSION_DIR@
+povdocdir = @datadir@/doc/@PACKAGE@-@VERSION_DIR@
+povconfdir = @sysconfdir@/@PACKAGE@/@VERSION_DIR@
 povuser = \$(HOME)/.@PACKAGE@
-povconfuser = \$(povuser)/@VERSION_BASE@
+povconfuser = \$(povuser)/@VERSION_DIR@
 povinstall = \$(top_builddir)/install.log
 povowner = @povowner@
 povgroup = @povgroup@
@@ -608,10 +613,10 @@ SUBDIRS = source vfe platform unix tests
 EXTRA_DIST = \\
   bootstrap kde_install.sh \\
   doc icons include ini scenes scripts \\
-  povray.ini.in changes.txt revision.txt
+  povray.conf povray.ini.in changes.txt revision.txt
 
 # Additional files to clean with 'make distclean'.
-DISTCLEANFILES = \$(top_builddir)/povray.ini
+DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini
 CONFIG_CLEAN_FILES = 
 
 # Build and run the unit tests (tests/source) for 'make unit-tests' and 'make check'.
@@ -631,13 +636,26 @@ nobase_povlib_SCRIPTS = `echo $scriptfiles`
 # Install documentation in povdocdir.
 povdoc_DATA = AUTHORS ChangeLog NEWS
 
-# Install configuration and INI files in povconfdir.
-dist_povconf_DATA = povray.conf
-povray.conf:
-
-povconf_DATA = povray.ini
-povray.ini:
+# Build the INI file. It is installed with povray.conf in install-data-local below, which keeps a copy of
+# files that have been edited.
+noinst_DATA = povray.ini povray-user.ini
+povray.ini: \$(top_srcdir)/povray.ini.in Makefile
 	cat \$(top_srcdir)/povray.ini.in | sed "s,__POVLIBDIR__,\$(povlibdir),g" > \$(top_builddir)/povray.ini
+
+# The user's own file is read after the system-wide one, so it starts with every setting commented out: a setting
+# in it would hide later changes to the system-wide file.
+povray-user.ini: povray.ini
+	{ echo "; YOUR OWN SETTINGS"; \\
+	  echo ";"; \\
+	  echo "; POV-Ray first reads the system-wide file"; \\
+	  echo ";   \$(povconfdir)/povray.ini"; \\
+	  echo "; then this one, and then a povray.ini in the current directory if there is one.  A setting"; \\
+	  echo "; in a later file replaces the same setting in an earlier one; a Library_Path is searched"; \\
+	  echo "; before those of the earlier files.  The settings below are those of the system-wide file,"; \\
+	  echo "; commented out.  Remove the semicolon in front of the ones you want to change."; \\
+	  echo ";"; \\
+	  sed 's/^\([^; ]\)/;\1/' \$(top_builddir)/povray.ini; \\
+	} > \$(top_builddir)/povray-user.ini
 
 # Install man page.
 dist_man_MANS = povray.1
@@ -651,11 +669,21 @@ dist-hook:
 	rm -f -r \`find \$(distdir) -name autom4te.cache\`
 	rm -f -r \`find \$(distdir) -name .libs\`
 
+# Shell commands for install-data-local: before the file \$\$f is installed as \$\$to, rename an existing \$\$to that
+# differs from it, to a name with the day of the install and, if that name is taken, a number.
+povbackup = \\
+  if test -f \$\$to && ! cmp -s \$\$f \$\$to; then \\
+    day=\`date +%Y%m%d\`; bak=\$\$to.\$\$day.bak; n=2; \\
+    while test -e \$\$bak; do bak=\$\$to.\$\$day-\$\$n.bak; n=\`expr \$\$n + 1\`; done; \\
+    echo "Renaming \$\$to to \`basename \$\$bak\`"; \\
+    mv -f \$\$to \$\$bak || exit 1; \\
+  fi
+
 # Manage various data files for 'make install'.
 # Creates an install.log file to record created folders and files.
 # Folder paths are prepended (using POSIX printf) to ease later removal in 'make uninstall'.
 # Don't be too verbose so as to easily spot possible problems.
-install-data-local:
+install-data-local: povray.ini povray-user.ini
 	cat /dev/null > \$(povinstall);
 	@echo "Creating data directories..."; \\
 	list='\$(top_srcdir)/icons \$(top_srcdir)/include \$(top_srcdir)/ini \$(top_srcdir)/scenes'; \\
@@ -678,25 +706,37 @@ install-data-local:
 	for f in \$\$filelist ; do \\
 	  \$(INSTALL_DATA) \$(top_srcdir)/doc/\$\$f \$(DESTDIR)\$(povdocdir)/\$\$f && echo "\$(DESTDIR)\$(povdocdir)/\$\$f" >> \$(povinstall); \\
 	done
+	@echo "Copying system configuration and INI files..."; \\
+	\$(mkdir_p) \$(DESTDIR)\$(povconfdir) || exit 1; \\
+	for f in \$(top_srcdir)/povray.conf \$(top_builddir)/povray.ini ; do \\
+	  to=\$(DESTDIR)\$(povconfdir)/\`basename \$\$f\`; \\
+	  \$(povbackup); \\
+	  \$(INSTALL_DATA) \$\$f \$\$to || exit 1; \\
+	  echo "\$\$to" >> \$(povinstall); \\
+	done
 	@echo "Creating user directories..."; \\
 	for p in \$(povuser) \$(povconfuser) ; do \\
 	  \$(mkdir_p) \$\$p && chown \$(povowner) \$\$p && chgrp \$(povgroup) \$\$p && printf "%s\\n" "\$\$p" "\`cat \$(povinstall)\`" > \$(povinstall); \\
 	done
 	@echo "Copying user configuration and INI files..."; \\
-	for f in povray.conf povray.ini ; do \\
-	  if test -f \$(povconfuser)/\$\$f; then \\
-	    echo "Creating backup of \$(povconfuser)/\$\$f"; \\
-	    mv -f \$(povconfuser)/\$\$f \$(povconfuser)/\$\$f.bak; \\
+	for f in \$(top_srcdir)/povray.conf \$(top_builddir)/povray-user.ini ; do \\
+	  to=\$(povconfuser)/\`basename \$\$f | sed s,-user,,\`; \\
+	  \$(povbackup); \\
+	  \$(INSTALL_DATA) \$\$f \$\$to && chown \$(povowner) \$\$to && chgrp \$(povgroup) \$\$to && echo "\$\$to" >> \$(povinstall); \\
+	done
+	@old=\$(povuser)/@VERSION_BASE@; \\
+	if test "@VERSION_DIR@" != "@VERSION_BASE@"; then \\
+	  if test -f \$\$old/povray.ini || test -f \$\$old/povray.conf; then \\
+	    echo "Your settings in \$\$old are not used by this beta version; copy what you need to \$(povconfuser)"; \\
 	  fi; \\
-	done; \\
-	\$(INSTALL_DATA) \$(top_srcdir)/povray.conf \$(povconfuser)/povray.conf && chown \$(povowner) \$(povconfuser)/povray.conf && chgrp \$(povgroup) \$(povconfuser)/povray.conf  && echo "\$(povconfuser)/povray.conf" >> \$(povinstall); \\
-	\$(INSTALL_DATA) \$(top_builddir)/povray.ini \$(povconfuser)/povray.ini && chown \$(povowner) \$(povconfuser)/povray.ini && chgrp \$(povgroup) \$(povconfuser)/povray.ini  && echo "\$(povconfuser)/povray.ini" >> \$(povinstall)
+	fi
 
 # Remove data, config, and empty folders for 'make uninstall'.
 # Use 'hook' instead of 'local' so as to properly remove *empty* folders (e.g. scripts).
-# The last echo prevents getting error from failed rmdir command.
+# Folders that are not empty stay, so rmdir may fail: BSD make runs these commands with "sh -e", hence the "set +e".
 uninstall-hook:
-	@if test -f \$(top_builddir)/install.log ; then \\
+	@set +e; \\
+	if test -f \$(top_builddir)/install.log ; then \\
 	  rmdir \$(DESTDIR)\$(povlibdir)/scripts; \\
 	  echo "Using install info from \$(top_builddir)/install.log"; \\
 	  echo "Removing data, documentation, and configuration files..."; \\
@@ -709,9 +749,10 @@ uninstall-hook:
 	  done; \\
 	  echo "Removing \$(top_builddir)/install.log" && rm -f \$(top_builddir)/install.log ; \\
 	else \\
-	  "Removing all data unconditionally"; \\
+	  echo "Removing all data unconditionally"; \\
 	  rm -f -r \$(DESTDIR)\$(povlibdir); \\
 	  rm -f -r \$(DESTDIR)\$(povdocdir); \\
+	  rm -f    \$(DESTDIR)\$(povconfdir)/povray.conf; \\
 	  rm -f    \$(DESTDIR)\$(povconfdir)/povray.ini; \\
 	  rmdir    \$(DESTDIR)\$(povconfdir); \\
 	  rmdir    \$(DESTDIR)\$(sysconfdir)/@PACKAGE@; \\
@@ -720,6 +761,9 @@ uninstall-hook:
 	  rmdir    \$(povconfuser); \\
 	  rmdir    \$(povuser); \\
 	fi; \\
+	for f in \$(DESTDIR)\$(povconfdir)/povray.*.bak \$(povconfuser)/povray.*.bak ; do \\
+	  if test -f \$\$f; then echo "Kept your earlier settings: \$\$f"; fi; \\
+	done; \\
 	echo "Uninstall finished"
 pbEOF
   ;;
@@ -1361,6 +1405,10 @@ noinst_LIBRARIES = libvfe.a
 libvfe_a_SOURCES = \\
   `echo $files`
 
+# The folder names in DEFS below are compiled into these two files, and make does not see a change of DEFS.
+# Compile them again after each run of configure, which may have been given another --prefix or --sysconfdir.
+unix/unixconsole.\$(OBJEXT) unix/unixoptions.\$(OBJEXT): Makefile
+
 cppflags_platformcpu = 
 if BUILD_x86
 cppflags_platformcpu += -I\$(top_srcdir)/platform/x86
@@ -1379,8 +1427,8 @@ AM_CPPFLAGS = \\
 # They cannot be placed in config.h since they indirectly rely on \$prefix.
 DEFS = \\
   @DEFS@ \\
-  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_BASE@\" \\
-  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_BASE@\" \\
+  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_DIR@\" \\
+  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_DIR@\" \\
   -DPOVCONFDIR_BACKWARD=\"@sysconfdir@\"
 pbEOF
   ;;
@@ -1471,8 +1519,8 @@ AM_CPPFLAGS = \\
 # They cannot be placed in config.h since they indirectly rely on \$prefix.
 DEFS = \\
   @DEFS@ \\
-  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_BASE@\" \\
-  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_BASE@\" \\
+  -DPOVLIBDIR=\"@datadir@/@PACKAGE@-@VERSION_DIR@\" \\
+  -DPOVCONFDIR=\"@sysconfdir@/@PACKAGE@/@VERSION_DIR@\" \\
   -DPOVCONFDIR_BACKWARD=\"@sysconfdir@\"
 pbEOF
   ;;

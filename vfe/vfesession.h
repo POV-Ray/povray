@@ -177,8 +177,16 @@ namespace vfe
       // an empty string). Return type is a const reference to a UCS2String.
       const UCS2String& GetSourceFile() const { return m_SourceFile; }
 
-      // Clears the list of INI files.
-      void ClearINIs() { m_IniFiles.clear() ; }
+      // Clears the list of INI files, that of the settings files included.
+      void ClearINIs() { m_IniFiles.clear() ; m_SettingsINIs.clear(); }
+
+      // Adds a settings file, such as a system-wide or a personal povray.ini.
+      // These are read before the files added with AddINI(), in the order in
+      // which they are added here. A setting in a later one replaces the same
+      // setting in an earlier one, and its library paths are searched before
+      // those of the earlier ones. The name is taken as it is: no extension is
+      // added to it, and it isn't looked for in the library paths.
+      void AddSettingsINI(const std::string& File) { m_SettingsINIs.push_back(ASCIItoUCS2String(File.c_str())); }
 
       // Adds the supplied std::string to the list of INI files to be read
       // prior to the start of the render. The files are processed in the
@@ -233,6 +241,7 @@ namespace vfe
     protected:
       int m_ThreadCount;
       UCS2StringVector m_IniFiles;
+      UCS2StringVector m_SettingsINIs;
       UCS2StringVector m_LibraryPaths;
       StringVector m_Commands;
       UCS2String m_SourceFile;
@@ -1003,6 +1012,51 @@ namespace vfe
       // implementation in vfe/win/vfeplatform.cpp).
       virtual bool TestAccessAllowed(const Path& file, bool isWrite) const { return true; }
 
+      // To be asked before anything is written to, created or deleted under a
+      // name that a scene or an option gives. Returns what TestAccessAllowed()
+      // says, except that a settings file is refused first by throwing a
+      // pov_base::Exception which says so: POV-Ray does not change its own
+      // configuration. That applies on all platforms and whether or not the I/O
+      // restrictions are in use. A settings file is one whose name ends in .ini
+      // or .conf, or one that has been read for this render (AddSettingsFile()),
+      // by whatever name or link it is reached.
+      //
+      // The file type POV_File_Text_INI stands for the file that `Create_Ini`
+      // writes. It may be an INI file, but not povray.ini, a .conf file or a file
+      // that has been read for this render.
+      bool TestWriteAllowed(const UCS2String& file, unsigned int fileType) const;
+
+      // Returns true if `Create_Ini` names an INI file that has been read for
+      // this render. A file that it has written names itself in this way, and has
+      // to be usable for another render, so this is no error: the file is left as
+      // it is. False for povray.ini and .conf files, which are always refused.
+      bool CreateIniNamesFileInUse(const UCS2String& file) const;
+
+      // Adds a file to those that count as settings files whatever their names.
+      // One read by the platform code when the program starts is `permanent`; the
+      // others are forgotten at the next call of SetOptions().
+      void AddSettingsFile(const std::string& name, bool permanent);
+
+      // Makes the messages that show the parser options list the files added by
+      // AddSettingsFile() as well, in that order. Off at first.
+      void ListSettingsFiles(bool on) { m_ListSettingsFiles = on; }
+
+      // Returns the names to be listed, or nullptr if they are not to be.
+      const std::vector<std::string> *GetListedSettingsFiles() const { return m_ListSettingsFiles ? &m_SettingsFileNames : nullptr; }
+
+      // Makes SetOptions() note each setting and where it was made, for display.
+      // It does everything else as usual, except that the file of `Create_Ini` is
+      // not written. Off at first.
+      void RecordOptions(bool on) { m_RecordOptions = on; }
+
+      // Returns what the last call of SetOptions() has noted, also if it failed.
+      const ProcessOptions::OptionRecords& GetOptionRecords() const { return m_OptionRecords; }
+
+      // Switches the protection of settings files off or on again; it is on at
+      // first. This is for the platform code to call as the user's configuration
+      // says. It must not be left to a scene, an INI file or the command line.
+      void ProtectSettingsFiles(bool on) { m_ProtectSettingsFiles = on; }
+
       // Lists the names of the entries of a local directory, not including `.`
       // and `..`. A directory that does not exist is listed as empty. Returns
       // false if the platform cannot list directories, or if the directory exists
@@ -1135,6 +1189,16 @@ namespace vfe
     protected:
       // All of the following are internal to vfe.
       virtual int SetOptionsInternal (vfeRenderOptions& opts);
+
+      // Appends the names by which the system knows the file that would be opened
+      // under the given name: where links lead to, for instance. The file need not
+      // exist. TestWriteAllowed() looks at each of them. The default adds none.
+      virtual void GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const { }
+
+      // Returns a text that is the same for all names of one file, hard links
+      // included, and different for different files; empty if there is no such file
+      // or if it isn't a regular one. The default always returns an empty text.
+      virtual std::string GetFileIdentity(const std::string& name) const { return std::string(); }
       virtual void SetFailed();
       virtual void SetSucceeded (bool ok);
       virtual void AdviseOutputFilename(const UCS2String& Filename);
@@ -1290,6 +1354,20 @@ namespace vfe
       IOPathVector m_ReadPaths;
       IOPathVector m_WritePaths;
       IOPathVector m_ExcludedPaths;
+
+      struct SettingsFile
+      {
+        std::string name;
+        std::string identity; // when it was read; an editor may have replaced the file since
+        bool permanent;
+      };
+      std::vector<SettingsFile> m_SettingsFiles;
+      const SettingsFile *FindSettingsFileInUse(const std::string& name) const;
+      std::vector<std::string> m_SettingsFileNames; // the same ones, for display
+      bool m_ListSettingsFiles;
+      bool m_RecordOptions;
+      ProcessOptions::OptionRecords m_OptionRecords;
+      bool m_ProtectSettingsFiles;
 
       VirtualFrontEnd *m_Frontend;
       State m_BackendState;

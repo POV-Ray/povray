@@ -176,6 +176,9 @@ class OTextStream
 
         virtual ~OTextStream();
 
+        OTextStream(const OTextStream&) = delete;
+        OTextStream& operator=(const OTextStream&) = delete;
+
         void putchar(int);
         void putraw(int);
         void printf(const char *, ...);
@@ -183,9 +186,25 @@ class OTextStream
 
         /// Formal name of the file, e.g. to be displayed in error messages.
         const UCS2 *name() const { return filename.c_str(); };
+    protected:
+        /// For a derived class that has no byte stream and overrides @ref Output().
+        OTextStream();
+
+        virtual void Output(const char *data, size_t size);
     private:
         OStream *stream;
         UCS2String filename;
+};
+
+/// Text output to a string in memory.
+class OStringTextStream final : public OTextStream
+{
+    public:
+        const std::string& str() const { return text; }
+    protected:
+        virtual void Output(const char *data, size_t size) override { text.append(data, size); }
+    private:
+        std::string text;
 };
 
 /// @}

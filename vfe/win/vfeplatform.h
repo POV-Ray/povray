@@ -130,6 +130,9 @@ namespace vfePlatform
       const FilenameSet& GetWriteFiles(void) const { return m_WriteFiles; }
 
     protected:
+      virtual void GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const;
+      virtual std::string GetFileIdentity(const std::string& name) const;
+
       virtual void WorkerThreadStartup();
       virtual void WorkerThreadShutdown();
 

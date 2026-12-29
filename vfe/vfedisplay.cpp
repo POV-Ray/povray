@@ -172,7 +172,7 @@ void vfeDisplay::InitialiseSharedBuffer()
   // VirtualFrontEnd::Start() has checked the name against the I/O restrictions
   // already, but check again right before the file is opened, as is done for
   // the output image, since the file system may have changed while parsing.
-  if (!m_Session->TestAccessAllowed(fileName, true))
+  if (!m_Session->TestWriteAllowed(fileName, POV_File_Unknown))
     throw POV_EXCEPTION(kCannotOpenFileErr, "IO Restrictions prohibit write access to '" + UCS2toASCIIString(fileName) + "'");
 
   std::unique_ptr<MappedFile> file(new MappedFile);

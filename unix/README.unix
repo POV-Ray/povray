@@ -67,16 +67,18 @@ INI files
 
    POV-Ray allows the use of INI files to store common configuration
    settings, such as the output format, image size, and library paths.
-   Upon startup, the UNIX version of POV-Ray will use the environment
-   variable POVINI to determine custom configuration information if
-   that environment variable is set.  Otherwise, it will look for the 
-   file "povray.ini" in the current directory.  If neither of these works,
-   then POV-Ray will try to read the user "povray.ini" file (located under
-   $HOME/.povray/3.6) or, otherwise, the system-level "povray.ini" (by
-   default in /usr/local/etc/povray/3.6).  If none of these work, for
-   backward compatibility with version 3.5 and earlier, POV-Ray finally
-   searches for INI files as "$HOME/.povrayrc" or otherwise a "povray.ini"
-   file in PREFIX/etc (where PREFIX is /usr/local by default).
+   Upon startup, the UNIX version of POV-Ray reads the system-level
+   "povray.ini" (by default in /usr/local/etc/povray/X.Y, where X.Y is the
+   version, such as 3.8, or 3.8-beta for a beta version), then the user
+   "povray.ini" file (located under $HOME/.povray/X.Y), and then the file
+   "povray.ini" in the current directory.  Any of them may be missing.  A
+   setting in a later file replaces the same setting in an earlier one.
+   If the environment variable POVINI is set, the file it names is read
+   instead of these three.  If there is none of these files, for backward
+   compatibility with version 3.5 and earlier, POV-Ray finally looks for a
+   "povray.ini" file in PREFIX/etc (where PREFIX is /usr/local by default).
+   To see which settings apply to a render, and which file each of them comes
+   from, add --print-effective-config to its options.
 
    The other INI files found under the ini/ directory, such as zipfli.ini
    and tgaflc.ini are of limited use under UNIX but are included as examples

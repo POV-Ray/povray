@@ -40,17 +40,33 @@
 #include "unixoptions.h"
 
 // C++ variants of C standard header files
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // C++ standard header files
+#include <algorithm>
 #include <fstream>
+#include <map>
+#include <set>
 
 // Boost header files
 #include <boost/format.hpp>
 #include <boost/lexical_cast.hpp>
 
 // Other library header files
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
+
+// POV-Ray header files (base module)
+#include "base/version.h"
+
+namespace pov_frontend
+{
+    extern struct ProcessOptions::INI_Parser_Table RenderOptions_INI_Table[];
+}
 
 namespace vfePlatform
 {
@@ -58,6 +74,17 @@ namespace vfePlatform
     using std::endl;
 
     extern bool gShelloutsPermittedFixThis;
+
+#if !defined(__EMSCRIPTEN__) // the web build has a file system of its own for each page, and no beta folder
+    // The build files get VERSION_DIR from `version.h` by way of `prebuild.sh`. If this fails, `version.h` has
+    // been changed since: run `prebuild.sh` and `configure` again.
+    static constexpr bool SameText(const char *a, const char *b)
+    {
+        return (*a == *b) && ((*a == '\0') || SameText(a + 1, b + 1));
+    }
+    static_assert(SameText(VERSION_DIR, POV_RAY_GENERATION POV_RAY_BETA_SUFFIX),
+                  "The folder name set by configure does not match the version in source/base/version.h.");
+#endif
 
     const UnixOptionsProcessor::Option_Info UnixOptionsProcessor::Standard_Options[] =
     {
@@ -67,6 +94,7 @@ namespace vfePlatform
         UnixOptionsProcessor::Option_Info("general", "version", "off", false, "--version|-version|--V", "", "display program version"),
         UnixOptionsProcessor::Option_Info("general", "generation", "off", false, "--generation", "", "display program generation (short version number)"),
         UnixOptionsProcessor::Option_Info("general", "benchmark", "off", false, "--benchmark|-benchmark", "", "run the standard POV-Ray benchmark"),
+        UnixOptionsProcessor::Option_Info("general", "print-effective-config", "off", false, "--print-effective-config", "", "show the settings for this render and where they come from, and do not render"),
         UnixOptionsProcessor::Option_Info("general", "write-includes", "", true, "--write-includes", "", "write the built-in standard include files to a directory (--write-includes=DIR)"),
         UnixOptionsProcessor::Option_Info("", "", "", false, "", "", "") // has to be last
     };
@@ -83,6 +111,8 @@ namespace vfePlatform
         // Any restrictions must come from system or user configuration.
         m_file_io  = IO_UNSET;
         m_shellout = SHL_UNSET;
+        m_settings_access = SET_UNSET;
+        m_default_library_path = false;
 
         // system configuration file
         m_conf    = "";
@@ -91,8 +121,8 @@ namespace vfePlatform
         // user configuration file
         if (m_home.length() > 0)
         {
-            m_user_dir = m_home + "/." PACKAGE "/" VERSION_BASE;
-            m_userconf = m_home + "/." PACKAGE "/" VERSION_BASE "/povray.conf";
+            m_user_dir = m_home + "/." PACKAGE "/" VERSION_DIR;
+            m_userconf = m_home + "/." PACKAGE "/" VERSION_DIR "/povray.conf";
         }
         else
         {
@@ -106,14 +136,9 @@ namespace vfePlatform
 
         // user ini file
         if (m_home.length() > 0)
-            m_userini = m_home + "/." PACKAGE "/" VERSION_BASE "/povray.ini";
+            m_userini = m_home + "/." PACKAGE "/" VERSION_DIR "/povray.ini";
         else
             m_userini = "";
-
-        if (m_home.length() > 0)
-            m_userini_old = m_home + "/.povrayrc";
-        else
-            m_userini_old = "";
 
 #ifdef UNIX_DEBUG
         cerr << "PATHS" << endl;
@@ -123,7 +148,6 @@ namespace vfePlatform
         cerr << "  SYSINI      = " << m_sysini << endl;
         cerr << "  SYSINI_OLD  = " << m_sysini_old << endl;
         cerr << "  USERINI     = " << m_userini << endl;
-        cerr << "  USERINI_OLD = " << m_userini_old << endl;
 #endif
 #if 0
         cerr << "--- tests ---" << endl;
@@ -293,7 +317,10 @@ namespace vfePlatform
             if (iter == m_user_options.end())
                 m_user_options.push_back(new_opt);
             else
+            {
                 (*iter).Value = (*iter_c).Value;
+                (*iter).Source = "povray.conf";
+            }
         }
 
         m_user_options.sort();
@@ -312,7 +339,10 @@ namespace vfePlatform
             {
                 char *tmp = std::getenv((*iter).EnvVariable.c_str());
                 if (tmp) // variable defined?
+                {
                     (*iter).Value = tmp;
+                    (*iter).Source = "environment variable " + (*iter).EnvVariable;
+                }
             }
 
             // command line options:
@@ -353,10 +383,12 @@ namespace vfePlatform
                             (arg.compare(0, iter_c->size(), *iter_c) == 0) && (arg[iter_c->size()] == '='))
                         {
                             (*iter).Value = arg.substr(iter_c->size() + 1);
+                            (*iter).Source = "command line";
                             remove_arg(&nargc, nargv, i);
                         }
                         else if (arg == (*iter_c))
                         {
+                            (*iter).Source = "command line";
                             if ((*iter).has_param)
                             {
                                 int j = i + 1;
@@ -750,7 +782,7 @@ namespace vfePlatform
         bool            shellout_is_set;
         short           i;
 
-        typedef enum { NONE, FILE_IO, SHELLOUT, PERMITTED_PATHS, UNKNOWN } SectionVal;
+        typedef enum { NONE, FILE_IO, SHELLOUT, PERMITTED_PATHS, SETTINGS_FILES, UNKNOWN } SectionVal;
         SectionVal section;
         typedef struct Section { const char *label; const SectionVal value; } Section;
         const Section sections[] =
@@ -759,6 +791,7 @@ namespace vfePlatform
             { "[File I/O Security]", FILE_IO         },
             { "[Shellout Security]", SHELLOUT        },
             { "[Permitted Paths]"  , PERMITTED_PATHS },
+            { "[Settings Files]"   , SETTINGS_FILES  },
             { nullptr              , UNKNOWN         }   // sentinel
         };
 
@@ -788,6 +821,7 @@ namespace vfePlatform
         section = NONE;
         file_io = IO_UNSET;
         shellout = SHL_UNSET;
+        const bool system_protects_settings = user_mode && (m_settings_access == SET_PROTECTED);
 
 #ifdef UNIX_DEBUG
         cerr << "PARSE CONF '" << conf_name << "'" << endl;
@@ -874,6 +908,7 @@ namespace vfePlatform
                 cerr << " Value: " << option_val << endl;
 #endif
                 m_custom_conf_options.push_back(Conf_Option(Custom_Section, option_name, option_val));
+                note_conf_setting(conf_name, "[" + Custom_Section + "] " + line);
             }
 
             // file I/O security
@@ -884,6 +919,7 @@ namespace vfePlatform
                     if(line != string(io_settings[i].label))
                         break;
                 file_io = io_settings[i].value;
+                note_conf_setting(conf_name, "File I/O Security = " + line, "not enforced in this version");
 
                 // multiple settings were found
                 if(file_io_is_set)
@@ -943,6 +979,9 @@ namespace vfePlatform
                     if(line == string(shl_settings[i].label))
                         break;
                 shellout = shl_settings[i].value;
+                note_conf_setting(conf_name, "Shellout Security = " + line,
+                                  (shellout == SHL_UNKNOWN) ? "not a known setting" :
+                                  (user_mode && (m_shellout == SHL_FORBIDDEN) && (shellout != SHL_FORBIDDEN)) ? "refused: the file above forbids it" : "");
 
                 // multiple settings were found
                 if(shellout_is_set)
@@ -995,9 +1034,41 @@ namespace vfePlatform
                 gShelloutsPermittedFixThis = shellout == SHL_ALLOWED;
             }  // shellout security
 
+            // whether POV-Ray may write to settings files
+            else if(section == SETTINGS_FILES)
+            {
+                note_conf_setting(conf_name, "Settings Files = " + line,
+                                  ((line != "protected") && (line != "writable")) ? "not a known setting" :
+                                  ((line == "writable") && system_protects_settings) ? "refused: the file above protects them" : "");
+
+                if(line == "protected")
+                    m_settings_access = SET_PROTECTED;
+                else if(line == "writable")
+                {
+                    if(system_protects_settings)
+                        fprintf(stderr,
+                            "%s: %s: %lu: "
+                            "the user setting '%s' for %s is less restrictive than "
+                            "the system setting in '%s': using system setting\n",
+                            PACKAGE, conf_name.c_str(), line_number,
+                            line.c_str(), sections[section].label, m_conf.c_str()
+                        );
+                    else
+                        m_settings_access = SET_WRITABLE;
+                }
+                else
+                    fprintf(stderr,
+                        "%s: %s: %lu: unknown '%s' setting for %s: ignored\n",
+                        PACKAGE, conf_name.c_str(), line_number, line.c_str(), sections[section].label
+                    );
+            }
+
             // permitted paths
             else if(section == PERMITTED_PATHS)
+            {
+                note_conf_setting(conf_name, "Permitted Paths: " + line, "not enforced in this version");
                 add_permitted_path(paths, line, conf_name, line_number);
+            }
 
         }  // Read file loop end
 
@@ -1046,40 +1117,54 @@ namespace vfePlatform
             m_Session->AddExcludedPath(m_user_dir);
 
         // read system configuration file
+        std::string reason;
         if(m_sysconf.length() != 0)
         {
-            std::ifstream stream ( m_sysconf.c_str() );
-            if ( stream.is_open() )
+            const SettingsFileState state = settings_file_state(m_sysconf, reason);
+            if (state == SETFILE_USABLE)
             {
+                std::ifstream stream ( m_sysconf.c_str() );
                 parse_conf_file(stream, m_sysconf, false);
                 m_conf = m_sysconf;
+                m_Session->AddSettingsFile(m_sysconf, true);
             }
+            else if (state == SETFILE_MISSING)
+                fprintf(stderr, "%s: cannot open the system configuration file %s: %s\n", PACKAGE, m_sysconf.c_str(), reason.c_str());
             else
-            {
-                fprintf(stderr, "%s: cannot open the system configuration file ", PACKAGE);
-                perror(m_sysconf.c_str());
-            }
+                m_conf_error = "cannot read the system configuration file " + m_sysconf + ": " + reason;
         }
 
         // read user configuration file
         if(m_userconf.length() != 0)
         {
-            std::ifstream stream ( m_userconf.c_str() );
-            if ( stream.is_open() )
+            const SettingsFileState state = settings_file_state(m_userconf, reason);
+            if (state == SETFILE_USABLE)
             {
+                std::ifstream stream ( m_userconf.c_str() );
                 parse_conf_file(stream, m_userconf, true);
                 m_conf = m_userconf;
+                m_Session->AddSettingsFile(m_userconf, true);
             }
-            else
+            else if (state == SETFILE_UNUSABLE)
             {
-                fprintf(stderr, "%s: cannot open the user configuration file ", PACKAGE);
-                perror(m_userconf.c_str());
+                if (m_conf_error.empty())
+                    m_conf_error = "cannot read the user configuration file " + m_userconf + ": " + reason;
             }
+            else if (only_old_user_settings())
+                fprintf(stderr, "%s: there are no settings in %s; this beta version does not use those in %s/." PACKAGE "/" VERSION_BASE "\n",
+                        PACKAGE, m_user_dir.c_str(), m_home.c_str());
+            else
+                fprintf(stderr, "%s: cannot open the user configuration file %s: %s\n", PACKAGE, m_userconf.c_str(), reason.c_str());
         }
+
+        m_Session->ProtectSettingsFiles(m_settings_access != SET_WRITABLE);
 
         // no file was read, disable I/O restrictions
         if(m_conf.length() == 0)
-            fprintf(stderr, "%s: I/O restrictions are disabled\n", PACKAGE);
+        {
+            if (m_conf_error.empty())
+                fprintf(stderr, "%s: I/O restrictions are disabled\n", PACKAGE);
+        }
 
         // if no paths specified, at least include POVLIBDIR and POVCONFDIR
         else if(m_permitted_paths.empty())
@@ -1104,6 +1189,18 @@ namespace vfePlatform
         }
     }
 
+    // Whether the user has settings in the folder of the final release, but none in the one a beta uses.
+    bool UnixOptionsProcessor::only_old_user_settings(void)
+    {
+        const string old_dir = m_home + "/." PACKAGE "/" VERSION_BASE;
+
+        if ((m_home.length() == 0) || (old_dir == m_user_dir))
+            return false;
+        if (file_exist(m_userconf) || file_exist(m_userini))
+            return false;
+        return file_exist(old_dir + "/povray.conf") || file_exist(old_dir + "/povray.ini");
+    }
+
     bool UnixOptionsProcessor::file_exist(const string &name)
     {
         FILE *file = fopen(name.c_str(), "r");
@@ -1116,62 +1213,314 @@ namespace vfePlatform
         return true;
     }
 
-    // based on v3.6 unix_process_povray_ini()
-    void UnixOptionsProcessor::Process_povray_ini(vfeRenderOptions &opts)
+    UnixOptionsProcessor::SettingsFileState UnixOptionsProcessor::settings_file_state(const std::string &name, std::string &reason)
     {
-        // try the file pointed to by POVINI
-        string povini;
-        char * povini_c = std::getenv("POVINI");
-        if (povini_c)
+        struct stat info;
+
+        reason.clear();
+        if (stat(name.c_str(), &info) != 0)
         {
-            povini = povini_c;
-            if (file_exist(povini))
+            const int error = errno;
+            reason = std::strerror(error);
+            if ((error == ENOENT) || (error == ENOTDIR))
             {
-                opts.AddINI(povini);
-                return;
+                // a link that leads nowhere is there, and whoever made it expects the settings to be used
+                if (lstat(name.c_str(), &info) != 0)
+                    return SETFILE_MISSING;
+                reason = "it is a link to a file that does not exist";
+                return SETFILE_UNUSABLE;
             }
-            else
+            return (error == EACCES) ? SETFILE_HIDDEN : SETFILE_UNUSABLE;
+        }
+        if (S_ISDIR(info.st_mode))
+        {
+            reason = std::strerror(EISDIR);
+            return SETFILE_UNUSABLE;
+        }
+        // (opening a pipe only to close it again would disturb it)
+        if (S_ISREG(info.st_mode))
+        {
+            const int file = open(name.c_str(), O_RDONLY);
+            if (file < 0)
             {
-                fprintf(stderr, "%s: POVINI environment: cannot open ", PACKAGE);
-                perror(povini.c_str());
+                reason = std::strerror(errno);
+                return SETFILE_UNUSABLE;
             }
+            close(file);
+        }
+        return SETFILE_USABLE;
+    }
+
+    // Whether to read a povray.ini file. If it is there but cannot be used, says so and sets `error`.
+    bool UnixOptionsProcessor::settings_file_wanted(const std::string &name, bool system_wide, bool &error)
+    {
+        std::string reason;
+
+        switch (settings_file_state(name, reason))
+        {
+            case SETFILE_USABLE:
+                return true;
+
+            case SETFILE_MISSING:
+                return false;
+
+            case SETFILE_HIDDEN:
+                if (!system_wide)
+                {
+                    // such as when a service is started with the home folder of another user
+                    fprintf(stderr, "%s: going on without %s, which may or may not exist: %s\n", PACKAGE, name.c_str(), reason.c_str());
+                    return false;
+                }
+                break;
+
+            case SETFILE_UNUSABLE:
+                break;
         }
 
-        // try any INI file in the current directory
-        povini = "./povray.ini";
-        if (file_exist(povini))
+        fprintf(stderr, "%s: cannot read the settings file %s: %s\n", PACKAGE, name.c_str(), reason.c_str());
+        error = true;
+        return false;
+    }
+
+    std::string UnixOptionsProcessor::settings_file_identity(const std::string &name)
+    {
+        struct stat info;
+
+        if (stat(name.c_str(), &info) != 0)
+            return name;
+        return std::to_string((unsigned long long)(info.st_dev)) + ":" + std::to_string((unsigned long long)(info.st_ino));
+    }
+
+    // based on v3.6 unix_process_povray_ini()
+    bool UnixOptionsProcessor::Process_povray_ini(vfeRenderOptions &opts)
+    {
+        m_Session->ListSettingsFiles(true);
+
+        // a povray.conf that cannot be read may hold restrictions
+        if (!m_conf_error.empty())
         {
-            opts.AddINI(povini);
-            return;
+            fprintf(stderr, "%s: %s\n", PACKAGE, m_conf_error.c_str());
+            return false;
         }
 
-        // try the user or system INI file
-        if ((m_home.length() != 0) && file_exist(m_userini))
+        // the file named by POVINI is used alone; set to nothing, it counts as not set
+        const char *povini = std::getenv("POVINI");
+        if ((povini != nullptr) && (*povini != '\0'))
         {
-            opts.AddINI(m_userini);
-            return;
-        }
-        if (file_exist(m_sysini))
-        {
-            opts.AddINI(m_sysini);
-            return;
-        }
-
-        // try older user or system INI files
-        if ((m_home.length() != 0) && file_exist(m_userini_old))
-        {
-            opts.AddINI(m_userini_old);
-            return;
-        }
-        if (file_exist(m_sysini_old))
-        {
-            opts.AddINI(m_sysini_old);
-            return;
+            std::string reason;
+            if (settings_file_state(povini, reason) != SETFILE_USABLE)
+            {
+                fprintf(stderr, "%s: cannot read the file named by the environment variable POVINI, %s: %s\n", PACKAGE, povini, reason.c_str());
+                return false;
+            }
+            opts.AddSettingsINI(povini);
+            return true;
         }
 
-        // warn that no INI file was found and add minimal library_path setting
-        fprintf(stderr, "%s: cannot open an INI file, adding default library path\n", PACKAGE);
-        opts.AddLibraryPath(string(POVLIBDIR "/include"));
+        // every file found is read, so that a later one need only have the settings that differ
+        std::vector<std::string> files;
+        bool error = false;
+
+        if (settings_file_wanted(m_sysini, true, error))
+            files.push_back(m_sysini);
+        if (!error && !m_userini.empty() && settings_file_wanted(m_userini, false, error))
+            files.push_back(m_userini);
+        if (!error && settings_file_wanted("./povray.ini", false, error))
+            files.push_back("./povray.ini");
+
+        // the system file of old versions, as a last resort
+        if (!error && files.empty() && settings_file_wanted(m_sysini_old, true, error))
+            files.push_back(m_sysini_old);
+
+        if (error)
+            return false;
+
+        for (std::vector<std::string>::size_type i = 0; i < files.size(); i++)
+        {
+            // one file by two names, such as in the current directory and the personal one, is read once, the last time
+            bool again = false;
+            for (std::vector<std::string>::size_type j = i + 1; j < files.size(); j++)
+                again = again || (settings_file_identity(files[i]) == settings_file_identity(files[j]));
+            if (!again)
+                opts.AddSettingsINI(files[i]);
+        }
+
+        if (files.empty())
+        {
+            // the personal file of version 3.5 and earlier
+            if (!m_userini.empty() && file_exist(m_home + "/.povrayrc"))
+                fprintf(stderr, "%s: %s/.povrayrc is no longer read; the file for your settings is %s\n", PACKAGE, m_home.c_str(), m_userini.c_str());
+
+            // warn that no INI file was found and add minimal library_path setting
+            fprintf(stderr, "%s: cannot open an INI file, adding default library path\n", PACKAGE);
+            opts.AddLibraryPath(std::string(POVLIBDIR "/include"));
+            m_default_library_path = true;
+        }
+        return true;
+    }
+
+    void UnixOptionsProcessor::note_conf_setting(const std::string &conf_name, const std::string &setting, const std::string &remark)
+    {
+        ConfNote note;
+        note.file = conf_name;
+        note.setting = setting;
+        note.remark = remark;
+        m_conf_notes.push_back(note);
+    }
+
+    // prints one line, with the remark, if any, in a column of its own
+    static void print_setting(POV_LONG line, const std::string &setting, const std::string &remark)
+    {
+        char number[32] = "";
+        if (line > 0)
+            snprintf(number, sizeof(number), "%5lld", (long long)line);
+        if (remark.empty())
+            printf("%5s  %s\n", number, setting.c_str());
+        else
+            printf("%5s  %-40s  (%s)\n", number, setting.c_str(), remark.c_str());
+    }
+
+    // what a setting replaces: the one of the same name, but a library path adds to the others
+    static std::string setting_key(const ProcessOptions::OptionRecord &record, size_t index)
+    {
+        if ((record.keyword == "Library_Path") || (record.keyword == "Include_Ini"))
+            return record.keyword + " " + std::to_string(index);
+        if (record.keyword == "Declare")
+            return record.keyword + " " + record.value.substr(0, record.value.find('='));
+        return record.keyword;
+    }
+
+    void UnixOptionsProcessor::PrintEffectiveConfig(vfeRenderOptions &opts, bool complete)
+    {
+        const ProcessOptions::OptionRecords &records = m_Session->GetOptionRecords();
+        const std::vector<std::string> *listed = m_Session->GetListedSettingsFiles();
+        std::map<std::string, size_t> last;
+        std::set<std::string> keywords;
+        std::vector<std::string> files; // the INI files in the order in which they were read; the empty name is the command line
+
+        for (size_t i = 0; i < records.size(); i++)
+        {
+            last[setting_key(records[i], i)] = i;
+            keywords.insert(records[i].keyword);
+        }
+
+        // the files that hold the restrictions
+        const std::string conf_files[] = { m_sysconf, m_userconf };
+        for (const std::string &conf : conf_files)
+        {
+            if ((listed == nullptr) || (std::find(listed->begin(), listed->end(), conf) == listed->end()))
+                continue;
+            printf("%s\n", conf.c_str());
+            bool any = false;
+            for (const ConfNote &note : m_conf_notes)
+            {
+                if (note.file != conf)
+                    continue;
+                print_setting(0, note.setting, note.remark);
+                any = true;
+            }
+            if (!any)
+                printf("       (no settings)\n");
+        }
+        printf("In force\n");
+        print_setting(0, std::string("Shell-out commands are ") + ((m_shellout == SHL_ALLOWED) ? "allowed" : "forbidden"), "");
+        print_setting(0, std::string("Settings files are ") + ((m_settings_access == SET_WRITABLE) ? "writable" : "protected"), "");
+
+        if (listed != nullptr)
+        {
+            for (const std::string &file : *listed)
+                if ((file != m_sysconf) && (file != m_userconf) && (std::find(files.begin(), files.end(), file) == files.end()))
+                    files.push_back(file);
+        }
+        files.push_back("");
+
+        for (const std::string &file : files)
+        {
+            if (file.empty())
+            {
+                // library paths that come neither from a file nor from an option; see also main()
+                const UCS2StringVector paths = opts.GetLibraryPaths();
+                for (size_t i = 0; i < paths.size(); i++)
+                {
+                    printf("%s\n", (m_default_library_path && (i == 0)) ? "Built in, as there is no povray.ini" : "Environment variable POVINC");
+                    print_setting(0, "Library_Path = \"" + UCS2toASCIIString(paths[i]) + "\"", "");
+                }
+            }
+
+            printf("%s\n", file.empty() ? "Command line" : file.c_str());
+            bool any = false;
+            for (size_t i = 0; i < records.size(); i++)
+            {
+                if (records[i].file != file)
+                    continue;
+                any = true;
+
+                std::string remark;
+                const ProcessOptions::OptionRecord &winner = records[last[setting_key(records[i], i)]];
+                if (&winner != &records[i])
+                {
+                    if (winner.file.empty())
+                        remark = file.empty() ? "replaced by a later option" : "replaced by the command line";
+                    else if (winner.file == file)
+                        remark = "replaced in line " + std::to_string((long long)winner.line);
+                    else
+                        remark = "replaced by " + winner.file + ", line " + std::to_string((long long)winner.line);
+                }
+                print_setting(records[i].line, records[i].keyword + " = " + records[i].value, remark);
+            }
+            if (!any)
+                printf("       (no settings)\n");
+        }
+
+        // options that only this platform has; those from povray.conf are shown above
+        bool heading = false;
+        for (const Option_Info &option : m_user_options)
+        {
+            if (option.Source.empty() || (option.Source == "povray.conf") || (option.Name == "print-effective-config"))
+                continue;
+            if (!heading)
+                printf("Options of the Unix version\n");
+            heading = true;
+            print_setting(0, "[" + option.Section + "] " + option.Name + " = " + option.Value, option.Source);
+        }
+
+        if (complete)
+        {
+            printf("Library paths, in the order in which they are searched\n");
+            bool any = false;
+            POVMS_Object &options = opts.GetOptions();
+            if (options.Exist(kPOVAttrib_LibraryPath))
+            {
+                POVMS_List paths;
+                options.Get(kPOVAttrib_LibraryPath, paths);
+                for (int i = 1; i <= paths.GetListSize(); i++)
+                {
+                    POVMS_Attribute path;
+                    paths.GetNth(i, path);
+                    printf("       %s\n", UCS2toASCIIString(path.GetUCS2String()).c_str());
+                    any = true;
+                }
+            }
+            if (!any)
+                printf("       (none)\n");
+        }
+
+        printf("Not set, so built in\n");
+        std::string text;
+        for (const ProcessOptions::INI_Parser_Table *option = pov_frontend::RenderOptions_INI_Table; option->keyword != nullptr; option++)
+        {
+            // (no longer used, or a second spelling)
+            if ((option->key == 0) || ((option->flags & kINIOptFlag_SuppressWrite) != 0) || (keywords.count(option->keyword) != 0))
+                continue;
+            if (text.size() + std::strlen(option->keyword) + 2 > 80)
+            {
+                printf("       %s\n", text.c_str());
+                text.clear();
+            }
+            text += (text.empty() ? "" : " ") + std::string(option->keyword);
+        }
+        if (!text.empty())
+            printf("       %s\n", text.c_str());
     }
 
 #if 0

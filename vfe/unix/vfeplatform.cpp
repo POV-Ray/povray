@@ -361,6 +361,42 @@ namespace vfePlatform
         return (false);
     }
 
+    /////////////////////////////////////////////////////////////////////////
+    // follows a symbolic link, also one to a file that does not exist (which
+    // would be created there). only the last part of the path matters here:
+    // links to folders do not change the name of the file.
+    void vfeUnixSession::GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const
+    {
+        const int maxLinks = 40; // more than that is a loop, which no system follows
+        std::string path(name);
+
+        for (int i = 0; i < maxLinks; i++)
+        {
+            std::vector<char> target(256);
+            ssize_t length;
+            while ((length = readlink(path.c_str(), target.data(), target.size())) == ssize_t(target.size()))
+                target.resize(target.size() * 2);
+            if (length <= 0) // not a link, or nothing there
+                return;
+
+            const std::string to(target.data(), length);
+            const std::string::size_type pos = path.rfind('/');
+            if ((to[0] == '/') || (pos == std::string::npos))
+                path = to;
+            else
+                path = path.substr(0, pos + 1) + to;
+            aliases.push_back(path);
+        }
+    }
+
+    std::string vfeUnixSession::GetFileIdentity(const std::string& name) const
+    {
+        struct stat info;
+        if ((stat(name.c_str(), &info) != 0) || !S_ISREG(info.st_mode))
+            return std::string();
+        return std::to_string((unsigned long long)(info.st_dev)) + ":" + std::to_string((unsigned long long)(info.st_ino));
+    }
+
     /////////////////////////////////////////////////////////////////////////////
     // Shellout support class (UnixShelloutProcessing)
     /////////////////////////////////////////////////////////////////////////////

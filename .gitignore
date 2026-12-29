@@ -175,6 +175,7 @@ $RECYCLE.BIN/
 /NEWS
 /README
 /VERSION
+/VERSION_DIR
 /aclocal.m4
 /bootstrap
 /configure
@@ -228,6 +229,7 @@ $RECYCLE.BIN/
 .dirstamp
 # Files created by make check
 /povray.ini
+/povray-user.ini
 /tests/povtests
 
 # ===========================

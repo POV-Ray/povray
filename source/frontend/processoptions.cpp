@@ -37,6 +37,7 @@
 #include "frontend/processoptions.h"
 
 #include <cstdio>
+#include <memory>
 
 #include "base/platformbase.h"
 
@@ -52,6 +53,8 @@ ProcessOptions::ProcessOptions(INI_Parser_Table *pit, Cmd_Parser_Table *pct)
 {
     parse_ini_table = pit;
     parse_cmd_table = pct;
+    option_records = nullptr;
+    current_file = nullptr;
 }
 
 ProcessOptions::~ProcessOptions()
@@ -61,12 +64,9 @@ ProcessOptions::~ProcessOptions()
 int ProcessOptions::ParseFile(const char *filespec, POVMSObjectPtr obj)
 {
     ITextStream *file = nullptr;
-    const char *currentsection = nullptr;
     char *sectionname = nullptr;
     char *filename = nullptr;
     int err = kNoErr;
-    POVMSObjectPtr section = nullptr;
-    int currentline = 1;
 
     // split the INI files specification into filename and optional section name
     err = Parse_INI_Specification(filespec, filename, sectionname);
@@ -82,6 +82,42 @@ int ProcessOptions::ParseFile(const char *filespec, POVMSObjectPtr obj)
     }
 
     if(err == kNoErr)
+        err = Parse_INI_File(file, filename, sectionname, obj);
+
+    if (filename != nullptr)
+        delete[] filename;
+
+    if (sectionname != nullptr)
+        delete[] sectionname;
+
+    if (file != nullptr)
+        delete file;
+
+    return err;
+}
+
+int ProcessOptions::ParseSettingsFile(const char *filename, POVMSObjectPtr obj)
+{
+    std::unique_ptr<ITextStream> file(OpenSettingsFile(filename));
+
+    if (file == nullptr)
+    {
+        ParseError("Cannot open INI file '%s'.", filename);
+        return kCannotOpenFileErr;
+    }
+    return Parse_INI_File(file.get(), filename, nullptr, obj);
+}
+
+int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, const char *sectionname, POVMSObjectPtr obj)
+{
+    const char *currentsection = nullptr;
+    int err = kNoErr;
+    POVMSObjectPtr section = nullptr;
+    int currentline = 1;
+    ITextStream *includingfile = current_file;
+
+    current_file = file;
+
     {
         int token = 0;
 
@@ -230,14 +266,7 @@ int ProcessOptions::ParseFile(const char *filespec, POVMSObjectPtr obj)
             delete[] currentsection;
     }
 
-    if (filename != nullptr)
-        delete[] filename;
-
-    if (sectionname != nullptr)
-        delete[] sectionname;
-
-    if (file != nullptr)
-        delete file;
+    current_file = includingfile;
 
     return err;
 }
@@ -1492,7 +1521,100 @@ char *ProcessOptions::Parse_CL_String(const char *&commandline, int endchr)
     return str;
 }
 
+void ProcessOptions::RecordOption(const std::string& keyword, const std::string& value)
+{
+    if (option_records == nullptr)
+        return;
+
+    OptionRecord record;
+    record.line = 0;
+    if (current_file != nullptr)
+    {
+        record.file = UCS2toASCIIString(current_file->name());
+        record.line = current_file->line();
+    }
+    record.keyword = keyword;
+    record.value = value;
+    option_records->push_back(record);
+}
+
+/// Records all settings an object holds, in the form in which they are written to an INI file.
+/// Those that this form does not show are recorded by the keyword and value given instead.
+void ProcessOptions::RecordSettings(POVMSObjectPtr obj, const std::string& keyword, const std::string& value)
+{
+    OStringTextStream output;
+    (void)WriteFile(&output, obj);
+    const std::string& text = output.str();
+
+    if (text.empty())
+        RecordOption(keyword, value);
+    for (std::string::size_type start = 0; start < text.size(); )
+    {
+        std::string::size_type end = text.find('\n', start);
+        if (end == std::string::npos)
+            end = text.size();
+        std::string line(text, start, end - start);
+        if (!line.empty() && (line[line.size() - 1] == '\r')) // (some platforms end their lines with two characters)
+            line.erase(line.size() - 1);
+        const std::string::size_type sign = line.find('=');
+        if (sign != std::string::npos)
+            RecordOption(line.substr(0, sign), line.substr(sign + 1));
+        start = end + 1;
+    }
+}
+
 int ProcessOptions::Process_INI_Option(INI_Parser_Table *option, char *param, POVMSObjectPtr obj)
+{
+    if (option_records == nullptr)
+        return Set_INI_Option(option, param, obj);
+
+    const std::string value(param); // (setting the option may change the parameter)
+
+    // the settings in the other file follow this one, and are recorded as they are made
+    if (option->key == kPOVAttrib_IncludeIni)
+    {
+        RecordOption(option->keyword, value);
+        return Set_INI_Option(option, param, obj);
+    }
+
+    int err = Set_INI_Option(option, param, obj);
+    if (err == kNoErr)
+    {
+        // set it once more, all by itself, to see what it does
+        POVMSObject single;
+        if (POVMSObject_New(&single, kPOVObjectClass_RenderOptions) == kNoErr)
+        {
+            std::vector<char> copy(value.c_str(), value.c_str() + value.size() + 1);
+            (void)Set_INI_Option(option, copy.data(), &single);
+            RecordSettings(&single, option->keyword, value);
+            (void)POVMSObject_Delete(&single);
+        }
+    }
+    return err;
+}
+
+int ProcessOptions::Process_Switch(Cmd_Parser_Table *option, char *param, POVMSObjectPtr obj, bool is_on)
+{
+    if (option_records == nullptr)
+        return Set_Switch(option, param, obj, is_on);
+
+    const std::string value(param);
+    int err = Set_Switch(option, param, obj, is_on);
+    if (err == kNoErr)
+    {
+        POVMSObject single;
+        if (POVMSObject_New(&single, kPOVObjectClass_RenderOptions) == kNoErr)
+        {
+            std::vector<char> copy(value.c_str(), value.c_str() + value.size() + 1);
+            (void)Set_Switch(option, copy.data(), &single, is_on);
+            RecordSettings(&single, std::string(is_on ? "+" : "-") + option->command, value);
+            (void)POVMSObject_Delete(&single);
+        }
+    }
+    return err;
+}
+
+int ProcessOptions::Set_INI_Option(INI_Parser_Table *option, char *param, POVMSObjectPtr obj)
 {
     double floatval = 0.0;
     int intval = 0;
@@ -1538,7 +1660,7 @@ int ProcessOptions::Process_INI_Option(INI_Parser_Table *option, char *param, PO
     return err;
 }
 
-int ProcessOptions::Process_Switch(Cmd_Parser_Table *option, char *param, POVMSObjectPtr obj, bool is_on)
+int ProcessOptions::Set_Switch(Cmd_Parser_Table *option, char *param, POVMSObjectPtr obj, bool is_on)
 {
     double floatval = 0.0;
     int intval = 0;

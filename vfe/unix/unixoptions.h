@@ -56,11 +56,11 @@ using boost::to_lower_copy;
  * These constants don't have to be in config.h .
  */
 #ifndef POVLIBDIR
-# define POVLIBDIR  "/usr/local/share/" PACKAGE "-" VERSION_BASE
+# define POVLIBDIR  "/usr/local/share/" PACKAGE "-" VERSION_DIR
 #endif
 
 #ifndef POVCONFDIR
-# define POVCONFDIR  "/usr/local/etc/" PACKAGE "/" VERSION_BASE
+# define POVCONFDIR  "/usr/local/etc/" PACKAGE "/" VERSION_DIR
 #endif
 
 #ifndef POVCONFDIR_BACKWARD
@@ -138,6 +138,7 @@ namespace vfePlatform
          */
         enum FileIO {IO_UNSET, IO_NONE, IO_READONLY, IO_RESTRICTED, IO_UNKNOWN};
         enum ShellOut {SHL_UNSET, SHL_ALLOWED, SHL_FORBIDDEN, SHL_UNKNOWN};
+        enum SettingsAccess {SET_UNSET, SET_PROTECTED, SET_WRITABLE};
 
         /// permission path for IO restrictions settings
         struct UnixPath
@@ -180,6 +181,7 @@ namespace vfePlatform
             string CmdOption;
             string EnvVariable;
             string Comment;
+            std::string Source; // where the value comes from, for display; empty if it is the default
             bool has_param;
 
             Option_Info(const string &Sect ,
@@ -289,9 +291,30 @@ namespace vfePlatform
 
         /**
              Search for povray.ini at standard locations
-             and add it to opts.
+             and add those found to opts: the system-wide file,
+             the personal one and the one in the current
+             directory, in this order, so that the settings in
+             a later one count.  If the environment variable
+             POVINI is set, the file it names is used instead.
+
+             @returns false if one of these files or a
+             povray.conf file is there but cannot be read.  A
+             message has been printed, and nothing should be
+             rendered: settings that the user or the
+             administrator relies on would be missing.
         */
-        void Process_povray_ini(vfeRenderOptions &opts);
+        bool Process_povray_ini(vfeRenderOptions &opts);
+
+        /**
+             Prints the settings that apply to a render, and
+             where each of them comes from, to stdout.  To be
+             used after vfeSession::SetOptions(), with
+             vfeSession::RecordOptions() switched on.
+
+             @param opts The options given to SetOptions()
+             @param complete Whether SetOptions() succeeded
+        */
+        void PrintEffectiveConfig(vfeRenderOptions &opts, bool complete);
 
         /**
              Print all currrently registered command line
@@ -333,7 +356,21 @@ namespace vfePlatform
         void process_povray_conf(void);
         void remove_arg(int *argc, char *argv[], int index);
         void free_argv_copy(void);
+        bool only_old_user_settings(void);
         bool file_exist(const string &name);
+        void note_conf_setting(const std::string &conf_name, const std::string &setting, const std::string &remark = std::string());
+
+        /// What can be said about a settings file before it is read.
+        enum SettingsFileState
+        {
+            SETFILE_USABLE,
+            SETFILE_MISSING,
+            SETFILE_HIDDEN,     ///< A folder above cannot be searched, so nobody knows whether the file is there.
+            SETFILE_UNUSABLE    ///< It is there, but cannot be read.
+        };
+        SettingsFileState settings_file_state(const std::string &name, std::string &reason);
+        bool settings_file_wanted(const std::string &name, bool system_wide, bool &error);
+        std::string settings_file_identity(const std::string &name);
 
         vfeSession *m_Session;
         string  m_home;
@@ -341,10 +378,20 @@ namespace vfePlatform
         string  m_sysconf;                // system conf filename
         string  m_userconf;               // user conf filename
         string  m_conf;                   // selected conf file
+        std::string m_conf_error;         // what is wrong with a conf file, reported when settings are needed
+        bool m_default_library_path;      // whether the library path was added for want of any INI file
+
+        /// A line of a povray.conf file as shown by PrintEffectiveConfig()
+        struct ConfNote
+        {
+            std::string file, setting, remark;
+        };
+        std::vector<ConfNote> m_conf_notes;
         string  m_sysini, m_sysini_old;   // system ini filename
-        string  m_userini, m_userini_old; // user ini filename
+        string  m_userini;                // user ini filename
         FileIO  m_file_io;
         ShellOut m_shellout;
+        SettingsAccess m_settings_access; // whether POV-Ray may write to settings files; as set by the system file, then as in force
         list<UnixPath> m_permitted_paths;
         list<Conf_Option> m_custom_conf_options;
         list<Option_Info> m_user_options;

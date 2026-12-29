@@ -60,6 +60,7 @@ class ProcessRenderOptions : public ProcessOptions
         virtual int ProcessUnknownString(char *, POVMSObjectPtr);
 
         virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr);
+        virtual ITextStream *OpenSettingsFile(const char *);
         virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr);
 
         ITextStream *OpenINIFileStream(const char *, unsigned int, POVMSObjectPtr);

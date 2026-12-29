@@ -42,6 +42,11 @@
 #include <windows.h>
 #include <winioctl.h>
 
+// (sdkddkver.h, which windows.h includes, sets _WIN32_WINNT if the project does not)
+#if !defined(_WIN32_WINNT) || (_WIN32_WINNT < 0x0600)
+#error "vfeplatform.cpp needs GetFinalPathNameByHandle: set _WIN32_WINNT and WINVER to 0x0600 or later in the project settings, as in vfewin.vcxproj"
+#endif
+
 #include "vfe.h"
 
 #include <boost/algorithm/string.hpp>
@@ -375,6 +380,106 @@ namespace vfePlatform
       if (StrCompareIC(fc[i], pc[i]) == false)
         return (false) ;
     return (fc.size() == pc.size() ? true : recursive);
+  }
+
+  /////////////////////////////////////////////////////////////////////////
+  // removes what Windows ignores or takes for something other than the name
+  // of the file: a stream (name.ini:stream), trailing dots and spaces.
+  static std::string PlainFileName (const std::string& path)
+  {
+    std::string result (path);
+    const std::string::size_type file = result.find_last_of ("\\/");
+    const std::string::size_type stream = result.find (':', (file == std::string::npos) ? 0 : file);
+    if ((stream != std::string::npos) && (stream > 1)) // (C: is a drive)
+      result.erase (stream);
+    result.erase (result.find_last_not_of (". ") + 1);
+    return result;
+  }
+
+  // opens a file just to ask about it, which needs no access rights to its content
+  static HANDLE OpenForQuery (const std::string& name)
+  {
+    return CreateFileA (name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  }
+
+  // returns where a symbolic link leads, or an empty text if the file is not one. a link to a file that does
+  // not exist cannot be followed by opening it, but writing to it would create that file.
+  static std::wstring LinkTarget (const std::wstring& name)
+  {
+    const HANDLE link = CreateFileW (name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (link == INVALID_HANDLE_VALUE)
+      return std::wstring();
+    std::vector<char> data (MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
+    DWORD size = 0;
+    const BOOL ok = DeviceIoControl (link, FSCTL_GET_REPARSE_POINT, nullptr, 0, data.data(), DWORD(data.size()), &size, nullptr);
+    CloseHandle (link);
+
+    // this is a REPARSE_DATA_BUFFER, which only the driver kit declares: at 0 the kind of link, at 8 and 10 the
+    // offset and length in bytes of the name it leads to, and the names from 20 on
+    const size_t names = 20;
+    DWORD tag = 0;
+    WORD offset = 0, length = 0;
+    if (!ok || (size < names))
+      return std::wstring();
+    memcpy (&tag, &data[0], sizeof (tag));
+    memcpy (&offset, &data[8], sizeof (offset));
+    memcpy (&length, &data[10], sizeof (length));
+    if ((tag != IO_REPARSE_TAG_SYMLINK) || (length < sizeof (wchar_t)) || (names + offset + length > size))
+      return std::wstring();
+    std::wstring target (length / sizeof (wchar_t), L'\0');
+    memcpy (&target[0], &data[names + offset], target.size() * sizeof (wchar_t));
+
+    // a full name has the prefix of the system's own names; any other is seen from the drive or folder of the link
+    if (target.compare (0, 4, L"\\??\\") == 0)
+      return ((target.size() > 5) && (target[5] == L':')) ? target.substr (4) : L"\\\\?\\" + target.substr (4);
+    if (target[0] == L'\\')
+      return name.substr (0, 2) + target;
+    return name.substr (0, name.find_last_of (L"\\/") + 1) + target;
+  }
+
+  void vfeWinSession::GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const
+  {
+    std::vector<char> buf (32768);
+
+    const DWORD length = GetFullPathNameA (name.c_str(), DWORD(buf.size()), buf.data(), nullptr);
+    const std::string plain (PlainFileName (((length > 0) && (length < buf.size())) ? std::string (buf.data(), length) : name));
+    aliases.push_back (plain);
+
+    // an existing file may also have been given by its short name or through a link; the system knows its
+    // real name.
+    const HANDLE file = OpenForQuery (plain);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+      const int maxLinks = 40; // more than that is a loop
+      std::wstring link (plain.size() + 1, L'\0');
+      link.resize (MultiByteToWideChar (CP_ACP, 0, plain.c_str(), int(plain.size()), &link[0], int(link.size())));
+      for (int i = 0; (i < maxLinks) && !(link = LinkTarget (link)).empty(); i++)
+      {
+        const int targetLength = WideCharToMultiByte (CP_ACP, 0, link.c_str(), int(link.size()), buf.data(), int(buf.size()), nullptr, nullptr);
+        aliases.push_back (PlainFileName (std::string (buf.data(), targetLength)));
+      }
+      return;
+    }
+    const DWORD finalLength = GetFinalPathNameByHandleA (file, buf.data(), DWORD(buf.size()), 0);
+    if ((finalLength > 0) && (finalLength < buf.size()))
+      aliases.push_back (PlainFileName (std::string (buf.data(), finalLength)));
+    CloseHandle (file);
+  }
+
+  std::string vfeWinSession::GetFileIdentity(const std::string& name) const
+  {
+    std::string result;
+    const HANDLE file = OpenForQuery (name);
+    if (file == INVALID_HANDLE_VALUE)
+      return result;
+    BY_HANDLE_FILE_INFORMATION info;
+    if ((GetFileType (file) == FILE_TYPE_DISK) && GetFileInformationByHandle (file, &info) &&
+        ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0))
+      result = std::to_string (info.dwVolumeSerialNumber) + ":" + std::to_string (info.nFileIndexHigh) + ":" + std::to_string (info.nFileIndexLow);
+    CloseHandle (file);
+    return result;
   }
 
   /////////////////////////////////////////////////////////////////////////

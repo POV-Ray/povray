@@ -30,7 +30,7 @@ or for a better explanation of the meaning of the
 command\-line and INI file options, please consult the online documentation
 at http://wiki.povray.org/content/Documentation:Contents or the documentation
 capture that should accompany all versions of \fBPOV\-Ray\fP. The documentation
-is installed in PREFIX/share/doc/povray-3.8, where PREFIX is /usr/local
+is installed in PREFIX/share/doc/povray-3.8 (povray-3.8-beta for a beta version), where PREFIX is /usr/local
 by default, or a path specified when configuring the source package for
 compilation and installation.
 .LP
@@ -284,18 +284,35 @@ Write the stream to the console and/or the specified file.  The streams are
 
 .SH FILES
 .LP
-\fBPOV\-Ray\fP for UNIX allows a \fIpovray.ini\fP file in the current
-directory to override the individual setting in
-\fI$HOME/.povray/3.8/povray.ini\fP.
-\fBPOV\-Ray\fP looks for initial configuration information, like the
-Library_Path settings, which gives the location for the standard include
-files, first in the environment variable \fI$POVINI\fP, then in
-\fI./povray.ini\fP, then in \fI$HOME/.povray/3.8/povray.ini\fP, then in
-\fIPREFIX/etc/povray/3.8/povray.ini\fP. The PREFIX directory can be changed
+\fBPOV\-Ray\fP reads its initial configuration information, like the image
+size or the Library_Path settings, which give the location of include files,
+from up to three files, in this order: \fIPREFIX/etc/povray/3.8/povray.ini\fP
+for all users, \fI$HOME/.povray/3.8/povray.ini\fP for your own settings, and
+\fI./povray.ini\fP in the current directory. Each of them needs to have only
+the settings that differ from those before it: a setting in a later file
+replaces the same setting in an earlier one, and its library paths are searched
+first. INI files and options on the command line come after all of them.
+The PREFIX directory can be changed
 at compile\-time using the \-\-prefix option of the configure script.
+.LP
+If the environment variable \fI$POVINI\fP is set, the file it names is read
+instead of these three. Set it to \fI./povray.ini\fP to use that file alone, or to
+\fI/dev/null\fP to use none.
+.LP
+The files that were read are listed under "Settings files" at the start of a render.
+With the option \fB\-\-print\-effective\-config\fP, \fBPOV\-Ray\fP shows the settings
+for a render instead of starting it: those of each file, those of the command line,
+which of them are replaced by a later one, and which options are not set anywhere.
+.LP
+.LP
+A file that is there but cannot be read, or has a mistake in it, stops the program,
+and so does a \fI$POVINI\fP file that does not exist.
+.LP
+A beta version uses folders named \fI3.8-beta\fP instead of \fI3.8\fP, both here and for
+the files described below, so that it does not share settings with the final release.
 For backward compatibility with \fBPOV\-Ray\fP version 3.5 and earlier,
-the \fI$HOME/.povrayrc\fP and \fI$PREFIX/etc/povray.ini\fP files are also
-searched for when none of the above files were found.
+\fIPREFIX/etc/povray.ini\fP is read when none of the above files were found.
+The \fI$HOME/.povrayrc\fP file of these versions is no longer read.
 .LP
 Since version 3.5 \fBPOV\-Ray\fP features an I/O Restriction mechanism.
 I/O Restrictions attempt to at least partially protect a machine running
@@ -316,6 +333,14 @@ setting and the \fB[Permitted Paths]\fP list are read but not enforced, so
 or write. Do not rely on them to protect a machine from a scene file that is
 not trusted; use the means of the operating system for that, such as
 a separate user account, file permissions, a container or a virtual machine.
+.LP
+Whatever these settings say, \fBPOV\-Ray\fP does not write to settings files:
+neither a scene nor an output option can write to a file whose name ends in
+\fI.ini\fP or \fI.conf\fP, in upper or lower case, or to a file that settings
+have been read from. \fBCreate_Ini\fP can still write an INI file, but not
+\fIpovray.ini\fP, and it leaves an INI file that is in use for the render as it
+is. The \fB[Settings Files]\fP section of \fIpovray.conf\fP
+can switch this off. Shell\-out commands, if allowed, are not held back by it.
 
 .SH SEE ALSO
 kill(1) and Full documentation at:

@@ -49,6 +49,12 @@ AC_INIT([POV-Ray], m4_normalize(m4_include([VERSION])), [unix-bugreports-2011@po
 VERSION_BASE=`echo $PACKAGE_VERSION | sed 's,\([[0-9]]*.[[0-9]]*\).*,\1,g'`
 AC_SUBST([VERSION_BASE])
 AC_DEFINE_UNQUOTED([VERSION_BASE], ["$VERSION_BASE"], [Base version number of package.])
+
+# The file VERSION_DIR names the folders for settings and data: MAJOR.MINOR, or MAJOR.MINOR-beta for a beta,
+# so that a beta and the final release keep apart
+VERSION_DIR="m4_normalize(m4_include([VERSION_DIR]))"
+AC_SUBST([VERSION_DIR])
+AC_DEFINE_UNQUOTED([VERSION_DIR], ["$VERSION_DIR"], [Version as used in the names of the settings and data folders.])
 AC_CONFIG_AUX_DIR([unix/config])
 AC_CONFIG_HEADERS([unix/config.h])
 AC_CONFIG_SRCDIR([unix/disp_text.cpp])
@@ -1336,12 +1342,12 @@ Type 'make install' to install $PACKAGE_NAME on your system.
 
 The $PACKAGE_NAME components will be installed in the following directories:
   Program (executable):       ${povbindir}
-  System configuration files: ${povsysconfdir}/$PACKAGE/$VERSION_BASE
-  User configuration files:   ${HOME}/.$PACKAGE/$VERSION_BASE
-  Standard include files:     ${povdatadir}/$PACKAGE-$VERSION_BASE/include
-  Standard INI files:         ${povdatadir}/$PACKAGE-$VERSION_BASE/ini
-  Standard demo scene files:  ${povdatadir}/$PACKAGE-$VERSION_BASE/scenes
-  Documentation (text, HTML): ${povdatadir}/doc/$PACKAGE-$VERSION_BASE
+  System configuration files: ${povsysconfdir}/$PACKAGE/$VERSION_DIR
+  User configuration files:   ${HOME}/.$PACKAGE/$VERSION_DIR
+  Standard include files:     ${povdatadir}/$PACKAGE-$VERSION_DIR/include
+  Standard INI files:         ${povdatadir}/$PACKAGE-$VERSION_DIR/ini
+  Standard demo scene files:  ${povdatadir}/$PACKAGE-$VERSION_DIR/scenes
+  Documentation (text, HTML): ${povdatadir}/doc/$PACKAGE-$VERSION_DIR
   Unix man page:              ${povmandir}
 ===============================================================================
 ])
