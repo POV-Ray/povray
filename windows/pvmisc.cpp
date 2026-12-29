@@ -128,6 +128,7 @@ extern bool                                 HideRenderWithMain ;
 extern bool                                 RenderwinIsChild ;
 extern bool                                 IsW95UserInterface ;
 extern bool                                 use_16bit_editor ;
+extern bool                                 newVersionPending ;
 extern bool                                 system_noactive ;
 extern bool                                 IsWin32 ;
 extern bool                                 one_instance ;
@@ -631,7 +632,8 @@ void write_INI_settings (bool noreset)
   PutHKCU("General", "LastRenderPath", lastRenderPath) ;
   PutHKCU("General", "LastQueuePath", lastQueuePath) ;
   PutHKCU("General", "SecondaryINISection", SecondaryRenderIniFileSection) ;
-  PutHKCU("General", VERSIONVAL, POV_RAY_VERSION) ;
+  if (!newVersionPending)
+    PutHKCU("General", VERSIONVAL, POV_RAY_VERSION) ;
   PutHKCU("Sounds", "RenderCompleteSoundEnabled", render_complete_sound_enabled) ;
   PutHKCU("Sounds", "ParseErrorSoundEnabled", parse_error_sound_enabled) ;
   PutHKCU("Sounds", "RenderErrorSoundEnabled", render_error_sound_enabled) ;
@@ -725,8 +727,9 @@ void cloneOldIni(string oldPath, string newPath)
   string                    line;
   string                    oldPathLC = boost::to_lower_copy(oldPath);
   const string              keepSections("general^toolbar^mainwindow^renderwindow^renderer^lastrender^dontshowagain^editor^");
-  const string              skipEntries("runcount^itsabouttime^commandline^version^backgroundcolour^textcolour^"
-                                        "tilebackground^bigsplash^savesettingsonexit^");
+  // the colors of the message window belong together, so either all of them are taken over or none
+  const string              skipEntries("runcount^itsabouttime^commandline^version^backgroundcolour^textcolour^warningcolour^"
+                                        "errorcolour^tilebackground^bigsplash^savesettingsonexit^");
   std::ifstream             inF;
   map<string, bool>         hadSection;
 

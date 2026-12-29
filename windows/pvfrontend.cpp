@@ -60,6 +60,7 @@ namespace povwin
   extern bool           ErrorOccurred;
   extern bool           ErrorNotified;
   extern bool           no_shell_outs;
+  extern bool           no_shellout_wait;
   extern bool           system_noactive;
   extern string         ErrorMessage ;
   extern string         ErrorFilename ;
@@ -411,6 +412,13 @@ bool MinimizeShellouts(void)
 bool ShelloutsPermitted(void)
 {
   return !no_shell_outs;
+}
+
+// Render > Animation > No Shellout Wait: a shell-out program is started and left to run
+// on its own, and the render goes on at once
+bool NoShelloutWait(void)
+{
+  return no_shellout_wait;
 }
 
 }

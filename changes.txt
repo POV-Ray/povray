@@ -24,8 +24,8 @@ Notes:
   For example, to read <42765ef3$1@news.povray.org>, visit:
   http://news.povray.org/42765ef3$1@news.povray.org
 ------------------------------------------------------------------------------
-Detailed changelog information is available in the file `revision.txt`, which
-should be located in the same directory as this file is.
+Detailed changelog information up to mid-2021 is available in the file
+`revision.txt`, which comes with the source code.
 ------------------------------------------------------------------------------
 
 
@@ -60,6 +60,35 @@ Changed Behaviour
     render succeeded and non-zero otherwise (it used to be 0 always), no
     message box is shown for a render that fails to start, and the internal
     editor is not loaded.
+
+  - POV-Ray for Windows: this list is now part of the program, and the first
+    time a new version is started, the editor shows the list of that version.
+    Until now it opened whatever `changes.txt` and `revision.txt` were in the
+    POV-Ray folder in `Documents`, which for a beta could be those of v3.7.
+    Like the standard include files that are built in, the list has a name of
+    its own, `<builtin>/changes.txt`. It cannot be changed, but it can be
+    saved under another name. `Changes in This Version` in the Help menu
+    opens it at any time.
+
+    A file named on the command line, as by a double-click on a scene, is now
+    in front of the list, not behind it. A start that renders something from
+    the command line does not show the list, and leaves it for the next one.
+
+  - POV-Ray for Windows: the first time a new version is started, the
+    `changes.txt` and `revision.txt` of earlier versions are taken out of the
+    editor's lists of open and recent files. These lists are taken over from
+    the version before, so the two files used to be opened by every version
+    that followed. The files themselves are left alone. `revision.txt`, which
+    is no longer kept up to date, is not installed any more.
+
+  - POV-Ray for Windows: a new version leaves the colours of the message
+    window and its background as the user has set them. Until now each new
+    version set them back to fixed values at its first start.
+
+  - POV-Ray for Windows: the About box no longer opens by itself every 14
+    days. It waited for a click, also in front of a render started from the
+    command line (`/RENDER`, `/EXIT`), which did not begin until somebody had
+    closed the box.
 
   - Area light sizes below 1, or too large to be handled, are now reported as
     parse errors. Previously only a size of zero was rejected.
@@ -232,6 +261,11 @@ Changed Behaviour
     highlights under front light look the same. `phong` with `metallic` is
     unchanged. This came in with Fresnel highlights in v3.7.1-beta.1 and was
     not listed here until now.
+
+  - In a shell-out command, `%s` is the scene's name without its extension
+    again (`scene` where 3.7 and the 3.8 betas gave `scene.pov`), as
+    documented and as up to version 3.6. A command line that relies on the
+    extension being there needs changing.
 
 
 New Features
@@ -934,6 +968,61 @@ Miscellaneous:
     photons are now kept, clamped at that brightness. A scene tuned in v3.7
     around the missing light will be brighter in its caustics. Fixed in
     v3.7.1-beta.1; not listed here until now.
+
+  - POV-Ray for Windows: resting the mouse pointer on a long message in the
+    status bar, such as the warning about a scene whose `#version` is not its
+    first statement, wrote past the end of a buffer and could crash the
+    program later on.
+
+  - POV-Ray for Windows: selecting a render region with the mouse could crash
+    if the render window was replaced while the "Render region" message box
+    was open, e.g. by an automatic render from the file queue.
+
+  - POV-Ray for Windows: selecting a large number of files at once in the
+    "Add to Queue" dialog or the editor's "Open" dialog silently did nothing.
+    More files can now be selected, and a selection that is still too large
+    is reported.
+
+  - POV-Ray for Windows: starting a render while the preview of the previous
+    render was still open could occasionally crash, because the old preview
+    was cleared after the new render had already begun to take it over.
+
+  - POV-Ray for Windows: an over-long switch, file name after `/EDIT` or
+    `/RENDER`, or list of options on the command line wrote past the end of
+    a buffer and could crash the program as it started. Each is now refused
+    with a message saying what was too long.
+
+  - POV-Ray for Windows: with "Keep Single Instance" on, starting a second
+    copy with `/RENDER` and a file whose full name is 260 characters or more
+    made the running copy write past the end of a buffer. Such a name is now
+    refused with a message.
+
+  - POV-Ray for Windows: the "No Shellout Wait" option (Render menu,
+    Animation) works again. With it on, a shell-out program is started and
+    left to run, and the render goes on at once; a return action then sees a
+    result of zero, so that a plain action is never taken and a negated one
+    always. Since version 3.7 the option could be ticked but had no effect.
+
+  - Windows: a shell-out program is again given its command line as written,
+    as up to version 3.6. Its parameters arrive in order as its arguments, and
+    a program named without a folder or an extension is found the way Windows
+    finds any command. In 3.7 and the 3.8 betas the first parameter was lost,
+    and the program had to be named with its full path and extension. A line
+    written around that, with the program named twice, now gives the program
+    its own name as an extra first argument.
+
+  - In a shell-out command, `%s` is the scene's name without path and
+    extension again, as the documentation says and as up to version 3.6. In
+    3.7 and the 3.8 betas it carried the extension, so that
+    `Post_Frame_Command=convert %s.tga` asked for `scene.pov.tga`. A command
+    written around that, expecting `scene.pov` from `%s`, now gets `scene`.
+
+  - Windows: a shell-out whose program could not be started now says so, once,
+    as a warning that names the phase, the program and the reason Windows
+    gives, e.g. "Could not run the pre-scene shell-out 'tga2gif': The system
+    cannot find the file specified." Previously the render went on without a
+    message, or, where a return action was set, showed only that action's
+    message, as if the program had run.
 
 
 Other Noteworthy

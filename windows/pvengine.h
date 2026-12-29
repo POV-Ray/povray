@@ -128,6 +128,9 @@
   #define VERSIONVAL            POVWIN_BETA_PREFIX "VersionNo32"
 #endif
 
+// the list of changes that is built into the program (see registerChangesFile in pvengine.cpp)
+#define CHANGESFILE             "<builtin>/changes.txt"
+
 // ----------------------------------------------------------------------
 // message definitions used to be here but have been moved to pvedit.h.
 // ----------------------------------------------------------------------
@@ -280,7 +283,7 @@ extern HINSTANCE        hInstance;
 void ShowIsPaused(void);
 void SetCaption (LPCSTR str) ;
 void debug_output (const char *format, ...) ;
-void PovMessageBox (const char *message, char *title) ;
+void PovMessageBox (const char *message, char *title, UINT icon = MB_ICONEXCLAMATION) ;
 int initialise_message_display (void) ;
 void erase_display_window (HDC hdc, int xoffset, int yoffset) ;
 void paint_display_window (HDC hdc) ;
@@ -405,7 +408,7 @@ unsigned get_tab_index (HWND hwnd, void *editor) ;
 char *preparse_commandline (char *s) ;
 char *preparse_instance_commandline (char *s) ;
 void add_edit_file (char *file);
-char *extract_file (char *filename, char *s);
+char *extract_file (char *filename, size_t size, char *s);
 int need_hscroll (void) ;
 HWND create_rebar (HWND hwndParent) ;
 HWND CreateStatusbar (HWND hwndParent) ;

@@ -47,6 +47,7 @@
 
 #include "frontend/animationprocessing.h"
 #include "frontend/imageprocessing.h"
+#include "base/fileinputoutput.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -643,8 +644,14 @@ bool VirtualFrontEnd::Start(POVMS_Object& opts)
   m_PostPauseState = kReady;
   renderFrontend.StartJob();
 
+  // a shell-out's %s is the scene's name without path or extension: the file name less its
+  // last extension (my.scene.pov gives my.scene); a name that is only an extension (.pov)
+  // stays as it is
   Path ip (m_Session->GetInputFilename());
-  shelloutProcessing.reset(m_Session->CreateShelloutProcessing(opts, UCS2toASCIIString(ip.GetFile()), m_Session->GetRenderWidth(), m_Session->GetRenderHeight())) ;
+  UCS2String sceneName (GetFileName (ip));
+  if (sceneName.empty())
+    sceneName = ip.GetFile();
+  shelloutProcessing.reset(m_Session->CreateShelloutProcessing(opts, UCS2toASCIIString(sceneName), m_Session->GetRenderWidth(), m_Session->GetRenderHeight())) ;
   shelloutProcessing->SetCancelMessage("Render halted because the %1% shell-out ('%6%') requested POV-Ray to %5%.");
   shelloutProcessing->SetSkipMessage("The %1% shell-out ('%3%') requested POV-Ray to %2%.");
 

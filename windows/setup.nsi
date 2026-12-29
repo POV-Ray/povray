@@ -46,7 +46,6 @@
 #
 #   ./agpl-3.0.txt
 #   ./changes.txt
-#   ./revision.txt
 #   ./core
 #     ./core/bin
 #     ./core/help
@@ -78,7 +77,6 @@
 #
 #   ./agpl-3.0.txt       copied from distribution/
 #   ./changes.txt        copied from the top-level of the source tree
-#   ./revision.txt       copied from the top-level of the source tree
 #
 #   ./core/help/         copied from distribution/platform-specific/windows/help/
 #   ./core/sounds/       copied from distribution/platform-specific/windows/sounds/
@@ -214,7 +212,6 @@ Section -Main SEC0000
     SetOutPath "$BinDir"
     SetOverwrite on
     File ${INSTROOT}\agpl-3.0.txt
-    File ${INSTROOT}\revision.txt
     File ${INSTROOT}\changes.txt
     File /r ${INSTROOT}\Core\*
     WriteRegStr HKCU "${REGKEY}\Components" Main 1
@@ -224,7 +221,6 @@ Section "User Files" SEC0001
     SetOutPath "$DocDir"
     SetOverwrite on
     File ${INSTROOT}\agpl-3.0.txt
-    File ${INSTROOT}\revision.txt
     File ${INSTROOT}\changes.txt
     File /r ${INSTROOT}\User\*
     WriteRegStr HKCU "${REGKEY}\Components" "User Files" 1
@@ -242,7 +238,6 @@ Section -post SEC0002
     CreateShortcut "$SMPROGRAMS\$StartMenuGroup\License.lnk" "$BinDir\agpl-3.0.txt"
     CreateShortcut "$SMPROGRAMS\$StartMenuGroup\Documentation.lnk" "$BinDir\help\${MYHELPFILE}"
     CreateShortcut "$SMPROGRAMS\$StartMenuGroup\Release Notes.lnk" "$DocDir\changes.txt"
-    CreateShortcut "$SMPROGRAMS\$StartMenuGroup\Change List.lnk" "$DocDir\revision.txt"
     CreateShortcut "$SMPROGRAMS\$StartMenuGroup\Sample Scenes.lnk" "$DocDir\Scenes"
     CreateShortcut "$SMPROGRAMS\$StartMenuGroup\Scene Previews.lnk" "$DocDir\Scenes\index.htm"
     CreateShortcut "$Desktop\${MYABBREV} ${VERSIONSTR}.lnk" "$BinDir\bin\$TargetEXE"

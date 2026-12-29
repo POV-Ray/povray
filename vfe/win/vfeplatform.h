@@ -48,11 +48,16 @@ namespace vfePlatform
   class WinShelloutProcessing: public pov_frontend::ShelloutProcessing
   {
   public:
-    WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height);
+    // session: where a program that could not be started is reported (may be null)
+    WinShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height, vfeSession *session = nullptr);
     virtual ~WinShelloutProcessing();
 
     virtual int ProcessID(void);
     virtual bool ShelloutsSupported(void) { return true; }
+
+    // notes which event is being handled, so that a program that cannot be started is
+    // reported with its phase
+    virtual bool ProcessEvent(shelloutEvent event);
 
   protected:
     virtual bool ExecuteCommand(const string& cmd, const string& params);
@@ -64,6 +69,9 @@ namespace vfePlatform
     virtual bool ExtractCommand(const string& src, string& command, string& parameters) const;
 
     bool m_ProcessRunning;
+    // true when the last command was started with No Shellout Wait on: its handles were
+    // closed at once, and CollectCommand reports it once as a command that returned 0
+    bool m_ProcessLetGo;
     string m_Command;
     string m_Params;
     void *m_ProcessHandle;
@@ -71,6 +79,14 @@ namespace vfePlatform
     unsigned long m_ExitCode;
     unsigned long m_LastError;
     unsigned long m_ProcessId;
+
+    // the session, and the event ProcessEvent is handling (m_InProcessEvent true while it does)
+    vfeSession *m_Session;
+    shelloutEvent m_Event;
+    bool m_InProcessEvent;
+
+    // the warning that the program of the current command could not be started
+    void ReportStartFailure(void);
 
   private:
     WinShelloutProcessing();
@@ -97,7 +113,7 @@ namespace vfePlatform
       virtual bool TestAccessAllowed(const Path& file, bool isWrite) const;
       virtual bool ListDirectory(const UCS2String& dir, vector<UCS2String>& names) const;
       virtual bool ImageOutputToStdoutSupported(void) const { return m_OptimizeForConsoleOutput; }
-      virtual ShelloutProcessing *CreateShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height) { return new WinShelloutProcessing(opts, scene, width, height); }
+      virtual ShelloutProcessing *CreateShelloutProcessing(POVMS_Object& opts, const string& scene, unsigned int width, unsigned int height) { return new WinShelloutProcessing(opts, scene, width, height, this); }
 
       virtual void Clear(bool Notify = true);
 
@@ -105,6 +121,11 @@ namespace vfePlatform
       virtual bool Pause();
       virtual bool Resume();
 
+      ///////////////////////////////////////////////////////////////////////
+      // the files read and written by the current render. TestAccessAllowed
+      // adds to them from every thread that opens a file and from the worker
+      // thread, under m_FilesMutex. GetReadFiles and GetWriteFiles return the
+      // sets themselves and are only safe to use once the render has stopped.
       const FilenameSet& GetReadFiles(void) const { return m_ReadFiles; }
       const FilenameSet& GetWriteFiles(void) const { return m_WriteFiles; }
 
@@ -142,6 +163,8 @@ namespace vfePlatform
       mutable vector<string> m_TempFilenames;
       mutable FilenameSet m_ReadFiles;
       mutable FilenameSet m_WriteFiles;
+      // guards m_ReadFiles and m_WriteFiles
+      mutable boost::mutex m_FilesMutex;
   } ;
 
   ///////////////////////////////////////////////////////////////////////
