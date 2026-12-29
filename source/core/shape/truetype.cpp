@@ -2500,7 +2500,7 @@ end_curve_test:
 
 int TrueType::solve_quad(double *x, double *y, double mindist, DBL maxdist) const
 {
-    double d, t, a, b, c, q;
+    double d, a, b, c, q, r, root[2];
 
     a = x[0];
     b = -x[1];
@@ -2528,13 +2528,28 @@ int TrueType::solve_quad(double *x, double *y, double mindist, DBL maxdist) cons
         return 0;
 
     d = sqrt(d);
-    t = 2.0 * a;
-    q = (b + d) / t;
+
+    // A curve that is an even slope in this direction has a == 0, but often for rounding only. So we must not subtract two
+    // numbers here that are nearly the same, as in (b - d) / (2 * a): that would leave nothing of the root we want.
+    if (b < 0.0)
+    {
+        r = 0.5 * (b - d);
+        root[0] = c / r;
+        root[1] = r / a;
+    }
+    else
+    {
+        r = 0.5 * (b + d);
+        root[0] = r / a;
+        root[1] = c / r;
+    }
+
+    q = root[0];
 
     if (q >= mindist && q <= maxdist)
     {
         y[0] = q;
-        q = (b - d) / t;
+        q = root[1];
 
         if (q >= mindist && q <= maxdist)
         {
@@ -2545,7 +2560,7 @@ int TrueType::solve_quad(double *x, double *y, double mindist, DBL maxdist) cons
         return 1;
     }
 
-    q = (b - d) / t;
+    q = root[1];
 
     if (q >= mindist && q <= maxdist)
     {
