@@ -416,6 +416,20 @@ New Features
     removing them afterwards, and no longer says that it needs POV-Ray to be
     installed.
 
+  - The version of a build made between two releases says which commit it was
+    built from: `3.8.0-dev.unofficial+20261227.1947.220ec27b` has the date and
+    time of the commit in UTC and the first digits of its hash. Until now all
+    of these builds called themselves `3.8.0-beta.2`. The version of a beta or
+    a release shows no commit.
+
+    This works in a clone of the repository, with the ZIP file that GitHub
+    makes of a commit, and with a package made by `make dist`; elsewhere the
+    version ends in `unknown`. In a clone it also ends in `.modified` if a
+    file of the commit has been changed. `POV_RAY_BUILD_ID=...` puts another
+    text there: give it to `configure` on Unix, or set it in the environment
+    of a build for Windows or the web. In POV-Ray for Windows, the file
+    properties show the commit as well.
+
   - On Unix, the render preview has a native X11 window again, as POV-Ray 3.6
     had. It needs only the X11 library (libX11), not SDL, and is the default
     preview where it has been built. The SDL 1.2 preview remains as the

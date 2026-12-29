@@ -11,8 +11,9 @@ inputs:
     required: false
     default: ''
   pov-ray-build-id:
-    description: 'POV_RAY_BUILD_ID value'
-    required: true
+    description: 'POV_RAY_BUILD_ID value, to have the version show this in place of the commit'
+    required: false
+    default: ''
   built-by:
     description: 'BUILT_BY value'
     required: true
@@ -51,7 +52,9 @@ runs:
   - shell: pwsh
     run: |
       $env:PovBuildDefs  = 'POV_RAY_IS_AUTOBUILD=${{ inputs.pov-ray-is-autobuild }};'
-      $env:PovBuildDefs += 'POV_RAY_BUILD_ID="${{ inputs.pov-ray-build-id }}";'
+      if ( '${{ inputs.pov-ray-build-id }}' -ne '' ) {
+        $env:PovBuildDefs += 'POV_RAY_BUILD_ID="${{ inputs.pov-ray-build-id }}";'
+      }
       $env:PovBuildDefs += 'BUILT_BY="${{ inputs.built-by }}";'
       $env:PovBuildDefs += '${{ inputs.pov-ray-special-sauce }}'
       msbuild `

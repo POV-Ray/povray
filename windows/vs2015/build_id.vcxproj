@@ -1,0 +1,58 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="14.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- This project compiles nothing. It finds out which commit is being built, for the version that the program shows, and
+       writes that to windows\povconfig\build_id.h if it has changed. It has to look in each build, so Visual Studio must not
+       skip it as up to date. -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{AAFE327E-28B6-4A69-9B7F-AC59A4949D1F}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>build_id</RootNamespace>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <PlatformToolset>v140</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>build\$(ProjectName)\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>build\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\tools\windows\write-build-id.ps1" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- If this computer does not let PowerShell run the script, the build goes on without the commit, and must not keep the one
+       that an earlier build found. If the script ends with 2, whoever builds has to put something right first. -->
+  <Target Name="WriteBuildId" AfterTargets="PrepareForBuild">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File ..\..\tools\windows\write-build-id.ps1 -Source ..\.. -Header ..\povconfig\build_id.h -VisualStudio &quot;$(VSInstallDir).&quot;" EnvironmentVariables="PovBuildDefs=$([MSBuild]::Escape($(PovBuildDefs)))" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="BuildIdResult" />
+    </Exec>
+    <Error Condition="'$(BuildIdResult)' == '2'" Text="tools\windows\write-build-id.ps1 could not write the build identifier; its message says why." />
+    <PropertyGroup>
+      <BuildIdHeader>$(ProjectDir)..\povconfig\build_id.h</BuildIdHeader>
+      <BuildIdMissing>// tools/windows/write-build-id.ps1 could not say which commit this is.</BuildIdMissing>
+      <BuildIdFound Condition="Exists('$(BuildIdHeader)')">$([System.IO.File]::ReadAllText($(BuildIdHeader)).Trim())</BuildIdFound>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(BuildIdResult)' != '0' and '$(BuildIdFound)' != '$(BuildIdMissing)'" File="$(BuildIdHeader)" Lines="$(BuildIdMissing)" Overwrite="true" />
+  </Target>
+</Project>

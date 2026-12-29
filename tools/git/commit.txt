@@ -1,0 +1,3 @@
+In a `git archive`, such as the ZIP file that GitHub offers, the next line is the time and hash of the commit (see
+`.gitattributes`). The program shows them in its version (see `unix/write-build-id.sh`).
+$Format:%ct %H$

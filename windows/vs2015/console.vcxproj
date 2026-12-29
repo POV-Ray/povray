@@ -356,6 +356,10 @@
     <ProjectReference Include="boost_system.vcxproj">
       <Project>{d870a978-8130-4d1d-9fb2-3ee2028d2c50}</Project>
     </ProjectReference>
+    <ProjectReference Include="build_id.vcxproj">
+      <Project>{aafe327e-28b6-4a69-9b7f-ac59a4949d1f}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
     <ProjectReference Include="openexr_eLut.vcxproj">
       <Project>{39c65232-04fb-4622-8283-34829739887c}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>

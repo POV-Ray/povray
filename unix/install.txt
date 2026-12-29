@@ -479,6 +479,13 @@ COMPILED_BY="your name <email@address>"
     started.  If not specified, this option will default to your login
 	name and "<no contact address>".
 
+POV_RAY_BUILD_ID=text
+    shows this text after the '+' in the version of POV-Ray.  It can have
+    letters, digits, dots and hyphens.  Without this option, a version that is
+    not a release shows there which commit it was built from, if that can be
+    found out (in a git clone, a ZIP file from GitHub or a package made with
+    'make dist'), and a release shows nothing.
+
 NON_REDISTRIBUTABLE_BUILD=yes
     this option must be used in case one needs to build POV-Ray without
     support for a particular image library, i.e. together with any of the
