@@ -1229,6 +1229,8 @@ GlyphPtr ProcessCharacter(TrueTypeFont *ffile, unsigned int search_char, unsigne
     }
 
     *glyph_index = ProcessCharMap(ffile, search_char);
+    if (*glyph_index >= ffile->info->numGlyphs)
+        *glyph_index = 0; /* The character map is wrong: treat the character as missing from the font */
     if (*glyph_index == 0)
 ;// TODO MESSAGE    Warning("Character %d (0x%X) not found in %s", (BYTE)search_char,
 //            search_char, ffile->filename.c_str());
@@ -1441,6 +1443,9 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
 USHORT ProcessFormat0Glyph(TrueTypeFont *ffile, unsigned int search_char)
 {
     BYTE temp_index;
+
+    if (search_char > 0xFF) /* The table has 256 entries */
+        return 0;
 
     ffile->fp->seekg ((int)search_char, IOBase::seek_cur);
 
@@ -1788,6 +1793,9 @@ GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index,
     USHORT n;
     SHORT nc;
     GlyphOutline *ttglyph;
+
+    if (glyph_index >= ffile->info->numGlyphs)
+        throw POV_EXCEPTION(kFileDataErr, "TrueType font file refers to a glyph that it does not contain.");
 
     ttglyph = new GlyphOutline;
     ttglyph->myMetrics = glyph_index;
