@@ -3282,10 +3282,11 @@ GenericSpline *Parser::Parse_Spline()
             Parse_Comma();
 
             Parse_Express(Express, &Terms);
-            Promote_Express(Express,&Terms,2);
             if(Terms > 5)
                     Error("Too many components in vector!\n");
             MaxTerms = max(MaxTerms, Terms);
+            // NB all five components are stored, so those not given must be set too
+            Promote_Express(Express,&Terms,5);
             Parse_Comma();
             /* MWW 2000 -- Changed call for dynamic allocation version */
             Insert_Spline_Entry(New, par, Express);
