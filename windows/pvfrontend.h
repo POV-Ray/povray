@@ -51,6 +51,7 @@ namespace pov_frontend
   bool ProcessSession (int delay = 0);
   bool MinimizeShellouts(void);
   bool ShelloutsPermitted(void);
+  bool NoShelloutWait(void);
 }
 // end of namespace pov_frontend
 

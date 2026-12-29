@@ -207,7 +207,6 @@ void set_newuser_menus (bool hide)
   set_newuser_menu (hRenderMenu, CM_RENDERMENUHELP, hide, true) ;
   set_newuser_menu (hOptionsMenu, CM_OPTIONSMENUHELP, hide, true) ;
   set_newuser_menu (hToolsMenu, CM_TOOLSMENUHELP, hide, false) ;
-  set_newuser_menu (hToolsMenu, CM_WINDOWMENUHELP, hide, true) ;
   set_newuser_menu (GetSubMenu (hPopupMenus, 0), CM_MESSAGEWINMENUHELP, hide, true) ;
   set_newuser_menu (GetSubMenu (hPopupMenus, 1), CM_RENDERWINMENUHELP, hide, true) ;
   EditPassOnMessage (NULL, HIDE_NEWUSER_HELP_MESSAGE, hide, 0, NULL) ;

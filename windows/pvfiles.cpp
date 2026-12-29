@@ -99,7 +99,7 @@ void save_povlegal (void)
   }
   fclose (outF) ;
   sprintf (filename, "The POV-Ray license was written to the file %sagpl-3.0.txt", DocumentsPath) ;
-  PovMessageBox (filename, "agpl-3.0.txt saved") ;
+  PovMessageBox (filename, "agpl-3.0.txt saved", MB_ICONINFORMATION) ;
 }
 
 INT_PTR CALLBACK PovLegalDialogProc (HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)

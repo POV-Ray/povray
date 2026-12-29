@@ -40,6 +40,7 @@
 
 #include <windows.h>
 #include <commdlg.h>
+#include <cderr.h>
 #include <commctrl.h>
 #include <htmlhelp.h>
 #include <setjmp.h>
@@ -50,6 +51,7 @@
 #include "pvguiext.h"
 #include "pvdisplay.h"
 #include "pvdialog.h"
+#include "base/builtinfiles.h"
 
 // this must be the last file included
 #include "syspovdebug.h"
@@ -131,7 +133,7 @@ char *GetINIFile (HWND hWnd, char *path)
 void AddQueue (HWND hWnd, HWND hlb)
 {
   int           queue_count ;
-  char          name [8192] ;
+  char          name [32768] ;   // the most an ANSI file dialog can return
   char          *s ;
   char          str [_MAX_PATH] ;
   OPENFILENAME  ofnTemp ;
@@ -178,6 +180,8 @@ void AddQueue (HWND hWnd, HWND hlb)
       }
     }
   }
+  else if (CommDlgExtendedError () == FNERR_BUFFERTOOSMALL)
+    PovMessageBox ("Too many files were selected to add in one go.\n\nPlease select fewer files at a time.", "Add to Queue") ;
 }
 
 char *SelectSound (HWND hWnd, char *currentSound)
@@ -277,7 +281,7 @@ INT_PTR CALLBACK PovCommandLineDialogProc (HWND hDlg, UINT message, WPARAM wPara
          {
            if ((EditGetFlags () & EDIT_MSG_SELECTED) == 0)
            {
-             if ((s = EditGetFilename(false)) != NULL)
+             if ((s = EditGetFilename(false)) != NULL && !pov_base::IsBuiltinFilePath (pov_base::ASCIItoUCS2String (s)))
              {
                EnableWindow (GetDlgItem (hDlg, IDC_PRESETSOURCEPATH), false) ;
                EnableWindow (GetDlgItem (hDlg, IDC_PRESETSOURCENAME), false) ;

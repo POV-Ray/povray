@@ -179,6 +179,9 @@ void SaveAsClick (WPARAM wParam, LPARAM lParam)
   {
     Editor->m_Tag = tag ;
     Editor->UpdateFileTime () ;
+    // a built-in file that has been saved is an ordinary one from now on
+    if (IsBuiltinName (oldName))
+      Editor->SetReadOnly (false) ;
     if (strcmp (tag.LongName, oldName) != 0)
     {
       item.mask = TCIF_TEXT ;

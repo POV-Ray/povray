@@ -38,6 +38,7 @@
 #ifndef POVRAY_VFE_WIN_VFEPLATFORM_H
 #define POVRAY_VFE_WIN_VFEPLATFORM_H
 
+#include <mutex>
 #include <vector>
 
 #include "base/stringtypes.h"
@@ -53,11 +54,16 @@ namespace vfePlatform
   class WinShelloutProcessing final : public pov_frontend::ShelloutProcessing
   {
   public:
-    WinShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height);
+    // session: where a program that could not be started is reported (may be null)
+    WinShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height, vfeSession *session = nullptr);
     virtual ~WinShelloutProcessing() override;
 
     virtual int ProcessID(void) override;
     virtual bool ShelloutsSupported(void) override { return true; }
+
+    // notes which event is being handled, so that a program that cannot be started is
+    // reported with its phase
+    virtual bool ProcessEvent(shelloutEvent event) override;
 
   protected:
     virtual bool ExecuteCommand(const std::string& cmd, const std::string& params) override;
@@ -69,6 +75,9 @@ namespace vfePlatform
     virtual bool ExtractCommand(const std::string& src, std::string& command, std::string& parameters) const override;
 
     bool m_ProcessRunning;
+    // true when the last command was started with No Shellout Wait on: its handles were
+    // closed at once, and CollectCommand reports it once as a command that returned 0
+    bool m_ProcessLetGo;
     std::string m_Command;
     std::string m_Params;
     void *m_ProcessHandle;
@@ -76,6 +85,14 @@ namespace vfePlatform
     unsigned long m_ExitCode;
     unsigned long m_LastError;
     unsigned long m_ProcessId;
+
+    // the session, and the event ProcessEvent is handling (m_InProcessEvent true while it does)
+    vfeSession *m_Session;
+    shelloutEvent m_Event;
+    bool m_InProcessEvent;
+
+    // the warning that the program of the current command could not be started
+    void ReportStartFailure(void);
 
   private:
 
@@ -102,7 +119,7 @@ namespace vfePlatform
       virtual bool TestAccessAllowed(const Path& file, bool isWrite) const override;
       virtual bool ListDirectory(const UCS2String& dir, std::vector<UCS2String>& names) const override;
       virtual bool ImageOutputToStdoutSupported(void) const override { return m_OptimizeForConsoleOutput; }
-      virtual ShelloutProcessing *CreateShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height) override { return new WinShelloutProcessing(opts, scene, width, height); }
+      virtual ShelloutProcessing *CreateShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height) override { return new WinShelloutProcessing(opts, scene, width, height, this); }
 
       virtual void Clear(bool Notify = true) override;
 
@@ -110,6 +127,11 @@ namespace vfePlatform
       virtual bool Pause() override;
       virtual bool Resume() override;
 
+      ///////////////////////////////////////////////////////////////////////
+      // the files read and written by the current render. TestAccessAllowed
+      // adds to them from every thread that opens a file and from the worker
+      // thread, under m_FilesMutex. GetReadFiles and GetWriteFiles return the
+      // sets themselves and are only safe to use once the render has stopped.
       const FilenameSet& GetReadFiles(void) const { return m_ReadFiles; }
       const FilenameSet& GetWriteFiles(void) const { return m_WriteFiles; }
 
@@ -146,6 +168,8 @@ namespace vfePlatform
       mutable std::vector<pov_base::Filesystem::TemporaryFilePtr> m_TempFiles;
       mutable FilenameSet m_ReadFiles;
       mutable FilenameSet m_WriteFiles;
+      // guards m_ReadFiles and m_WriteFiles
+      mutable std::mutex m_FilesMutex;
   } ;
 
   ///////////////////////////////////////////////////////////////////////

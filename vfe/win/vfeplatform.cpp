@@ -37,6 +37,7 @@
 
 #include <chrono>
 #include <memory>
+#include <vector>
 
 #include <direct.h>
 #include <windows.h>
@@ -51,6 +52,7 @@ namespace pov_frontend
 {
   bool MinimizeShellouts(void);
   bool ShelloutsPermitted(void);
+  bool NoShelloutWait(void);
 }
 // end of namespace pov_frontend
 
@@ -84,8 +86,11 @@ namespace vfePlatform
 
   void vfeWinSession::Clear(bool Notify)
   {
-    m_ReadFiles.clear();
-    m_WriteFiles.clear();
+    {
+      std::lock_guard<std::mutex> lock(m_FilesMutex);
+      m_ReadFiles.clear();
+      m_WriteFiles.clear();
+    }
     vfeSession::Clear(Notify);
   }
 
@@ -403,6 +408,8 @@ namespace vfePlatform
       // we store the filename before doing anything else, since this may be used elsewhere
       // note that we convert it to lower case first
       _strlwr(longbuf);
+      // more than one thread can be here at once (see m_FilesMutex)
+      std::lock_guard<std::mutex> lock(m_FilesMutex);
       if (isWrite)
         m_WriteFiles.insert(longbuf);
       else
@@ -503,9 +510,12 @@ namespace vfePlatform
   /////////////////////////////////////////////////////////////////////////
   /////////////////////////////////////////////////////////////////////////
 
-  WinShelloutProcessing::WinShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height): ShelloutProcessing(opts, scene, width, height)
+  WinShelloutProcessing::WinShelloutProcessing(POVMS_Object& opts, const std::string& scene, unsigned int width, unsigned int height, vfeSession *session): ShelloutProcessing(opts, scene, width, height)
   {
-    m_ProcessRunning = false;
+    m_Session = session;
+    m_Event = lastShelloutEvent;
+    m_InProcessEvent = false;
+    m_ProcessRunning = m_ProcessLetGo = false;
     m_ProcessId = m_LastError = m_ExitCode = 0;
     m_ProcessHandle = m_ThreadHandle = nullptr;
 
@@ -584,6 +594,7 @@ namespace vfePlatform
     m_Command = cmd;
     m_Params = params;
     m_LastError = m_ExitCode = 0;
+    m_ProcessLetGo = false;
     memset(&procInfo, 0, sizeof(procInfo));
     memset(&startupInfo, 0, sizeof(startupInfo));
     startupInfo.cb = sizeof (startupInfo);
@@ -592,17 +603,110 @@ namespace vfePlatform
     startupInfo.dwFlags = pov_frontend::MinimizeShellouts() ? STARTF_USESHOWWINDOW : 0;
     startupInfo.wShowWindow = SW_SHOWMINNOACTIVE;
 
-    std::shared_ptr<char> buf(new char[params.size() + 1]);
-    strcpy(buf.get(), params.c_str());
-    if ((m_ProcessRunning = CreateProcess(cmd.c_str(), buf.get(), nullptr, nullptr, false, 0, nullptr, nullptr, &startupInfo, &procInfo)))
+    // No Shellout Wait is read here, as the program is started, for the same reason. a
+    // program started while it was off is waited for to its end, even if it is turned on
+    // while the program runs (POV-Ray 3.6 stopped waiting in that case; this does not).
+    bool letGo = pov_frontend::NoShelloutWait();
+
+    // a double quote cannot be part of a file name on Windows, and would break the quoting
+    // below: such a command is reported as one that could not be started
+    if (cmd.find('"') != std::string::npos)
     {
-      m_ProcessHandle = procInfo.hProcess;
-      m_ThreadHandle = procInfo.hThread;
-      m_ProcessId = procInfo.dwProcessId;
+      m_ProcessRunning = false;
+      m_LastError = ERROR_INVALID_NAME;
+      ReportStartFailure();
+      return false;
+    }
+
+    // the whole line is the command line and there is no application name, as up to POV-Ray
+    // 3.6: the program receives the parameters as its arguments (argv[1] on), and a program
+    // named without a folder or an extension is searched for, with .exe added, as Windows
+    // does for any command line. ExtractCommand has taken any quotes off the program; it is
+    // always put back in double quotes, so a path with spaces works. the parameters are
+    // passed as written.
+    std::string line = "\"" + cmd + "\"";
+    if (!params.empty())
+      line += " " + params;
+    std::vector<char> buf(line.begin(), line.end());
+    buf.push_back('\0');
+    if ((m_ProcessRunning = CreateProcess(nullptr, buf.data(), nullptr, nullptr, false, 0, nullptr, nullptr, &startupInfo, &procInfo)))
+    {
+      if (letGo)
+      {
+        // the program is left to run on its own: its handles are closed now, so it is
+        // never waited for, killed or collected later (not by a stop, the end of the
+        // render, the next shell-out, the destructor or POV-Ray's exit). to the core it
+        // is a command that ran and returned 0, which CollectCommand reports once.
+        CloseHandle (procInfo.hProcess);
+        CloseHandle (procInfo.hThread);
+        m_ProcessRunning = false;
+        m_ProcessLetGo = true;
+      }
+      else
+      {
+        m_ProcessHandle = procInfo.hProcess;
+        m_ThreadHandle = procInfo.hThread;
+        m_ProcessId = procInfo.dwProcessId;
+      }
     }
     else
+    {
       m_LastError = GetLastError();
-    return m_ProcessRunning;
+      ReportStartFailure();
+    }
+    return m_ProcessRunning || m_ProcessLetGo;
+  }
+
+  bool WinShelloutProcessing::ProcessEvent(shelloutEvent event)
+  {
+    // the core handles a pre-frame event as the pre-scene one until pre-scene has been seen
+    m_Event = HadPreScene() ? event : preScene;
+    m_InProcessEvent = true;
+    try
+    {
+      bool result = ShelloutProcessing::ProcessEvent(event);
+      m_InProcessEvent = false;
+      return result;
+    }
+    catch (...)
+    {
+      m_InProcessEvent = false;
+      throw;
+    }
+  }
+
+  // a program that could not be started is told to the user once, as a warning, whatever
+  // the return action does with the failure (the core keeps CollectCommand's text to itself).
+  // this runs on the thread that started the program, the session's worker thread.
+  void WinShelloutProcessing::ReportStartFailure(void)
+  {
+    if (m_Session == nullptr)
+      return;
+
+    // outside ProcessEvent, a program is started only by the core itself when a return action
+    // asks for the user-abort shell-out (the core sets exit code 2 first) or the fatal-error
+    // one (exit code 1)
+    shelloutEvent event = m_InProcessEvent ? m_Event : (exitCode == 2 ? userAbort : fatalError);
+
+    char *buffer = nullptr;
+    std::string reason;
+    if (FormatMessage (FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       nullptr,
+                       m_LastError,
+                       MAKELANGID (LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                       reinterpret_cast<char *>(&buffer),
+                       0,
+                       nullptr) != 0 && buffer != nullptr)
+    {
+      reason = buffer;
+      LocalFree (buffer);
+    }
+    boost::trim_right (reason);
+    if (reason.empty())
+      reason = "error " + std::to_string (m_LastError);
+    if (reason.back() != '.')
+      reason += '.';
+    m_Session->AppendWarningMessage ("Could not run the " + GetPhaseName (event) + " shell-out '" + m_Command + "': " + reason);
   }
 
   bool WinShelloutProcessing::CommandRunning(void)
@@ -621,6 +725,7 @@ namespace vfePlatform
 
   bool WinShelloutProcessing::KillCommand(int timeout, bool force)
   {
+    // a program let go (No Shellout Wait) does not count as running here, so it is never killed
     if (!WinShelloutProcessing::CommandRunning())
       return true;
     TerminateProcess(m_ProcessHandle, 1);
@@ -630,7 +735,16 @@ namespace vfePlatform
   int WinShelloutProcessing::CollectCommand(void)
   {
     if (m_ProcessRunning == false)
+    {
+      // a program that was started and let go (No Shellout Wait) is collected once as a
+      // command that returned 0, with no output; after that, as before, nothing is running
+      if (m_ProcessLetGo)
+      {
+        m_ProcessLetGo = false;
+        return 0;
+      }
       return -2;
+    }
     if (WinShelloutProcessing::CommandRunning())
       return -1;
     GetExitCodeProcess(m_ProcessHandle, &m_ExitCode);

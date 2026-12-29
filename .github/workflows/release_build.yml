@@ -264,7 +264,6 @@ jobs:
         mkdir "installer"
         cp "distribution/agpl-3.0.txt"  "installer"
         cp "changes.txt"                "installer"
-        cp "revision.txt"               "installer"
         echo "${POV_RAY_SETUP_NSI}" >   "installer/setup.nsi"
 
         mkdir "installer/core"

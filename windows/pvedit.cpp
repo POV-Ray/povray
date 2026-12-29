@@ -41,9 +41,13 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <cstring>
+#include <memory>
+#include <string>
 #include <sys/stat.h>
 #include "pvengine.h"
 #include "pvedit.h"
+#include "pvstartupfiles.h"
+#include "base/builtinfiles.h"
 #include "parser/reservedwords.h"
 
 // this must be the last file included
@@ -96,6 +100,7 @@ static bool (*ShowParseError) (const char *FileName, const char *Message, int Li
 static bool (*PassOnMessage) (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, DWORD *rVal) ;
 static void (*SetKeywords) (LPCSTR SDLKeywordList, LPCSTR INIKeywords) ;
 static const char **(*GetWindowList) (void);
+static bool (*ShowBuiltinText) (const char *Name, const char *Text) ;
 
 void                    **FunctionPtrs [] =
                         {
@@ -254,6 +259,8 @@ bool LoadEditorDLL (char *path, bool errorOK)
       return (false) ;
     }
   }
+  // the editor DLL that came with beta 2 does not have this one; we do without it then
+  ShowBuiltinText = (bool (*) (const char *, const char *)) GetProcAddress (hLibPovEdit, "ShowBuiltinText") ;
   if (debugging)
     debug_output ("Loaded editor DLL '%s'\n", path) ;
   return (true) ;
@@ -382,6 +389,35 @@ void EditSaveState (void)
   if (!use_editors)
     return ;
   SaveState () ;
+}
+
+bool EditCanShowBuiltinFile (void)
+{
+  return (use_editors && ShowBuiltinText != NULL) ;
+}
+
+// shows a file that is built into the program, such as <builtin>/changes.txt, in a tab of its own. it cannot be changed
+// there, but it can be saved under another name. the file must be a text.
+bool EditShowBuiltinFile (const char *Path)
+{
+  std::string           text ;
+
+  if (!EditCanShowBuiltinFile ())
+    return (false) ;
+  try
+  {
+    std::unique_ptr<pov_base::IMemStream> stream (pov_base::OpenBuiltinFile (pov_base::ASCIItoUCS2String (Path))) ;
+    if (stream == nullptr)
+      return (false) ;
+    for (int c = stream->Read_Byte () ; c != EOF ; c = stream->Read_Byte ())
+      text += (char) c ;
+  }
+  catch (pov_base::Exception&)
+  {
+    // the built-in file is damaged
+    return (false) ;
+  }
+  return (ShowBuiltinText (Path, WithWindowsLineEnds (text.data (), text.size ()).c_str ())) ;
 }
 
 bool EditSelectFile (char *FileName)

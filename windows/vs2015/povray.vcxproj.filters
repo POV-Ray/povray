@@ -154,6 +154,9 @@
     <ClInclude Include="..\pvmem.h">
       <Filter>Headers</Filter>
     </ClInclude>
+    <ClInclude Include="..\pvstartupfiles.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
     <ClInclude Include="..\resource.h">
       <Filter>Headers</Filter>
     </ClInclude>

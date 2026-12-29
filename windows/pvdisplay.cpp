@@ -851,6 +851,11 @@ LRESULT WinLegacyDisplay::WindowProc (UINT message, WPARAM wParam, LPARAM lParam
              DeleteObject (SelectObject (hdc, hpen)) ;
              ReleaseDC (m_Handle, hdc) ;
              SetWindowText (m_Handle, "Render Window") ;
+             // the message boxes below run their own message loop, during which this display can
+             // be destroyed (an auto-render starting, a second instance, a GUI extension). So take
+             // what is needed from it now, and touch no member once a box has been shown.
+             width = GetWidth() ;
+             height = GetHeight() ;
              if ((x2 - x1 > 2) && (y2 - y1 > 2))
              {
                sprintf (str, "Selection is %d,%d to %d,%d\n\n", x1, y1, x2, y2) ;
@@ -874,10 +879,10 @@ LRESULT WinLegacyDisplay::WindowProc (UINT message, WPARAM wParam, LPARAM lParam
                    }
                    sprintf (RegionStr,
                             " +sc%f +sr%f +ec%f +er%f",
-                            (float) x1 / (GetWidth() - 1),
-                            (float) y1 / (GetHeight() - 1),
-                            (float) x2 / (GetWidth() - 1),
-                            (float) y2 / (GetHeight() - 1)) ;
+                            (float) x1 / (width - 1),
+                            (float) y1 / (height - 1),
+                            (float) x2 / (width - 1),
+                            (float) y2 / (height - 1)) ;
                    temp_render_region = true ;
                    start_rendering (false) ;
                    temp_render_region = false ;
@@ -899,10 +904,10 @@ LRESULT WinLegacyDisplay::WindowProc (UINT message, WPARAM wParam, LPARAM lParam
                    }
                    sprintf (TempRegionStr,
                             " +sc%f +sr%f +ec%f +er%f",
-                            (float) x1 / (GetWidth() - 1),
-                            (float) y1 / (GetHeight() - 1),
-                            (float) x2 / (GetWidth() - 1),
-                            (float) y2 / (GetHeight() - 1)) ;
+                            (float) x1 / (width - 1),
+                            (float) y1 / (height - 1),
+                            (float) x2 / (width - 1),
+                            (float) y2 / (height - 1)) ;
                    PostMessage (main_window, WM_COMMAND, CM_COMMANDLINE, 0) ;
                  }
                }

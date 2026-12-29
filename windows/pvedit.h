@@ -118,6 +118,8 @@ void EditSetMessageWindow (HWND MessageWindow) ;
 void EditRestoreState (int RestoreFiles) ;
 void EditSaveState (void) ;
 bool EditSelectFile (char *FileName) ;
+bool EditCanShowBuiltinFile (void) ;
+bool EditShowBuiltinFile (const char *Path) ;
 bool EditBrowseFile (bool CreateNewWindow) ;
 bool EditOpenFile (char *FileName) ;
 bool EditCloseFile (char *FileName) ;
