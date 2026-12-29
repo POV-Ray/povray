@@ -272,6 +272,8 @@ void Parser::Terminate_Tokenizer()
         {
             if((Cond_Stack[i].Cond_Type == INVOKING_MACRO_COND) && (Cond_Stack[i].Macro_Same_Flag == false))
                 delete Cond_Stack[i].Macro_File;
+            if((i > 0) && (Cond_Stack[i].Cond_Type != DECLARING_MACRO_COND))
+                Release_Macro(Cond_Stack[i]);
         }
         POV_FREE(Cond_Stack);
 
@@ -3636,6 +3638,11 @@ void Parser::Invoke_Macro()
             Error("Error in Invoke_Macro");
     }
 
+    // The macro may be undefined or defined anew before it returns, for example by itself, or by an include file
+    // that is read a second time.
+    ++PMac->holders;
+    Cond_Stack[CS_Index].PMac = PMac;
+
     Parse_Paren_Begin();
 
     if (PMac->parameters.size() > 0)
@@ -3700,7 +3707,6 @@ void Parser::Invoke_Macro()
     Cond_Stack[CS_Index].File_Pos          = Input_File->In_File->tellg();
     Cond_Stack[CS_Index].Macro_Return_Col  = Echo_Indx;
     Cond_Stack[CS_Index].Macro_Return_Name = Input_File->In_File->name();
-    Cond_Stack[CS_Index].PMac              = PMac;
 
     /* Gotta have new symbol table in case #local is used */
     Add_Sym_Table();
@@ -3788,6 +3794,18 @@ void Parser::Return_From_Macro()
 
     // Always destroy macro locals
     Destroy_Table(Table_Index--);
+
+    Release_Macro(Cond_Stack[CS_Index]);
+}
+
+/// Ends the hold that @ref Invoke_Macro has put on a macro, if there is one.
+void Parser::Release_Macro(CS_ENTRY& entry)
+{
+    Macro *macro = entry.PMac;
+
+    entry.PMac = nullptr;
+    if ((macro != nullptr) && (--macro->holders == 0) && macro->discarded)
+        delete macro;
 }
 
 Parser::Macro::Macro(const char *s) :

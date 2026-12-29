@@ -381,7 +381,7 @@ class Parser : public SceneTask
             bool    optional;
         };
 
-        struct Macro
+        struct Macro : Holdable
         {
             Macro(const char *);
             ~Macro();
@@ -765,7 +765,7 @@ class Parser : public SceneTask
             int Macro_Return_Col;
             bool Macro_Same_Flag;
             bool Switch_Case_Ok_Flag;
-            Macro *PMac;
+            Macro *PMac; ///< The macro that is being declared, or that is running (and then held until it returns).
             pov_base::ITextStream::FilePos File_Pos;
             char* Loop_Identifier;
             DBL For_Loop_End;
@@ -912,6 +912,7 @@ class Parser : public SceneTask
         Macro *Parse_Macro(void);
         void Invoke_Macro(void);
         void Return_From_Macro(void);
+        void Release_Macro(CS_ENTRY& entry);
         void Add_Entry (SYM_TABLE *table, SYM_ENTRY *Table_Entry);
         void Add_Entry (int Index,SYM_ENTRY *Table_Entry);
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);

@@ -9963,7 +9963,10 @@ void Parser::Destroy_Ident_Data(void *Data, int Type)
             break;
         case MACRO_ID_TOKEN:
         case TEMPORARY_MACRO_ID_TOKEN:
-            delete reinterpret_cast<Macro *>(Data);
+            if (reinterpret_cast<Macro *>(Data)->holders > 0)
+                reinterpret_cast<Macro *>(Data)->discarded = true; // it is running; Release_Macro frees it
+            else
+                delete reinterpret_cast<Macro *>(Data);
             break;
         case STRING_ID_TOKEN:
             POV_FREE(Data);
