@@ -573,6 +573,11 @@ namespace vfePlatform
 #endif
     }
 
+    const char *UnixOptionsProcessor::GetInstallDir()
+    {
+        return POVLIBDIR;
+    }
+
     // based on v3.6 UNIX_canonicalize_path()
     string UnixOptionsProcessor::CanonicalizePath(const string &path)
     {

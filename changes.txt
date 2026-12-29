@@ -319,6 +319,13 @@ Changed Behaviour
     POV-Ray among them, now read just the colours that were rendered; before,
     they were slightly off, mostly in dark areas.
 
+  - In an INI file, `$NAME` and `${NAME}` in the name of a file or folder now
+    stand for an environment variable, and `~/` at its start for the home
+    folder. On Windows, `%NAME%` is an environment variable too, if there is
+    one of that name; on Unix, only `%INSTALLDIR%` is replaced. Where such a
+    text is part of the name itself, write `$$NAME`, `%%NAME%` or `./~`. Any
+    other `$` or `%` still stands for itself, as in `%C3%A9.png`.
+
 
 New Features
 ------------
@@ -489,6 +496,15 @@ New Features
 
   - On Unix, the environment variable `POVINI` can name a file with any
     extension or none. With `/dev/null`, no settings file is read.
+
+  - File names in INI files can contain environment variables, as `$NAME` or
+    `${NAME}`, on Windows also as `%NAME%`, and start with `~/` for the user's
+    home folder. On Unix, `~name/` is the home folder of another user, and
+    `%INSTALLDIR%` the folder with the standard include files and scenes. A
+    user or a `$NAME` that is not known is reported as an error.
+
+    On the command line, `~/` and `~name/` are replaced where the shell has
+    left them alone, as in `+L~/include`.
 
 
 Performance Improvements

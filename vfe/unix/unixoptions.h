@@ -305,6 +305,9 @@ namespace vfePlatform
         */
         bool Process_povray_ini(vfeRenderOptions &opts);
 
+        /// The folder with POV-Ray's include files, scenes and other data.
+        static const char *GetInstallDir();
+
         /**
              Prints the settings that apply to a render, and
              where each of them comes from, to stdout.  To be

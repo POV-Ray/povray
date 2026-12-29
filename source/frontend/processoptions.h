@@ -130,6 +130,10 @@ class ProcessOptions
         /// such that @ref FileNameToUCS2String() gives the stored name again.
         static std::string FileNameToINIString(const UTF8String& s);
 
+        /// Writes a file name such that reading it from an INI file gives the same name again, whatever it contains.
+        /// This is the inverse of @ref ExpandFileName() for a name in which nothing is to be replaced.
+        std::string EscapeFileName(const std::string& name) const;
+
         static size_t ConvertUTF16ToUTF8(const UTF16 *source, UTF8String& dest);
         static size_t ConvertUCS2ToUTF8(const UCS2 *source, UTF8String& dest);
     protected:
@@ -147,9 +151,39 @@ class ProcessOptions
         virtual void ParseErrorAt(ITextStream *, const char *, ...);
         virtual void WriteError(const char *, ...);
 
+        /// The home folder of a user, without a separator at its end.
+        /// @param  user    The name of the account, or empty for the user who runs the program.
+        /// @return         `false` if there is no such account, or if it cannot be found out.
+        virtual bool GetHomeFolder(const std::string& user, std::string& folder) const;
+
+        /// The value of an environment variable.
+        virtual bool GetEnvironmentValue(const std::string& name, std::string& value) const;
+
+        /// The value of a variable that POV-Ray supplies itself, such as the folder it is installed in. By default there
+        /// is none.
+        virtual bool GetOwnVariable(const std::string& name, std::string& value) const;
+
+        /// Replaces what stands for something else in a file name given as an option.
+        ///
+        /// These are `~/` and `~name/` at the start of the name, and, in an INI file only, variables anywhere in it. `$NAME`
+        /// and `${NAME}` stand for an environment variable, `%NAME%` for one that POV-Ray supplies itself, or for either
+        /// where @ref POV_OPTION_PERCENT_VARIABLES is set. On the command line, variables are the shell's job.
+        ///
+        /// A `$` or `%` that is part of the name although a variable would start there is written twice. Everywhere else it
+        /// is an ordinary character.
+        ///
+        /// @return     `kNoErr`, or an error if something is not known, which has then been reported.
+        int ExpandFileName(const char *param, std::string& result);
+
         /// Adds a setting to the list given to @ref RecordOptions(), if any.
         void RecordOption(const std::string& keyword, const std::string& value);
     private:
+        /// Finds a variable in a file name in an INI file.
+        /// @param  pos     Position of a `$` or `%`.
+        /// @param  name    Is set to the name.
+        /// @return         Number of characters that the variable takes up, or 0 if there is none here.
+        size_t FindVariable(const std::string& s, size_t pos, std::string& name) const;
+
         INI_Parser_Table *parse_ini_table;
         Cmd_Parser_Table *parse_cmd_table;
         OptionRecords *option_records;

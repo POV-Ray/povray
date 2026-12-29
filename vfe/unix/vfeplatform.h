@@ -105,6 +105,10 @@ namespace vfePlatform
 
             shared_ptr<UnixOptionsProcessor> GetUnixOptions(void) { return m_OptionsProc; }
 
+            // for `~/`, `~name/` and `%INSTALLDIR%` in the file names of options
+            virtual bool GetHomeFolder(const std::string& user, std::string& folder) const;
+            virtual bool GetOwnVariable(const std::string& name, std::string& value) const;
+
         protected:
             virtual void GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const;
             virtual std::string GetFileIdentity(const std::string& name) const;

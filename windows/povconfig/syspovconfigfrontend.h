@@ -47,4 +47,7 @@
 // does (see configfrontend.h).
 #define POV_OPTION_FILE_NAMES_UTF8 1
 
+// In an INI file, `%NAME%` in a file name stands for an environment variable, as in most other places on Windows.
+#define POV_OPTION_PERCENT_VARIABLES 1
+
 #endif // POVRAY_WINDOWS_SYSPOVCONFIGFRONTEND_H
