@@ -277,9 +277,11 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 { "elements of an array",   "7, 8", "#declare A = array[3] { 1, 2, 3 } #read (D, A[0], A[2]) N(A[0]) N(A[1]) N(A[2])", "7 2 8" },
                 { "a string for one",       "\"b\"", "#declare A = array[2] { \"x\", \"y\" } #read (D, A[1]) S(A[0]) S(A[1])", "x b" },
                 { "a vector for one",       "<4,5,6>", "#declare A = array[2] { <1,1,1>, <2,2,2> } #read (D, A[1]) N(A[0].x) N(A[1].y)", "1 5" },
+                { "numbers with a point or an exponent", ".5, 3., 1e1, 2.5E-1, -3e+1", "#read (D, A, B, C, E, G) F(A) F(B) F(C) F(E) F(G)", "0.50 3.00 10.00 0.25 -30.00" },
                 { "a statement in between", "1, 2", "#read (D, A) #declare Z = -A + 5; #read (D, B) N(Z) N(B)", "4 2" },
                 // these did not (changes.txt: "`#read` can now also read into variables that hold a 2D vector, a 4D vector or a colour, and create
                 // elements of dictionaries and arrays.")
+                { "the same without commas", ".5 3. 1e1 2.5E-1 -3e+1", "#read (D, A, B, C, E, G) F(A) F(B) F(C) F(E) F(G)", "0.50 3.00 10.00 0.25 -30.00" },
                 { "without commas",         "1 \"two\" <3,4,5> 6", "#read (D, A, B, C, E) N(A) S(B) N(C.y) N(E)", "1 two 4 6" },
                 { "2D vectors",             "<1,2>, <3,4>", "#read (D, A) N(A.v) #read (D, A) N(A.u) N(A.v)", "2 3 4" },
                 { "4D vectors",             "<1,2,3,4>, <5,6,7,8>", "#read (D, A) N(A.t) #read (D, A) N(A.x) N(A.t)", "4 5 8" },
@@ -313,6 +315,69 @@ BOOST_AUTO_TEST_SUITE( Parser )
             BOOST_CHECK_EQUAL(Debug(open + "#declare A = array[2] { 0, 0 } #read (D, A[0], A[1]) N(A[0].x) N(A[1].z)", { { "data.txt", "<1,2,3>, <4,5,6>" } }), "1 6");
         }
 
+
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Meshes )
+
+        // changes.txt: "Negative counts in `mesh2` and `mesh_camera` are now errors."
+
+        /// A mesh of a single triangle, with the number of entries in each of its lists.
+        static std::string Mesh2(const char *normals, const char *uvs, const char *textures, const char *faces, const char *uvIndices, const char *normalIndices)
+        {
+            return "#declare M = mesh2 { vertex_vectors { 3, <0,0,0>, <1,0,0>, <0,1,0> } normal_vectors { " + std::string(normals) + " } uv_vectors { " + uvs +
+                   " } texture_list { " + textures + " } face_indices { " + faces + " } uv_indices { " + uvIndices + " } normal_indices { " + normalIndices + " } } object { M }";
+        }
+
+        static const char *const kOneNormal = "1, <0,0,1>", *const kOneUv = "1, <0,0>", *const kOneTexture = "1, texture { pigment { rgb 1 } }",
+                                *const kOneFace = "1, <0,1,2>", *const kOneIndex = "1, <0,0,0>";
+
+        BOOST_AUTO_TEST_CASE( CountsInMesh2 )
+        {
+            // these worked before
+            for (const std::string& mesh : { Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex), Mesh2(kOneNormal, kOneUv, kOneTexture, "1, <0,1,2>, 0", kOneIndex, kOneIndex),
+                                             Mesh2(kOneNormal, kOneUv, "0", kOneFace, kOneIndex, kOneIndex), Mesh2(kOneNormal, "0", kOneTexture, kOneFace, kOneIndex, kOneIndex),
+                                             Mesh2("2, <0,0,1>, <0,1,0>", "2, <0,0>, <1,1>", "0", "2, <0,1,2>, <0,2,1>", "2, <0,1,0>, <1,1,1>", "2, <0,1,0>, <1,1,1>"),
+                                             Mesh2("2, <0,0,1>, <0,1,0>", kOneUv, "0", "2, <0,1,2>, <0,2,1>", "2, <0,0,0>, <0,0,0>", kOneIndex) })
+                BOOST_TEST_CONTEXT(mesh)
+                    BOOST_CHECK_EQUAL(Debug(mesh), "");
+
+            for (const char *count : { "-1", "-3", "-2147483647" })
+                BOOST_TEST_CONTEXT("count " << count)
+                {
+                    const std::string one = count, normal = one + ", <0,0,1>", uv = one + ", <0,0>", texture = one + ", texture { pigment { rgb 1 } }", face = one + ", <0,1,2>", index = one + ", <0,0,0>";
+                    CheckError(Mesh2(normal.c_str(), kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex), "normal vectors in mesh2 may not be negative");
+                    CheckError(Mesh2(kOneNormal, uv.c_str(), kOneTexture, kOneFace, kOneIndex, kOneIndex), "uv vectors in mesh2 may not be negative");
+                    CheckError(Mesh2(kOneNormal, kOneUv, texture.c_str(), kOneFace, kOneIndex, kOneIndex), "textures in mesh2 may not be negative");
+                    CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, face.c_str(), kOneIndex, kOneIndex), "No triangles");
+                    CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, index.c_str(), kOneIndex), "uv indices must equal number of faces");
+                    CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, index.c_str()), "normal indices may not be negative");
+                }
+            // the old errors
+            CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, "0", kOneIndex, kOneIndex), "No triangles");
+            CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, "2, <0,0,0>, <0,0,0>"), "more than the number of faces");
+            CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, "1, <0,1,0>"), "out of range");
+        }
+
+        BOOST_AUTO_TEST_CASE( CountsInMeshCamera )
+        {
+            const std::string mesh = Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex);
+            const auto camera = [&](const char *numbers) { return mesh + " camera { mesh_camera { " + numbers + " mesh { M } } location <0,0,-1> }"; };
+            // these worked before
+            for (const char *numbers : { "1 0", "1 1", "3 1", "1 2", "1 3", "1 0 5" })
+                BOOST_TEST_CONTEXT(numbers)
+                    BOOST_CHECK_EQUAL(Debug(camera(numbers)), "");
+            CheckError(camera("0 0"), "Rays per pixel may not be 0");
+            CheckError(camera("2 0"), "number of meshes");
+            CheckError(camera("2 2"), "must be 1");
+            CheckError(camera("1 4"), "Unrecognized distribution method");
+            // these did not
+            CheckError(camera("-1 0"), "Rays per pixel may not be negative");
+            CheckError(camera("-3 1"), "Rays per pixel may not be negative");
+            CheckError(camera("1 (-1)"), "Unrecognized distribution method"); // (`1 -1` would be one number)
+            CheckError(camera("1 (-4294967295)"), "Unrecognized distribution method");
+        }
 
     BOOST_AUTO_TEST_SUITE_END()
 
