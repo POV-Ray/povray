@@ -46,6 +46,8 @@
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/image/colourspace.h"
+#include "base/image/encoding.h"
 #include "base/image/image.h"
 
 // this must be the last file included
@@ -68,7 +70,10 @@ namespace Iff
 #define CMAP 0x434d4150L
 #define BODY 0x424f4459L
 #define CMPNONE 0
+#define CMPBYTERUN1 1
+#define MSKHASMASK 1
 
+#define EHB 0x80
 #define HAM 0x800
 
 /*****************************************************************************
@@ -114,6 +119,9 @@ static std::int_fast32_t read_long(IStream *file)
 Image *Read (IStream *file, const ImageReadOptions& options)
 {
     int                             nPlanes = 0;
+    int                             nMaskPlanes = 0;
+    int                             hamBits;
+    int                             hamValue;
     int                             compression = 0;
     int                             mask;
     int                             byte_index;
@@ -134,6 +142,17 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     Image::RGBMapEntry              entry;
     std::vector<Image::RGBMapEntry> colormap;
 
+    // IFF files have no clearly defined gamma. As for other 8-bit formats without gamma information, presume sRGB unless
+    // the user has chosen another default.
+    GammaCurvePtr gamma;
+    if (options.gammacorrect)
+    {
+        if (options.defaultGamma)
+            gamma = TranscodingGammaCurve::Get(options.workingGamma, options.defaultGamma);
+        else
+            gamma = TranscodingGammaCurve::Get(options.workingGamma, SRGBGammaCurve::Get());
+    }
+
     while (true)
     {
         Chunk_Header.name = read_long(file);
@@ -152,9 +171,10 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                 read_word(file); /* x position ignored */
                 read_word(file); /* y position ignored */
                 nPlanes = read_byte(file);
-                colourmap_size = 1 << nPlanes;
-                read_byte(file); /* masking ignored */
-                compression = read_byte(file); /* masking ignored */
+                nMaskPlanes = (read_byte(file) == MSKHASMASK) ? 1 : 0; /* mask is skipped */
+                compression = read_byte(file);
+                if ((compression != CMPNONE) && (compression != CMPBYTERUN1))
+                    throw POV_EXCEPTION(kFileDataErr, "Unsupported compression in IFF-ILBM file");
                 read_byte(file); /* pad */
                 read_word(file); /* Transparent colour ignored */
                 read_word(file); /* Aspect ratio ignored */
@@ -183,32 +203,59 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                     entry.green = read_byte(file) / 255.0f;
                     entry.blue = read_byte(file) / 255.0f;
                     colormap.push_back (entry);
-                    // TODO FIXME - gamma!
                 }
 
                 for (std::int_fast32_t i = colourmap_size * 3; i < Chunk_Header.size; i++)
                     read_byte(file);
+                if (Chunk_Header.size & 1)
+                    read_byte(file); /* chunks are padded to an even length */
 
                 break;
 
             case BODY:
                 if (width > 0 && height > 0)
                 {
+                    if ((nPlanes < 5) || (nPlanes > 8))
+                        viewmodes &= ~HAM; // not possible with this number of planes
+
+                    // "extra half-brite" pictures have 32 more colours, at half the brightness of those in the file
+                    if (((viewmodes & (HAM | EHB)) == EHB) && (nPlanes == 6) && (colormap.size() == 32))
+                    {
+                        for (int i = 0; i < 32; i++)
+                        {
+                            entry.red = colormap[i].red / 2.0f;
+                            entry.green = colormap[i].green / 2.0f;
+                            entry.blue = colormap[i].blue / 2.0f;
+                            colormap.push_back (entry);
+                        }
+                    }
+
                     ImageDataType imagetype = options.itype;
                     if (imagetype == ImageDataType::Undefined)
-                        imagetype = ((viewmodes & HAM) != 0 || nPlanes == 24) ? ImageDataType::RGB_Int8 : ImageDataType::Colour_Map;
+                        imagetype = ((viewmodes & HAM) != 0 || nPlanes == 24) ? Image::GetImageDataType(8, 3, false, gamma) : ImageDataType::Colour_Map;
                     if ((viewmodes & HAM) != 0 || nPlanes == 24)
+                    {
                         image = Image::Create (width, height, imagetype);
+                        image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
+                    }
                     else
+                    {
+                        for (size_t i = 0; i < colormap.size(); i++)
+                        {
+                            colormap[i].red = GammaCurve::Decode(gamma, colormap[i].red);
+                            colormap[i].green = GammaCurve::Decode(gamma, colormap[i].green);
+                            colormap[i].blue = GammaCurve::Decode(gamma, colormap[i].blue);
+                        }
                         image = Image::Create (width, height, imagetype, colormap);
+                    }
                     // NB: IFF-ILBM files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
                     int rowlen = ((width + 15) / 16) * 2 ;
-                    std::unique_ptr<unsigned char[]> row_bytes (new unsigned char [nPlanes * rowlen]);
+                    std::unique_ptr<unsigned char[]> row_bytes (new unsigned char [(nPlanes + nMaskPlanes) * rowlen]);
 
                     for (int row = 0; row < height; row++)
                     {
-                        for (int plane = 0; plane < nPlanes; plane++)
+                        for (int plane = 0; plane < nPlanes + nMaskPlanes; plane++)
                         {
                             if (compression != CMPNONE)
                             {
@@ -247,6 +294,14 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                         mask = 0x80;
                         byte_index = 0;
 
+                        if ((viewmodes & HAM) && !colormap.empty())
+                        {
+                            // each row starts from the background colour
+                            Previous_Red = (int)(colormap[0].red * 255.0 + 0.5);
+                            Previous_Green = (int)(colormap[0].green * 255.0 + 0.5);
+                            Previous_Blue = (int)(colormap[0].blue * 255.0 + 0.5);
+                        }
+
                         for (int col = 0; col < width; col++)
                         {
                             creg = 0;
@@ -260,47 +315,53 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
                             if (viewmodes & HAM)
                             {
-                                switch ((int)(creg >> 4))
+                                // 4 bits of colour value with 5 or 6 planes, 6 bits with 7 or 8 planes
+                                hamBits = (nPlanes > 6) ? 6 : 4;
+                                hamValue = creg & ((1 << hamBits) - 1);
+                                hamValue = (hamValue << (8 - hamBits)) | (hamValue >> (2 * hamBits - 8));
+
+                                switch ((int)(creg >> hamBits))
                                 {
                                     case 0:
                                         if (creg >= colormap.size())
                                             throw POV_EXCEPTION(kFileDataErr, "IFF-ILBM color out of range in image");
-                                        Previous_Red = r = (unsigned char)(colormap[creg].red*255.0);
-                                        Previous_Green = g = (unsigned char)(colormap[creg].green*255.0);
-                                        Previous_Blue = b = (unsigned char)(colormap[creg].blue*255.0);
+                                        Previous_Red = r = (unsigned char)(colormap[creg].red * 255.0 + 0.5);
+                                        Previous_Green = g = (unsigned char)(colormap[creg].green * 255.0 + 0.5);
+                                        Previous_Blue = b = (unsigned char)(colormap[creg].blue * 255.0 + 0.5);
                                         break;
 
                                     case 1:
                                         r = (unsigned char)Previous_Red;
                                         g = (unsigned char)Previous_Green;
-                                        Previous_Blue = b = (unsigned char)(((creg & 0xf) << 4) + (creg & 0xf));
+                                        Previous_Blue = b = (unsigned char)hamValue;
                                         break;
 
                                     case 2:
-                                        Previous_Red = r = (unsigned char)(((creg & 0xf) << 4) + (creg & 0xf));
+                                        Previous_Red = r = (unsigned char)hamValue;
                                         g = (unsigned char)Previous_Green;
                                         b = (unsigned char)Previous_Blue;
                                         break;
 
                                     case 3:
                                         r = (unsigned char)Previous_Red;
-                                        Previous_Green = g = (unsigned char)(((creg & 0xf) << 4) + (creg & 0xf));
+                                        Previous_Green = g = (unsigned char)hamValue;
                                         b = (unsigned char)Previous_Blue;
                                         break;
 
                                     default:
                                         throw POV_EXCEPTION(kFileDataErr, "Invalid data in IFF-ILBM file");
                                 }
-                                image->SetRGBValue (col, row, r, g, b); // TODO FIXME - gamma!
+                                SetEncodedRGBValue (image, col, row, gamma, 255, r, g, b);
                             }
                             else
                             {
                                 if (nPlanes == 24)
                                 {
-                                    r = (unsigned char)((creg >> 16) & 0xFF);
+                                    // the planes for red come first, those for blue last
+                                    r = (unsigned char)(creg & 0xFF);
                                     g = (unsigned char)((creg >> 8) & 0xFF);
-                                    b = (unsigned char)(creg & 0xFF);
-                                    image->SetRGBValue (col, row, r, g, b); // TODO FIXME - gamma!
+                                    b = (unsigned char)((creg >> 16) & 0xFF);
+                                    SetEncodedRGBValue (image, col, row, gamma, 255, r, g, b);
                                 }
                                 else
                                 {
@@ -322,16 +383,17 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                 }
                 else
                     throw POV_EXCEPTION(kFileDataErr, "Invalid IFF-ILBM file");
-                break;
+                return (image);
 
             default:
                 for (std::int_fast32_t i = 0; i < Chunk_Header.size; i++)
                     if (file->Read_Byte() == EOF)
                         throw POV_EXCEPTION(kFileDataErr, "Unexpected EOF while reading IFF-ILBM file");
+                if (Chunk_Header.size & 1)
+                    read_byte(file); /* chunks are padded to an even length */
                 break;
         }
     }
-    return (image);
 }
 
 }
