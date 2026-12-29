@@ -12,9 +12,11 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_options.cpp` | the render option parser: command-line strings and INI files |
 | `tests_filelookup.cpp` | how the front end finds files that scenes read, and INI files |
 | `tests_framemailbox.cpp` | `pov_base::FrameMailbox::EncodeRGBA8` (`base/framemailbox.h`): a finished real-time frame gets the same 8-bit pixels as the display path gives |
+| `tests_images.cpp` | the readers for IFF, TIFF, BMP, Radiance HDR, Targa and GIF pictures (`base/image`): files made in the test itself, whole, damaged and cut short |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
+| `windows_hooks.cpp` | not tests: stand-ins for the memory functions and the video capture that POV-Ray for Windows supplies to the libraries; empty on other platforms |
 
 ## Building and running
 

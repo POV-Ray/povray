@@ -1,0 +1,1167 @@
+//******************************************************************************
+///
+/// @file tests/source/tests_images.cpp
+///
+/// Tests for the readers of picture files.
+///
+/// @copyright
+/// @parblock
+///
+/// Persistence of Vision Ray Tracer ('POV-Ray') version 3.8.
+/// Copyright 1991-2017 Persistence of Vision Raytracer Pty. Ltd.
+///
+/// POV-Ray is free software: you can redistribute it and/or modify
+/// it under the terms of the GNU Affero General Public License as
+/// published by the Free Software Foundation, either version 3 of the
+/// License, or (at your option) any later version.
+///
+/// POV-Ray is distributed in the hope that it will be useful,
+/// but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+/// GNU Affero General Public License for more details.
+///
+/// You should have received a copy of the GNU Affero General Public License
+/// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+///
+/// ----------------------------------------------------------------------------
+///
+/// POV-Ray is based on the popular DKB raytracer version 2.12.
+/// DKBTrace was originally written by David K. Buck.
+/// DKBTrace Ver 2.0-2.12 were written by David K. Buck & Aaron A. Collins.
+///
+/// @endparblock
+///
+//******************************************************************************
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+// configbase.h must always be the first POV file included; tests.h must follow suite.
+#include "base/configbase.h"
+#include "tests.h"
+
+#include "base/fileinputoutput.h"
+#include "base/image/image.h"
+
+// this must be the last file included
+#include "base/povdebug.h"
+
+using pov_base::Image;
+
+namespace
+{
+
+//******************************************************************************
+// Making files
+//
+// All files are made here, byte by byte, from the description of their format, and not with
+// POV-Ray's own writers.
+//******************************************************************************
+
+typedef std::string Bytes;
+
+/// Bytes given as hexadecimal digits; spaces are ignored.
+Bytes Hex(const std::string& digits)
+{
+    Bytes result;
+    int high = -1;
+    for (char c : digits)
+    {
+        if (c == ' ')
+            continue;
+        int digit = (c <= '9') ? c - '0' : (c | 0x20) - 'a' + 10;
+        if (high < 0)
+            high = digit;
+        else
+        {
+            result += char(high * 16 + digit);
+            high = -1;
+        }
+    }
+    return result;
+}
+
+Bytes Byte(unsigned v) { return Bytes(1, char(v & 0xFF)); }
+Bytes Le16(unsigned v) { return Byte(v) + Byte(v >> 8); }
+Bytes Le32(unsigned v) { return Le16(v & 0xFFFF) + Le16(v >> 16); }
+Bytes Be16(unsigned v) { return Byte(v >> 8) + Byte(v); }
+Bytes Be32(unsigned v) { return Be16(v >> 16) + Be16(v & 0xFFFF); }
+
+/// Numbers of colours in a palette, row by row from the top; one character per pixel, `0` to `9`, then `a` and up.
+typedef std::vector<std::string> Indices;
+
+unsigned Index(char c) { return (c <= '9') ? c - '0' : c - 'a' + 10; }
+
+/// Packs one row of indices, first pixel in the highest bits, and pads it to a multiple of `align` bytes.
+Bytes PackRow(const std::string& row, unsigned bits, unsigned align)
+{
+    Bytes result;
+    unsigned byte = 0, filled = 0;
+    for (char c : row)
+    {
+        byte = (byte << bits) | Index(c);
+        filled += bits;
+        if (filled == 8)
+        {
+            result += Byte(byte);
+            byte = filled = 0;
+        }
+    }
+    if (filled > 0)
+        result += Byte(byte << (8 - filled));
+    while (result.size() % align != 0)
+        result += Byte(0);
+    return result;
+}
+
+Bytes PackRows(const Indices& rows, unsigned bits, unsigned align, bool bottomUp = false)
+{
+    Bytes result;
+    for (size_t i = 0; i < rows.size(); ++i)
+        result += PackRow(rows[bottomUp ? rows.size() - 1 - i : i], bits, align);
+    return result;
+}
+
+//******************************************************************************
+// Reading them
+//******************************************************************************
+
+/// Reads a picture and describes it as text: its size, then its rows from the top, separated by ` / `, with each pixel
+/// as `rrggbb`, or as `rrggbb:aa` if it is not opaque. If the reader refuses the file, the text is `error`, and
+/// `message` tells why.
+std::string Read(Image::ImageFileType type, const Bytes& file, std::string *message = nullptr)
+{
+    // An own block of exactly this size, so that a memory checker notices any access past the end of the file.
+    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+    std::copy(file.begin(), file.end(), data.get());
+    pov_base::IMemStream stream(data.get(), file.size(), "test");
+    std::unique_ptr<Image> image;
+
+    try
+    {
+        image.reset(Image::Read(type, &stream));
+    }
+    catch (const pov_base::Exception& e)
+    {
+        if (message != nullptr)
+            *message = e.what();
+        return "error";
+    }
+    if (image == nullptr)
+        return "error"; // a TIFF file that the TIFF library cannot open; the caller reports it
+
+    std::string result = std::to_string(image->GetWidth()) + "x" + std::to_string(image->GetHeight()) + ":";
+    for (unsigned y = 0; y < image->GetHeight(); ++y)
+    {
+        if (y > 0)
+            result += " /";
+        for (unsigned x = 0; x < image->GetWidth(); ++x)
+        {
+            float r, g, b, a;
+            char text[32];
+            image->GetRGBAValue(x, y, r, g, b, a);
+            std::snprintf(text, sizeof(text), " %02lx%02lx%02lx", std::lround(r * 255), std::lround(g * 255), std::lround(b * 255));
+            result += text;
+            if (a != 1.0f)
+            {
+                std::snprintf(text, sizeof(text), ":%02lx", std::lround(a * 255));
+                result += text;
+            }
+        }
+    }
+    return result;
+}
+
+/// The text @ref Read gives for a picture with a palette (colours as `rrggbb`, separated by spaces).
+std::string Expected(const Indices& rows, const std::string& palette)
+{
+    std::string result = std::to_string(rows[0].size()) + "x" + std::to_string(rows.size()) + ":";
+    for (size_t y = 0; y < rows.size(); ++y)
+    {
+        if (y > 0)
+            result += " /";
+        for (char c : rows[y])
+            result += " " + palette.substr(Index(c) * 7, 6);
+    }
+    return result;
+}
+
+/// Reads a file cut short at every length. As long as something is missing that the picture needs, the reader must
+/// refuse the file; a cut behind that point must not change the picture.
+void CheckCutShort(Image::ImageFileType type, const Bytes& file, size_t needed)
+{
+    const std::string whole = Read(type, file);
+    BOOST_REQUIRE_NE(whole, "error");
+    for (size_t length = 0; length < file.size(); ++length)
+        BOOST_TEST_CONTEXT("cut after " << length << " of " << file.size() << " bytes")
+            BOOST_CHECK_EQUAL(Read(type, file.substr(0, length)), (length < needed) ? "error" : whole);
+}
+
+struct Case
+{
+    std::string name;
+    Bytes file;
+    std::string expected;
+};
+
+void CheckAll(Image::ImageFileType type, const std::vector<Case>& cases)
+{
+    for (const Case& c : cases)
+        BOOST_TEST_CONTEXT(c.name)
+            BOOST_CHECK_EQUAL(Read(type, c.file), c.expected);
+}
+
+//******************************************************************************
+// IFF
+//******************************************************************************
+
+/// Electronic Arts' "EA IFF 85" and its supplement "ILBM".
+namespace IffFile
+{
+
+const unsigned EHB = 0x80;
+const unsigned HAM = 0x800;
+
+Bytes Chunk(const char *name, const Bytes& data)
+{
+    return name + Be32(unsigned(data.size())) + data + ((data.size() % 2 != 0) ? Byte(0) : Bytes());
+}
+
+Bytes Form(const Bytes& chunks)
+{
+    return "FORM" + Be32(unsigned(4 + chunks.size())) + "ILBM" + chunks;
+}
+
+Bytes Header(unsigned width, unsigned height, unsigned planes, unsigned masking = 0, unsigned compression = 0)
+{
+    return Chunk("BMHD", Be16(width) + Be16(height) + Be16(0) + Be16(0) + Byte(planes) + Byte(masking) + Byte(compression) +
+                         Byte(0) + Be16(0) + Byte(10) + Byte(11) + Be16(320) + Be16(200));
+}
+
+Bytes Palette(const std::string& colours) { return Chunk("CMAP", Hex(colours)); }
+
+/// The planes of all rows. Pixels are numbers here, as they can have up to 24 bits.
+Bytes Planes(const std::vector<std::vector<unsigned>>& rows, unsigned planes, bool packed = false, bool withMask = false)
+{
+    Bytes result;
+    for (const std::vector<unsigned>& row : rows)
+    {
+        for (unsigned plane = 0; plane < planes + (withMask ? 1 : 0); ++plane)
+        {
+            Bytes line((row.size() + 15) / 16 * 2, char(0));
+            for (size_t x = 0; x < row.size(); ++x)
+                if ((plane == planes) || ((row[x] >> plane) & 1))
+                    line[x / 8] = char(line[x / 8] | (0x80 >> (x % 8)));
+            if (!packed)
+                result += line;
+            else if (line.find_first_not_of(line[0]) == Bytes::npos)
+                result += Byte(unsigned(257 - line.size())) + line[0]; // a run of equal bytes
+            else
+                result += Byte(unsigned(line.size() - 1)) + line;      // bytes as they are
+        }
+    }
+    return result;
+}
+
+std::vector<std::vector<unsigned>> Numbers(const Indices& rows)
+{
+    std::vector<std::vector<unsigned>> result;
+    for (const std::string& row : rows)
+    {
+        result.emplace_back();
+        for (char c : row)
+            result.back().push_back(Index(c));
+    }
+    return result;
+}
+
+}
+
+//******************************************************************************
+// TIFF
+//******************************************************************************
+
+/// TIFF revision 6.0.
+class TiffFile
+{
+public:
+
+    enum Type { kShort = 3, kLong = 4 };
+
+    explicit TiffFile(bool bigEndian = false) : mBigEndian(bigEndian) {}
+
+    TiffFile& Tag(unsigned tag, Type type, const std::vector<unsigned>& values)
+    {
+        mTags.push_back(Entry{ tag, type, values });
+        return *this;
+    }
+
+    /// The file, with the given strips behind everything else. Tags have to be added in ascending order; those for the
+    /// strips are added here, and `rowsPerStrip` is left out if it is zero.
+    Bytes Make(const std::vector<Bytes>& strips, unsigned rowsPerStrip)
+    {
+        std::vector<Entry> tags(mTags);
+        std::vector<unsigned> offsets(strips.size(), 0), sizes;
+        for (const Bytes& strip : strips)
+            sizes.push_back(unsigned(strip.size()));
+        Insert(tags, Entry{ 273, kLong, offsets });
+        if (rowsPerStrip != 0)
+            Insert(tags, Entry{ 278, kLong, { rowsPerStrip } });
+        Insert(tags, Entry{ 279, kLong, sizes });
+
+        unsigned extra = unsigned(8 + 2 + 12 * tags.size() + 4);
+        unsigned position = extra;
+        for (const Entry& e : tags)
+            if (Size(e) > 4)
+                position += Size(e);
+        for (Entry& e : tags)
+        {
+            if (e.tag != 273)
+                continue;
+            for (size_t i = 0; i < strips.size(); ++i)
+            {
+                e.values[i] = position;
+                position += sizes[i];
+            }
+        }
+
+        Bytes result = (mBigEndian ? "MM" : "II") + Short(42) + Long(8) + Short(unsigned(tags.size()));
+        Bytes data;
+        for (const Entry& e : tags)
+        {
+            Bytes values;
+            for (unsigned v : e.values)
+                values += (e.type == kShort) ? Short(v) : Long(v);
+            result += Short(e.tag) + Short(e.type) + Long(unsigned(e.values.size()));
+            if (values.size() > 4)
+            {
+                result += Long(unsigned(extra + data.size()));
+                data += values;
+            }
+            else
+            {
+                values.resize(4, char(0));
+                result += values;
+            }
+        }
+        result += Long(0) + data;
+        for (const Bytes& strip : strips)
+            result += strip;
+        return result;
+    }
+
+private:
+
+    struct Entry
+    {
+        unsigned tag;
+        Type type;
+        std::vector<unsigned> values;
+    };
+
+    bool mBigEndian;
+    std::vector<Entry> mTags;
+
+    Bytes Short(unsigned v) const { return mBigEndian ? Be16(v) : Le16(v); }
+    Bytes Long(unsigned v) const { return mBigEndian ? Be32(v) : Le32(v); }
+
+    static unsigned Size(const Entry& e) { return unsigned(e.values.size() * (e.type == kShort ? 2 : 4)); }
+
+    static void Insert(std::vector<Entry>& tags, const Entry& e)
+    {
+        std::vector<Entry>::iterator i = tags.begin();
+        while ((i != tags.end()) && (i->tag < e.tag))
+            ++i;
+        tags.insert(i, e);
+    }
+};
+
+/// A picture with a palette. Colours not given are magenta, so that a wrong index shows.
+TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& palette, bool bigEndian = false)
+{
+    std::vector<unsigned> map(3u << bits, 0xFFFF);
+    for (unsigned i = 0; i < (1u << bits); ++i)
+    {
+        Bytes colour = (i * 7 < palette.size()) ? Hex(palette.substr(i * 7, 6)) : Hex("ff00ff");
+        for (unsigned c = 0; c < 3; ++c)
+            map[(c << bits) + i] = (unsigned char)(colour[c]) * 257u;
+    }
+    TiffFile file(bigEndian);
+    file.Tag(256, TiffFile::kShort, { unsigned(rows[0].size()) }).Tag(257, TiffFile::kShort, { unsigned(rows.size()) })
+        .Tag(258, TiffFile::kShort, { bits }).Tag(259, TiffFile::kShort, { 1 }).Tag(262, TiffFile::kShort, { 3 })
+        .Tag(277, TiffFile::kShort, { 1 }).Tag(320, TiffFile::kShort, map);
+    return file;
+}
+
+/// A picture without a palette.
+TiffFile PlainTiff(unsigned width, unsigned height, unsigned photometric, const std::vector<unsigned>& bits)
+{
+    TiffFile file;
+    file.Tag(256, TiffFile::kShort, { width }).Tag(257, TiffFile::kShort, { height }).Tag(258, TiffFile::kShort, bits)
+        .Tag(259, TiffFile::kShort, { 1 }).Tag(262, TiffFile::kShort, { photometric })
+        .Tag(277, TiffFile::kShort, { unsigned(bits.size()) });
+    return file;
+}
+
+//******************************************************************************
+// BMP
+//******************************************************************************
+
+/// Microsoft's description of BITMAPFILEHEADER and BITMAPINFOHEADER. The palette is given as `rrggbb`, separated by
+/// spaces; `coloursUsed` is the number in the header, where 0 stands for all that the depth allows.
+Bytes BmpFile(int width, int height, unsigned bits, const std::string& palette, const Bytes& pixels,
+              unsigned compression = 0, unsigned headerSize = 40, unsigned coloursUsed = 0)
+{
+    Bytes map;
+    for (size_t i = 0; i < palette.size(); i += 7)
+        map += Hex(palette.substr(i + 4, 2) + palette.substr(i + 2, 2) + palette.substr(i, 2) + "00");
+    Bytes header = Le32(headerSize) + Le32(unsigned(width)) + Le32(unsigned(height)) + Le16(1) + Le16(bits) + Le32(compression) +
+                   Le32(unsigned(pixels.size())) + Le32(2835) + Le32(2835) + Le32(coloursUsed) + Le32(0);
+    header.resize(headerSize, char(0));
+    unsigned start = unsigned(14 + header.size() + map.size());
+    return "BM" + Le32(unsigned(start + pixels.size())) + Le32(0) + Le32(start) + header + map + pixels;
+}
+
+//******************************************************************************
+// Radiance HDR
+//******************************************************************************
+
+/// A picture whose pixels are the given grey values, scanline by scanline in the order of the file, not packed. (Not 1: a
+/// pixel of 1, 1, 1 stands for a repetition.)
+Bytes HdrFile(const std::string& sizeLine, const std::vector<unsigned>& values, const std::string& lineEnd = "\n")
+{
+    Bytes result = "#?RADIANCE" + lineEnd + "FORMAT=32-bit_rle_rgbe" + lineEnd + lineEnd + sizeLine + lineEnd;
+    for (unsigned v : values)
+        result += Byte(v) + Byte(v) + Byte(v) + Byte(128 + 8); // v * 2^(136-128) / 256
+    return result;
+}
+
+/// Like @ref Read, but with the pixels as whole grey values, which a Radiance picture can have.
+std::string ReadHdr(const Bytes& file)
+{
+    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+    std::copy(file.begin(), file.end(), data.get());
+    pov_base::IMemStream stream(data.get(), file.size(), "test");
+    std::unique_ptr<Image> image;
+
+    try
+    {
+        image.reset(Image::Read(Image::HDR, &stream));
+    }
+    catch (const pov_base::Exception&)
+    {
+        return "error";
+    }
+
+    std::string result = std::to_string(image->GetWidth()) + "x" + std::to_string(image->GetHeight()) + ":";
+    for (unsigned y = 0; y < image->GetHeight(); ++y)
+    {
+        if (y > 0)
+            result += " /";
+        for (unsigned x = 0; x < image->GetWidth(); ++x)
+        {
+            float r, g, b;
+            image->GetRGBValue(x, y, r, g, b);
+            result += " " + std::to_string(int(std::floor(g)));
+        }
+    }
+    return result;
+}
+
+//******************************************************************************
+// Targa
+//******************************************************************************
+
+/// Truevision's "TGA File Format Specification", version 2.0. `attributeBits` is the number of alpha bits per pixel that
+/// the file declares; the palette, if any, is given ready-made.
+Bytes TargaFile(unsigned type, unsigned width, unsigned height, unsigned bits, unsigned attributeBits, const Bytes& pixels,
+                bool topDown = true, unsigned paletteLength = 0, unsigned paletteBits = 0, const Bytes& palette = Bytes())
+{
+    return Byte(0) + Byte(paletteLength > 0 ? 1 : 0) + Byte(type) + Le16(0) + Le16(paletteLength) + Byte(paletteBits) +
+           Le16(0) + Le16(0) + Le16(width) + Le16(height) + Byte(bits) + Byte(attributeBits | (topDown ? 0x20 : 0)) +
+           palette + pixels;
+}
+
+//******************************************************************************
+// GIF
+//******************************************************************************
+
+/// CompuServe's "Graphics Interchange Format", versions 87a and 89a. The size of the palette is a power of two. The
+/// pixels are not really compressed: there is a clear code before each of them.
+Bytes GifFile(const Indices& rows, const std::string& palette, bool sorted, const Bytes& extension = Bytes(), bool gif89 = true)
+{
+    unsigned colours = unsigned((palette.size() + 1) / 7);
+    unsigned bits = 1;
+    while ((1u << bits) < colours)
+        ++bits;
+    const unsigned codeSize = std::max(bits, 2u);
+
+    Bytes codes;
+    unsigned buffer = 0, filled = 0;
+    auto put = [&](unsigned code)
+    {
+        buffer |= code << filled;
+        for (filled += codeSize + 1; filled >= 8; filled -= 8, buffer >>= 8)
+            codes += Byte(buffer);
+    };
+    for (const std::string& row : rows)
+        for (char c : row)
+        {
+            put(1u << codeSize);
+            put(Index(c));
+        }
+    put((1u << codeSize) + 1);
+    if (filled > 0)
+        codes += Byte(buffer);
+
+    Bytes result = (gif89 ? "GIF89a" : "GIF87a") + Le16(unsigned(rows[0].size())) + Le16(unsigned(rows.size())) +
+                   Byte(0x80 | ((bits - 1) << 4) | (sorted ? 0x08 : 0) | (bits - 1)) + Byte(0) + Byte(0) + Hex(palette) +
+                   extension + "," + Le16(0) + Le16(0) + Le16(unsigned(rows[0].size())) + Le16(unsigned(rows.size())) + Byte(0) +
+                   Byte(codeSize);
+    for (size_t i = 0; i < codes.size(); i += 255)
+    {
+        Bytes block = codes.substr(i, 255);
+        result += Byte(unsigned(block.size())) + block;
+    }
+    return result + Byte(0) + ";";
+}
+
+/// `count` different colours.
+std::string ManyColours(unsigned count)
+{
+    std::string result;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        char text[16];
+        std::snprintf(text, sizeof(text), "%s%02x%02x%02x", (i > 0) ? " " : "", i, 255 - i, (i * 7) & 0xFF);
+        result += text;
+    }
+    return result;
+}
+
+const std::string kFour = "000000 ff0000 00ff00 ffffff";    ///< a palette of four colours
+
+}
+
+BOOST_AUTO_TEST_SUITE( ImageFiles )
+
+    // Expected values are those of the formats' own descriptions, which are named above. Where changes.txt describes the
+    // behaviour as well, the test says so.
+
+    BOOST_AUTO_TEST_SUITE( Iff )
+
+        using namespace IffFile;
+
+        BOOST_AUTO_TEST_CASE( Palette )
+        {
+            // changes.txt: "IFF (ILBM) pictures can be read again"
+            const Indices rows = { "0123", "3210", "1122" };
+            const Bytes start = Header(4, 3, 2) + IffFile::Palette(kFour);
+            const Bytes startPacked = Header(4, 3, 2, 0, 1) + IffFile::Palette(kFour);
+            const std::string expected = Expected(rows, kFour);
+
+            CheckAll(Image::IFF, {
+                { "not packed",         Form(start + Chunk("BODY", Planes(Numbers(rows), 2))), expected },
+                { "packed",             Form(startPacked + Chunk("BODY", Planes(Numbers(rows), 2, true))), expected },
+                { "one plane",          Form(Header(4, 1, 1) + IffFile::Palette("102030 405060") + Chunk("BODY", Planes(Numbers({ "0110" }), 1))),
+                                        "4x1: 102030 405060 405060 102030" },
+                { "a part of odd length that POV-Ray does not know",
+                                        Form(Header(4, 3, 2) + Chunk("ANNO", "odd") + IffFile::Palette(kFour) + Chunk("BODY", Planes(Numbers(rows), 2))), expected },
+                { "a part of even length that POV-Ray does not know",
+                                        Form(Header(4, 3, 2) + Chunk("ANNO", "even") + IffFile::Palette(kFour) + Chunk("BODY", Planes(Numbers(rows), 2))), expected },
+                { "a palette of odd length",
+                                        Form(Header(3, 1, 2) + IffFile::Palette("000000 ff0000 00ff00") + Chunk("BODY", Planes(Numbers({ "210" }), 2))),
+                                        "3x1: 00ff00 ff0000 000000" },
+                { "something behind the picture",
+                                        Form(start + Chunk("BODY", Planes(Numbers(rows), 2)) + Chunk("ANNO", "more")), expected },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( RowsAreWords )
+        {
+            // each plane of a row fills whole 16-bit words
+            for (unsigned width : { 1u, 7u, 8u, 9u, 15u, 16u, 17u, 31u, 32u, 33u })
+            {
+                Indices rows(2);
+                for (unsigned x = 0; x < width; ++x)
+                {
+                    rows[0] += char('0' + x % 4);
+                    rows[1] += char('3' - x % 3);
+                }
+                for (bool packed : { false, true })
+                    BOOST_TEST_CONTEXT("width " << width << (packed ? ", packed" : ""))
+                        BOOST_CHECK_EQUAL(Read(Image::IFF, Form(Header(width, 2, 2, 0, packed ? 1 : 0) + IffFile::Palette(kFour) +
+                                                                Chunk("BODY", Planes(Numbers(rows), 2, packed)))),
+                                          Expected(rows, kFour));
+            }
+        }
+
+        BOOST_AUTO_TEST_CASE( Masks )
+        {
+            // masking 1: there is a mask, stored as one more plane; 2: one colour is transparent, no further plane
+            const Indices rows = { "0123", "3210" };
+            for (bool packed : { false, true })
+                for (unsigned masking : { 0u, 1u, 2u, 3u })
+                    BOOST_TEST_CONTEXT("masking " << masking << (packed ? ", packed" : ""))
+                        BOOST_CHECK_EQUAL(Read(Image::IFF, Form(Header(4, 2, 2, masking, packed ? 1 : 0) + IffFile::Palette(kFour) +
+                                                                Chunk("BODY", Planes(Numbers(rows), 2, packed, masking == 1)))),
+                                          Expected(rows, kFour));
+        }
+
+        BOOST_AUTO_TEST_CASE( TrueColour )
+        {
+            // 24 planes: those for red come first, those for blue last
+            const std::vector<std::vector<unsigned>> rows = { { 0x0000FF, 0x00FF00, 0xFF0000 }, { 0x030201, 0x804020, 0xFFFFFF } };
+            for (bool packed : { false, true })
+                BOOST_CHECK_EQUAL(Read(Image::IFF, Form(Header(3, 2, 24, 0, packed ? 1 : 0) + Chunk("BODY", Planes(rows, 24, packed)))),
+                                  "3x2: ff0000 00ff00 0000ff / 010203 204080 ffffff");
+        }
+
+        BOOST_AUTO_TEST_CASE( HoldAndModify )
+        {
+            // changes.txt: "HAM pictures with 7 or 8 planes and 'extra half-brite' pictures are now supported as well"
+            // The two highest bits say what the others are: 0 a colour from the palette, 1 the new blue, 2 the new red, 3 the
+            // new green, each with the other two parts of the pixel to the left. A row starts from colour 0.
+            const std::string colours = "102030 405060";
+            CheckAll(Image::IFF, {
+                { "6 planes", Form(Header(5, 2, 6) + Chunk("CAMG", Be32(HAM)) + IffFile::Palette(colours) +
+                                   Chunk("BODY", Planes({ { 0x1F, 0x2F, 0x3F, 0x01, 0x18 }, { 0x20, 0x00, 0x01, 0x34, 0x15 } }, 6))),
+                              "5x2: 1020ff ff20ff ffffff 405060 405088 / 002030 102030 405060 404460 404455" },
+                { "8 planes", Form(Header(5, 2, 8) + Chunk("CAMG", Be32(HAM)) + IffFile::Palette(colours) +
+                                   Chunk("BODY", Planes({ { 0x7F, 0xBF, 0xFF, 0x01, 0x60 }, { 0x80, 0x00, 0x01, 0xD0, 0x55 } }, 8))),
+                              "5x2: 1020ff ff20ff ffffff 405060 405082 / 002030 102030 405060 404160 404155" },
+                { "5 planes: only colour and blue", Form(Header(3, 1, 5) + Chunk("CAMG", Be32(HAM)) + IffFile::Palette(colours) +
+                                                         Chunk("BODY", Planes({ { 0x01, 0x1F, 0x00 } }, 5))),
+                              "3x1: 405060 4050ff 102030" },
+                { "the palette before the view mode", Form(Header(2, 1, 6) + IffFile::Palette(colours) + Chunk("CAMG", Be32(HAM)) +
+                                                           Chunk("BODY", Planes({ { 0x2F, 0x01 } }, 6))),
+                              "2x1: ff2030 405060" },
+                { "not possible with 4 planes, so colours from the palette",
+                                   Form(Header(2, 1, 4) + Chunk("CAMG", Be32(HAM)) + IffFile::Palette(colours) + Chunk("BODY", Planes({ { 1, 0 } }, 4))),
+                              "2x1: 405060 102030" },
+                { "a colour that the palette does not have", Form(Header(1, 1, 6) + Chunk("CAMG", Be32(HAM)) + IffFile::Palette(colours) +
+                                                                  Chunk("BODY", Planes({ { 0x02 } }, 6))), "error" },
+                { "no palette", Form(Header(1, 1, 6) + Chunk("CAMG", Be32(HAM)) + Chunk("BODY", Planes({ { 0x00 } }, 6))), "error" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( HalfBrite )
+        {
+            // 6 planes and 32 colours: the other 32 are the same at half their brightness
+            std::string colours;
+            for (unsigned i = 0; i < 32; ++i)
+                colours += (i == 1) ? " 804020" : (i == 31) ? " fefefe" : " 000000";
+            const std::string whole = colours + " 112233";
+            const Bytes body = Chunk("BODY", Planes({ { 1, 33, 31, 63 } }, 6));
+            BOOST_CHECK_EQUAL(Read(Image::IFF, Form(Header(4, 1, 6) + Chunk("CAMG", Be32(EHB)) + IffFile::Palette(colours) + body)),
+                              "4x1: 804020 402010 fefefe 7f7f7f");
+            // with all 64 colours in the file there is nothing to be added
+            std::string all;
+            for (unsigned i = 0; i < 64; ++i)
+                all += (i == 1) ? " 804020" : (i == 33) ? " 112233" : (i == 63) ? " 445566" : " 000000";
+            BOOST_CHECK_EQUAL(Read(Image::IFF, Form(Header(4, 1, 6) + Chunk("CAMG", Be32(EHB)) + IffFile::Palette(all) + body)),
+                              "4x1: 804020 112233 000000 445566");
+        }
+
+        BOOST_AUTO_TEST_CASE( PackedRuns )
+        {
+            // The ByteRun1 packing: n = 0 to 127, n + 1 bytes follow as they are; n = 129 to 255, the next byte is repeated 257 - n
+            // times; 128, nothing. A run never goes on into the next row or plane.
+            struct { const char *name; const char *body; bool good; } table[] = {
+                { "bytes as they are",                  "01 f0 0f", true },
+                { "the same in two parts",              "00 f0 00 0f", true },
+                { "a run and a single byte",            "ff f0", false },       // both bytes f0: a picture, but another one
+                { "nothing in between",                 "80 00 f0 80 80 00 0f", true },
+                { "one byte too many as they are",      "02 f0 0f ff", false },
+                { "as many as possible as they are",    "7f f0 0f", false },
+                { "one byte too many in a run",         "fe f0", false },
+                { "as many as possible in a run",       "81 f0", false },
+                { "too many after a good beginning",    "00 f0 01 0f ff", false },
+                { "a run that is too long after one",   "00 f0 ff 0f", false },
+            };
+            const std::string good = "16x1:" + std::string(" ff0000 ff0000 ff0000 ff0000 000000 000000 000000 000000")
+                                             + " 000000 000000 000000 000000 ff0000 ff0000 ff0000 ff0000";
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                {
+                    const std::string read = Read(Image::IFF, Form(Header(16, 1, 1, 0, 1) + IffFile::Palette("000000 ff0000") + Chunk("BODY", Hex(row.body))));
+                    if (row.good)
+                        BOOST_CHECK_EQUAL(read, good);
+                    else if (std::string(row.body) != "ff f0")
+                        BOOST_CHECK_EQUAL(read, "error");
+                    else
+                        BOOST_CHECK_EQUAL(read, "16x1: ff0000 ff0000 ff0000 ff0000 000000 000000 000000 000000"
+                                                " ff0000 ff0000 ff0000 ff0000 000000 000000 000000 000000");
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( Refused )
+        {
+            const Bytes body = Chunk("BODY", Planes(Numbers({ "0123" }), 2));
+            CheckAll(Image::IFF, {
+                { "a way of packing that does not exist", Form(Header(4, 1, 2, 0, 2) + IffFile::Palette(kFour) + body), "error" },
+                { "a colour that the palette does not have", Form(Header(4, 1, 2) + IffFile::Palette("000000 ff0000 00ff00") + body), "error" },
+                { "no palette", Form(Header(4, 1, 2) + body), "error" },
+                { "no header", Form(IffFile::Palette(kFour) + body), "error" },
+                { "no picture", Form(Header(4, 1, 2) + IffFile::Palette(kFour)), "error" },
+                { "another kind of IFF file", "FORM" + Be32(12) + "8SVX" + Chunk("VHDR", ""), "error" },
+                { "no width", Form(Header(0, 1, 2) + IffFile::Palette(kFour) + body), "error" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            const Indices rows = { "0123", "3210" };
+            for (bool packed : { false, true })
+            {
+                const Bytes file = Form(Header(4, 2, 2, 1, packed ? 1 : 0) + Chunk("ANNO", "odd") + IffFile::Palette(kFour) +
+                                        Chunk("BODY", Planes(Numbers(rows), 2, packed, true)));
+                CheckCutShort(Image::IFF, file, file.size());
+            }
+            const Bytes ham = Form(Header(2, 2, 6) + Chunk("CAMG", Be32(HAM)) + IffFile::Palette("102030") + Chunk("BODY", Planes({ { 0x1F, 0x2F }, { 0x3F, 0 } }, 6)));
+            CheckCutShort(Image::IFF, ham, ham.size());
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+#ifndef LIBTIFF_MISSING
+
+    BOOST_AUTO_TEST_SUITE( Tiff )
+
+        BOOST_AUTO_TEST_CASE( Palette )
+        {
+            // changes.txt: "TIFF pictures with a palette of 1, 2 or 4 bits per pixel are now read correctly"
+            struct { unsigned bits; Indices rows; std::string palette; } table[] = {
+                { 1, { "0110100101", "1001011010" }, "102030 a0b0c0" },
+                { 2, { "0123012", "3210321", "1111222" }, kFour },
+                { 4, { "0123a", "fedcb", "05050" }, "000000 111111 222222 333333 444444 555555 666666 777777 "
+                                                    "888888 999999 aaaaaa bb0000 00cc00 0000dd eeee00 ff00ff" },
+                { 8, { "0123", "3210", "1122" }, kFour },   // worked before
+            };
+            for (const auto& row : table)
+                for (bool bigEndian : { false, true })
+                    BOOST_TEST_CONTEXT(row.bits << " bits" << (bigEndian ? ", big-endian" : ""))
+                    {
+                        TiffFile file = PaletteTiff(row.rows, row.bits, row.palette, bigEndian);
+                        BOOST_CHECK_EQUAL(Read(Image::TIFF, file.Make({ PackRows(row.rows, row.bits, 1) }, unsigned(row.rows.size()))),
+                                          Expected(row.rows, row.palette));
+                        // the same with one strip per row
+                        std::vector<Bytes> strips;
+                        for (const std::string& r : row.rows)
+                            strips.push_back(PackRow(r, row.bits, 1));
+                        BOOST_CHECK_EQUAL(Read(Image::TIFF, file.Make(strips, 1)), Expected(row.rows, row.palette));
+                    }
+        }
+
+        BOOST_AUTO_TEST_CASE( EveryWidth )
+        {
+            for (unsigned bits : { 1u, 2u, 4u, 8u })
+                for (unsigned width = 1; width <= 17; ++width)
+                {
+                    Indices rows(2);
+                    for (unsigned x = 0; x < width; ++x)
+                    {
+                        rows[0] += char('0' + (x % 3) % (1u << bits));
+                        rows[1] += char('0' + (x % 4) % (1u << bits));
+                    }
+                    BOOST_TEST_CONTEXT(bits << " bits, width " << width)
+                        BOOST_CHECK_EQUAL(Read(Image::TIFF, PaletteTiff(rows, bits, kFour).Make({ PackRows(rows, bits, 1) }, 2)), Expected(rows, kFour));
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( WithoutPalette )
+        {
+            // these worked before
+            CheckAll(Image::TIFF, {
+                { "RGB",                PlainTiff(2, 2, 2, { 8, 8, 8 }).Make({ Hex("ff0000 00ff00 0000ff 102030") }, 2),
+                                        "2x2: ff0000 00ff00 / 0000ff 102030" },
+                { "RGB, 16 bits",       PlainTiff(2, 1, 2, { 16, 16, 16 }).Make({ Hex("ffff 0000 0000  0000 8080 ffff") }, 1),
+                                        "2x1: ff0000 0080ff" },
+                { "grey",               PlainTiff(3, 1, 1, { 8 }).Make({ Hex("00 80 ff") }, 1), "3x1: 000000 808080 ffffff" },
+                { "grey, 4 bits",       PlainTiff(3, 1, 1, { 4 }).Make({ Hex("0 8 f 0") }, 1), "3x1: 000000 888888 ffffff" },
+                { "grey, 16 bits",      PlainTiff(2, 1, 1, { 16 }).Make({ Hex("ffff 0000") }, 1), "2x1: ffffff 000000" },
+                { "black and white, black is 0", PlainTiff(9, 1, 1, { 1 }).Make({ Hex("a5 80") }, 1),
+                                        "9x1: ffffff 000000 ffffff 000000 000000 ffffff 000000 ffffff ffffff" },
+                { "black and white, white is 0", PlainTiff(4, 1, 0, { 1 }).Make({ Hex("a0") }, 1), "4x1: 000000 ffffff 000000 ffffff" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( BitsNotGiven )
+        {
+            // TIFF 6.0: BitsPerSample is 1 if it is not given
+            TiffFile file;
+            file.Tag(256, TiffFile::kShort, { 4 }).Tag(257, TiffFile::kShort, { 1 }).Tag(259, TiffFile::kShort, { 1 }).Tag(262, TiffFile::kShort, { 1 });
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, file.Make({ Hex("50") }, 1)), "4x1: 000000 ffffff 000000 ffffff");
+        }
+
+        BOOST_AUTO_TEST_CASE( NotConvertible )
+        {
+            // changes.txt: "A kind of TIFF file that cannot be read, such as 32-bit floating point, now gives an error instead of
+            // a garbled picture."
+            std::string message;
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, PlainTiff(2, 1, 1, { 32 }).Tag(339, TiffFile::kShort, { 3 }).Make({ Hex("0000803f 00000000") }, 1), &message), "error");
+            BOOST_CHECK_MESSAGE(message.find("Unsupported kind of TIFF file") != std::string::npos, message);
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, PlainTiff(2, 1, 2, { 32, 32, 32 }).Tag(339, TiffFile::kShort, { 3, 3, 3 }).Make({ Bytes(24, char(0)) }, 1)), "error");
+            // a palette of 65536 colours is something the TIFF library does not convert either
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, PaletteTiff({ "01" }, 16, kFour).Make({ Hex("0000 0100") }, 1)), "error");
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, "not a TIFF file"), "error");
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            // The TIFF library gives what it can of a damaged file, so a cut need not be an error; but if there is a picture, it has the right
+            // size, and what is in the file is right.
+            const Indices rows = { "0123", "3210", "1122" };
+            for (unsigned bits : { 2u, 4u, 8u })
+            {
+                const Bytes file = PaletteTiff(rows, bits, kFour).Make({ PackRow(rows[0], bits, 1), PackRow(rows[1], bits, 1), PackRow(rows[2], bits, 1) }, 1);
+                const std::string whole = Read(Image::TIFF, file);
+                BOOST_REQUIRE_EQUAL(whole, Expected(rows, kFour));
+                for (size_t length = 0; length < file.size(); ++length)
+                {
+                    const std::string read = Read(Image::TIFF, file.substr(0, length));
+                    BOOST_TEST_CONTEXT(bits << " bits, cut after " << length << " of " << file.size() << " bytes")
+                        BOOST_CHECK_MESSAGE((read == "error") || (read.compare(0, 4, "4x3:") == 0), read);
+                }
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+#endif // LIBTIFF_MISSING
+
+    BOOST_AUTO_TEST_SUITE( Bmp )
+
+        BOOST_AUTO_TEST_CASE( RowOrder )
+        {
+            // changes.txt: "BMP pictures stored from top to bottom can now be read"
+            // A positive height means that the bottom row comes first, a negative one that the top row does.
+            struct { unsigned bits; Indices rows; std::string palette; } table[] = {
+                { 1, { "010", "110", "001" }, "102030 a0b0c0" },
+                { 4, { "012", "321", "303" }, kFour },
+                { 8, { "012", "321", "303" }, kFour },
+            };
+            for (const auto& row : table)
+                for (unsigned headerSize : { 40u, 108u, 124u })
+                    BOOST_TEST_CONTEXT(row.bits << " bits, header of " << headerSize << " bytes")
+                    {
+                        const unsigned colours = unsigned((row.palette.size() + 1) / 7);
+                        BOOST_CHECK_EQUAL(Read(Image::BMP, BmpFile(3, 3, row.bits, row.palette, PackRows(row.rows, row.bits, 4, true), 0, headerSize, colours)),
+                                          Expected(row.rows, row.palette));
+                        BOOST_CHECK_EQUAL(Read(Image::BMP, BmpFile(3, -3, row.bits, row.palette, PackRows(row.rows, row.bits, 4), 0, headerSize, colours)),
+                                          Expected(row.rows, row.palette));
+                    }
+
+            const Bytes top = Hex("0000ff 00ff00 0000"), bottom = Hex("ff0000 302010 0000");                  // blue comes first
+            const Bytes top32 = Hex("0000ffff 00ff0080"), bottom32 = Hex("ff0000ff 30201000");
+            CheckAll(Image::BMP, {
+                { "24 bits",                    BmpFile(2, 2, 24, "", bottom + top), "2x2: ff0000 00ff00 / 0000ff 102030" },
+                { "24 bits, from the top",      BmpFile(2, -2, 24, "", top + bottom), "2x2: ff0000 00ff00 / 0000ff 102030" },
+                { "32 bits",                    BmpFile(2, 2, 32, "", bottom32 + top32), "2x2: ff0000 00ff00:80 / 0000ff 102030:00" },
+                { "32 bits, from the top",      BmpFile(2, -2, 32, "", top32 + bottom32), "2x2: ff0000 00ff00:80 / 0000ff 102030:00" },
+                { "one row",                    BmpFile(1, 1, 24, "", Hex("0000ff 00")), "1x1: ff0000" },
+                { "one row, from the top",      BmpFile(1, -1, 24, "", Hex("0000ff 00")), "1x1: ff0000" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( EveryWidth )
+        {
+            // a row fills whole 32-bit words
+            for (unsigned bits : { 1u, 4u, 8u })
+                for (unsigned width = 1; width <= 33; ++width)
+                {
+                    Indices rows(2);
+                    for (unsigned x = 0; x < width; ++x)
+                    {
+                        rows[0] += char('0' + (x % 3) % (1u << bits));
+                        rows[1] += char('0' + (x % 4) % (1u << bits));
+                    }
+                    BOOST_TEST_CONTEXT(bits << " bits, width " << width)
+                    {
+                        const std::string palette = (bits == 1) ? kFour.substr(0, 13) : kFour;
+                        const unsigned colours = (bits == 1) ? 2 : 4;
+                        BOOST_CHECK_EQUAL(Read(Image::BMP, BmpFile(width, 2, bits, palette, PackRows(rows, bits, 4, true), 0, 40, colours)), Expected(rows, palette));
+                        BOOST_CHECK_EQUAL(Read(Image::BMP, BmpFile(width, -2, bits, palette, PackRows(rows, bits, 4), 0, 40, colours)), Expected(rows, palette));
+                    }
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( TwoColours )
+        {
+            // changes.txt: "those with 1 bit per pixel no longer come out in one flat colour"
+            // Each bit is the number of a colour in the palette, whatever these two are.
+            const Indices rows = { "01011010", "11110000" };
+            for (const char *palette : { "000000 ffffff", "ffffff 000000", "ff0000 0000ff", "808080 818181", "000000 010101" })
+                for (unsigned coloursUsed : { 0u, 2u })
+                    BOOST_TEST_CONTEXT(palette << ", number of colours given as " << coloursUsed)
+                        BOOST_CHECK_EQUAL(Read(Image::BMP, BmpFile(8, 2, 1, palette, PackRows(rows, 1, 4, true), 0, 40, coloursUsed)), Expected(rows, palette));
+
+            // the old header of OS/2 has 16-bit sizes, and three bytes per colour
+            const Bytes pixels = PackRows(rows, 1, 4, true);
+            BOOST_CHECK_EQUAL(Read(Image::BMP, "BM" + Le32(0) + Le32(0) + Le32(32) + Le32(12) + Le16(8) + Le16(2) + Le16(1) + Le16(1) + Hex("ffffff 0000ff") + pixels),
+                              Expected(rows, "ffffff ff0000"));
+        }
+
+        BOOST_AUTO_TEST_CASE( Packed )
+        {
+            // Packed pictures worked before. They always start with the bottom row; "from top to bottom" is not allowed for them.
+            const Bytes packed8 = Hex("03 01  01 02  00 00  00 03 00 01 02 00  01 03  00 01");
+            const Bytes packed4 = Hex("03 11  01 20  00 00  00 04 01 23  00 01");
+            CheckAll(Image::BMP, {
+                { "8 bits",                 BmpFile(4, 2, 8, kFour, packed8, 1, 40, 4), Expected({ "0123", "1112" }, kFour) },
+                { "4 bits",                 BmpFile(4, 2, 4, kFour, packed4, 2, 40, 4), Expected({ "0123", "1112" }, kFour) },
+                { "8 bits, from the top",   BmpFile(4, -2, 8, kFour, packed8, 1, 40, 4), "error" },
+                { "4 bits, from the top",   BmpFile(4, -2, 4, kFour, packed4, 2, 40, 4), "error" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            struct { unsigned bits; Indices rows; std::string palette; } table[] = {
+                { 1, { "010", "110" }, "102030 a0b0c0" },
+                { 4, { "012", "321" }, kFour },
+                { 8, { "012", "321" }, kFour },
+            };
+            for (const auto& row : table)
+                for (int height : { 2, -2 })
+                {
+                    const unsigned colours = unsigned((row.palette.size() + 1) / 7);
+                    const Bytes file = BmpFile(3, height, row.bits, row.palette, PackRows(row.rows, row.bits, 4, height > 0), 0, 40, colours);
+                    BOOST_TEST_CONTEXT(row.bits << " bits, height " << height)
+                        CheckCutShort(Image::BMP, file, file.size());
+                }
+            for (int height : { 2, -2 })
+            {
+                const Bytes rgb = BmpFile(4, height, 24, "", Hex("0000ff 00ff00 ff0000 302010  302010 ff0000 00ff00 0000ff"));
+                CheckCutShort(Image::BMP, rgb, rgb.size());
+                const Bytes rgba = BmpFile(1, height, 32, "", Hex("0000ff80 00ff0080"));
+                CheckCutShort(Image::BMP, rgba, rgba.size());
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Hdr )
+
+        BOOST_AUTO_TEST_CASE( Orientation )
+        {
+            // changes.txt: "Radiance HDR pictures now follow the orientation given in the file."
+            // Radiance's "File Formats": the first axis is the one from scanline to scanline. X grows to the right and Y upwards.
+            const std::string expected = "3x2: 21 22 23 / 24 25 26";
+            struct { const char *size; std::vector<unsigned> values; } table[] = {
+                { "-Y 2 +X 3", { 21, 22, 23, 24, 25, 26 } },  // the usual one, which worked before
+                { "-Y 2 -X 3", { 23, 22, 21, 26, 25, 24 } },
+                { "+Y 2 +X 3", { 24, 25, 26, 21, 22, 23 } },
+                { "+Y 2 -X 3", { 26, 25, 24, 23, 22, 21 } },
+                { "+X 3 -Y 2", { 21, 24, 22, 25, 23, 26 } },
+                { "+X 3 +Y 2", { 24, 21, 25, 22, 26, 23 } },
+                { "-X 3 -Y 2", { 23, 26, 22, 25, 21, 24 } },
+                { "-X 3 +Y 2", { 26, 23, 25, 22, 24, 21 } },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.size)
+                {
+                    BOOST_CHECK_EQUAL(ReadHdr(HdrFile(row.size, row.values)), expected);
+                    BOOST_CHECK_EQUAL(ReadHdr(HdrFile(row.size, row.values, "\r\n")), expected);
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( Packed )
+        {
+            // scanlines of 8 pixels and more can be packed, each part of the colour by itself: 128 + n, then a value for n pixels, or n and n values
+            const Bytes head = "#?RADIANCE\n# a remark\nEXPOSURE=1.0\nFORMAT=32-bit_rle_rgbe\n\n";
+            const Bytes line1 = Hex("02 02 00 08") + Hex("84 01 84 02") + Hex("84 01 84 02") + Hex("84 01 84 02") + Hex("88 88");
+            const Bytes line2 = Hex("02 02 00 08") + Hex("08 01 02 03 04 05 06 07 08") + Hex("08 01 02 03 04 05 06 07 08") + Hex("08 01 02 03 04 05 06 07 08") + Hex("88 88");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 2 +X 8\n" + line1 + line2), "8x2: 1 1 1 1 2 2 2 2 / 1 2 3 4 5 6 7 8");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "+Y 2 +X 8\n" + line1 + line2), "8x2: 1 2 3 4 5 6 7 8 / 1 1 1 1 2 2 2 2");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 2 -X 8\n" + line1 + line2), "8x2: 2 2 2 2 1 1 1 1 / 8 7 6 5 4 3 2 1");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "+X 2 -Y 8\n" + line1 + line2), "2x8: 1 1 / 1 2 / 1 3 / 1 4 / 2 5 / 2 6 / 2 7 / 2 8");
+
+            // the older way: a pixel of 1, 1, 1, n repeats the one before it n times
+            const Bytes old = Hex("05050588 01010102 06060688");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + old), "4x1: 5 5 5 6");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 -X 4\n" + old), "4x1: 6 5 5 5");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "+X 1 +Y 4\n" + old), "1x4: 6 / 5 / 5 / 5");
+        }
+
+        BOOST_AUTO_TEST_CASE( FirstByte )
+        {
+            // the pixels start right behind the line with the size, whatever their first byte is
+            for (unsigned v : { 10u, 12u, 32u, 43u, 45u })
+                BOOST_CHECK_EQUAL(ReadHdr(HdrFile("-Y 1 +X 2", { v, 21 })), "2x1: " + std::to_string(v) + " 21");
+            KNOWN_DEFECT_EQUAL("a first byte of 13 is taken for a part of the line end before it, as IStream::getline() accepts LF CR as one",
+                               ReadHdr(HdrFile("-Y 1 +X 2", { 13, 21 })), "2x1: 13 21");
+        }
+
+        BOOST_AUTO_TEST_CASE( Refused )
+        {
+            const std::vector<unsigned> values(36, 11);
+            for (const char *size : { "-Y 2 -Y 3", "-Y 2 +Y 3", "+X 2 -X 3", "-X 2 +X 3", "-Y 2", "-Y 0 +X 3", "-Y 2 +X 0", "+X 0 -Y 2", "- 2 + 3", "-Y two +X 3",
+                                      "XY 2 +X 3", "-Y 2 XX 3", "-- 2 +X 3" })
+                BOOST_TEST_CONTEXT(size)
+                    BOOST_CHECK_EQUAL(ReadHdr(HdrFile(size, values)), "error");
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            for (const char *size : { "-Y 2 +X 3", "+X 3 +Y 2" })
+            {
+                const Bytes file = HdrFile(size, { 21, 22, 23, 24, 25, 26 });
+                const std::string whole = ReadHdr(file);
+                BOOST_REQUIRE_NE(whole, "error");
+                for (size_t length = 0; length < file.size(); ++length)
+                    BOOST_TEST_CONTEXT(size << ", cut after " << length << " of " << file.size() << " bytes")
+                        BOOST_CHECK_EQUAL(ReadHdr(file.substr(0, length)), "error");
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Targa )
+
+        BOOST_AUTO_TEST_CASE( Alpha32 )
+        {
+            // changes.txt: "Targa pictures with 16 or 32 bits per pixel that declare no alpha bits and leave the spare bits at zero are now opaque."
+            // The commit adds: a picture that declares none but has some is used as before.
+            const Bytes none = Hex("0000ff00 00ff0000 ff000000 30201000");
+            const Bytes some = Hex("0000ff00 00ff0080 ff0000ff 30201000");
+            const std::string opaque = "2x2: ff0000 00ff00 / 0000ff 102030";
+            const std::string partly = "2x2: ff0000:00 00ff00:80 / 0000ff 102030:00";
+            CheckAll(Image::TGA, {
+                { "none declared, all zero",    TargaFile(2, 2, 2, 32, 0, none), opaque },
+                { "none declared, some set",    TargaFile(2, 2, 2, 32, 0, some), partly },
+                { "8 declared, all zero",       TargaFile(2, 2, 2, 32, 8, none), "2x2: ff0000:00 00ff00:00 / 0000ff:00 102030:00" },
+                { "8 declared, some set",       TargaFile(2, 2, 2, 32, 8, some), partly },
+                { "none declared, all set",     TargaFile(2, 2, 2, 32, 0, Hex("0000ffff 00ff00ff ff0000ff 302010ff")), opaque },
+                { "none declared, all zero, from the bottom", TargaFile(2, 2, 2, 32, 0, none, false), "2x2: 0000ff 102030 / ff0000 00ff00" },
+                { "none declared, some set, from the bottom", TargaFile(2, 2, 2, 32, 0, some, false), "2x2: 0000ff 102030:00 / ff0000:00 00ff00:80" },
+                { "only the last pixel set",    TargaFile(2, 2, 2, 32, 0, Hex("0000ff00 00ff0000 ff000000 30201001")),
+                                                "2x2: ff0000:00 00ff00:00 / 0000ff:00 102030:01" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( Alpha16 )
+        {
+            // five bits per colour, and one that is spare: red 7C00, green 03E0, blue 001F
+            const Bytes none = Hex("007c e003 1f00 0000");
+            const Bytes some = Hex("007c e083 1f00 0080");
+            CheckAll(Image::TGA, {
+                { "none declared, all zero",    TargaFile(2, 2, 2, 16, 0, none), "2x2: f80000 00f800 / 0000f8 000000" },
+                { "none declared, some set",    TargaFile(2, 2, 2, 16, 0, some), "2x2: f80000:00 00f800 / 0000f8:00 000000" },
+                { "1 declared, all zero",       TargaFile(2, 2, 2, 16, 1, none), "2x2: f80000:00 00f800:00 / 0000f8:00 000000:00" },
+                { "1 declared, some set",       TargaFile(2, 2, 2, 16, 1, some), "2x2: f80000:00 00f800 / 0000f8:00 000000" },
+                { "15 bits have none",          TargaFile(2, 2, 2, 15, 0, some), "2x2: f80000 00f800 / 0000f8 000000" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( Packed )
+        {
+            // 128 + n: the next pixel n + 1 times; n: n + 1 pixels follow
+            CheckAll(Image::TGA, {
+                { "none declared, all zero",    TargaFile(10, 3, 2, 32, 0, Hex("82 0000ff00  02 00ff0000 ff000000 30201000")), "3x2: ff0000 ff0000 ff0000 / 00ff00 0000ff 102030" },
+                { "none declared, one run set", TargaFile(10, 3, 2, 32, 0, Hex("82 0000ff40  02 00ff0000 ff000000 30201000")),
+                                                "3x2: ff0000:40 ff0000:40 ff0000:40 / 00ff00:00 0000ff:00 102030:00" },
+                { "none declared, one pixel set", TargaFile(10, 3, 2, 32, 0, Hex("82 0000ff00  02 00ff0000 ff000040 30201000")),
+                                                "3x2: ff0000:00 ff0000:00 ff0000:00 / 00ff00:00 0000ff:40 102030:00" },
+                { "none declared, all zero, from the bottom", TargaFile(10, 3, 2, 32, 0, Hex("82 0000ff00  02 00ff0000 ff000000 30201000"), false),
+                                                "3x2: 00ff00 0000ff 102030 / ff0000 ff0000 ff0000" },
+                { "pixels that go on in the next row", TargaFile(10, 3, 2, 32, 0, Hex("05 0000ff00 0000ff00 0000ff00 00ff0000 ff000000 30201000")),
+                                                "3x2: ff0000 ff0000 ff0000 / 00ff00 0000ff 102030" },
+                { "8 declared",                 TargaFile(10, 3, 1, 32, 8, Hex("81 0000ff00  00 00ff00ff")), "3x1: ff0000:00 ff0000:00 00ff00" },
+                { "24 bits",                    TargaFile(10, 3, 1, 24, 0, Hex("81 0000ff  00 00ff00")), "3x1: ff0000 ff0000 00ff00" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( WithoutSpareBits )
+        {
+            // these worked before
+            CheckAll(Image::TGA, {
+                { "24 bits",                TargaFile(2, 2, 1, 24, 0, Hex("0000ff 302010")), "2x1: ff0000 102030" },
+                { "grey",                   TargaFile(3, 3, 1, 8, 0, Hex("00 80 ff")), "3x1: 000000 808080 ffffff" },
+                { "palette of 24 bits",     TargaFile(1, 3, 1, 8, 0, Hex("02 01 00"), true, 3, 24, Hex("000000 0000ff 00ff00")), "3x1: 00ff00 ff0000 000000" },
+                { "palette of 32 bits",     TargaFile(1, 2, 1, 8, 0, Hex("01 00"), true, 2, 32, Hex("0000ffff 00ff0080")), "2x1: 00ff00:80 ff0000" },
+                { "palette, packed",        TargaFile(9, 4, 1, 8, 0, Hex("82 01 00 00"), true, 2, 24, Hex("000000 0000ff")), "4x1: ff0000 ff0000 ff0000 000000" },
+                { "a colour that the palette does not have", TargaFile(1, 1, 1, 8, 0, Hex("03"), true, 3, 24, Hex("000000 0000ff 00ff00")), "error" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            for (unsigned attributeBits : { 0u, 8u })
+            {
+                const Bytes plain = TargaFile(2, 2, 2, 32, attributeBits, Hex("0000ff00 00ff0080 ff0000ff 30201000"));
+                CheckCutShort(Image::TGA, plain, plain.size());
+                const Bytes packed = TargaFile(10, 3, 2, 32, attributeBits, Hex("82 0000ff00  02 00ff0000 ff000000 30201000"));
+                CheckCutShort(Image::TGA, packed, packed.size());
+            }
+            const Bytes thin = TargaFile(2, 2, 2, 16, 0, Hex("007c e003 1f00 0000"));
+            CheckCutShort(Image::TGA, thin, thin.size());
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Gif )
+
+        BOOST_AUTO_TEST_CASE( SortedPalette )
+        {
+            // changes.txt: "GIF pictures whose colour table is marked as sorted can now be read."
+            for (unsigned colours : { 2u, 4u, 8u, 16u, 32u, 64u, 128u, 256u })
+            {
+                const std::string palette = ManyColours(colours);
+                const Indices rows = { "0101", std::string("1") + char(colours > 3 ? '3' : '0') + "10", std::string(3, '0') + char(colours > 15 ? 'f' : '1') };
+                for (bool sorted : { false, true })
+                    for (bool gif89 : { false, true })
+                        BOOST_TEST_CONTEXT(colours << " colours" << (sorted ? ", sorted" : "") << (gif89 ? ", 89a" : ", 87a"))
+                            BOOST_CHECK_EQUAL(Read(Image::GIF, GifFile(rows, palette, sorted, Bytes(), gif89)), Expected(rows, palette));
+            }
+        }
+
+        BOOST_AUTO_TEST_CASE( TransparentColour )
+        {
+            // the graphic control extension of version 89a names one transparent colour
+            const Bytes control = Hex("21 f9 04 01 0000 02 00");
+            const Bytes noControl = Hex("21 f9 04 00 0000 02 00");
+            const Bytes remark = Hex("21 fe 03") + "abc" + Hex("00");
+            for (bool sorted : { false, true })
+                CheckAll(Image::GIF, {
+                    { "transparent",        GifFile({ "0123" }, kFour, sorted, control), "4x1: 000000 ff0000 00ff00:00 ffffff" },
+                    { "not transparent",    GifFile({ "0123" }, kFour, sorted, noControl), Expected({ "0123" }, kFour) },
+                    { "a remark",           GifFile({ "0123" }, kFour, sorted, remark), Expected({ "0123" }, kFour) },
+                });
+        }
+
+        BOOST_AUTO_TEST_CASE( HeightData )
+        {
+            // a POT file, from Fractint, has the lower half of each 16-bit value in the right half of the picture
+            for (bool sorted : { false, true })
+            {
+                const Bytes file = GifFile({ "0112", "2100" }, ManyColours(256), sorted);
+                std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+                std::copy(file.begin(), file.end(), data.get());
+                pov_base::IMemStream stream(data.get(), file.size(), "test");
+                std::unique_ptr<Image> image(Image::Read(Image::POT, &stream));
+                BOOST_REQUIRE_EQUAL(image->GetWidth(), 2u);
+                BOOST_REQUIRE_EQUAL(image->GetHeight(), 2u);
+                const unsigned expected[2][2] = { { 0x0001, 0x0102 }, { 0x0200, 0x0100 } };
+                for (unsigned y = 0; y < 2; ++y)
+                    for (unsigned x = 0; x < 2; ++x)
+                        BOOST_CHECK_EQUAL(std::lround(image->GetGrayValue(x, y) * 65535), long(expected[y][x]));
+            }
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            for (bool sorted : { false, true })
+            {
+                const Bytes file = GifFile({ "0123", "3210" }, kFour, sorted);
+                CheckCutShort(Image::GIF, file, file.size() - 2); // the reader stops with the code that ends the picture
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()
