@@ -192,6 +192,8 @@ void Parser::pre_init_tokenizer ()
     Parsing_Directive   = false;
     parseRawIdentifiers = false;
     parseOptionalRValue = false;
+    Allow_Identifier_In_Call = false;
+    Identifier_In_Call  = false;
     Cond_Stack          = nullptr;
     Table_Index         = -1;
 
