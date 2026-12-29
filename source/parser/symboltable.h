@@ -90,7 +90,7 @@ using SYM_ENTRY = Sym_Table_Entry; ///< @deprecated
 
 //------------------------------------------------------------------------------
 
-struct SymbolTable final
+struct SymbolTable final : Holdable
 {
     SymbolTable();
     SymbolTable(const SymbolTable& obj);

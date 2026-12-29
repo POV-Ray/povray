@@ -248,8 +248,46 @@ class StableVector
 
 //------------------------------------------------------------------------------
 
+/// Something that is only marked, and not freed, when the scene undefines or replaces it while a @ref Hold is on it.
+struct Holdable
+{
+    int  holders   = 0;
+    bool discarded = false;
+};
+
+/// Frees something that the scene has undefined or replaced, or leaves that to the last @ref Hold on it.
+template<typename T>
+void Discard(T* target)
+{
+    if (target->holders > 0)
+        target->discarded = true;
+    else
+        delete target;
+}
+
+/// Keeps an array or a dictionary from being freed while the parser has pointers into it.
+///
+/// A directive may stand almost anywhere, so a scene can undefine or replace an array in the middle of the
+/// statement that uses one of its elements. The last hold on it then frees it.
+template<typename T>
+class Hold final
+{
+public:
+    explicit Hold(T* t) : target(t), before(t->discarded) { ++target->holders; }
+    Hold(const Hold& o) : target(o.target), before(o.before) { ++target->holders; }
+    ~Hold() { if ((--target->holders == 0) && target->discarded) delete target; }
+    Hold& operator=(const Hold&) = delete;
+    /// Whether the target was undefined or replaced since this hold began.
+    bool Lost() const { return target->discarded && !before; }
+private:
+    T* target;
+    bool before;
+};
+
+//------------------------------------------------------------------------------
+
 /// Base class for miscellaneous things that can be assigned to a symbol.
-struct Assignable
+struct Assignable : Holdable
 {
     virtual ~Assignable() = default;
     virtual Assignable* Clone() const = 0;

@@ -233,6 +233,8 @@ class Parser final
 
         // tokenize.h/tokenize.cpp
 
+        struct POV_ARRAY;
+
         /// Structure holding information about the current token
         struct Token_Struct final : MessageContext
         {
@@ -244,6 +246,7 @@ class Parser final
             TokenId *NumberPtr;
             void **DataPtr;
             SymbolTable* table;                 ///< Table or dictionary the token references an element of.
+            POV_ARRAY* array;                   ///< Array the token references an element of (only if @ref is_array_elem is set).
             bool Unget_Token            : 1;    ///< `true` if @ref Get_Token() must re-issue this token as-is.
             bool ungetRaw               : 1;    ///< `true` if @ref Get_Token() must re-evaluate this token from raw.
             bool End_Of_File            : 1;

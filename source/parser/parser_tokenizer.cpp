@@ -529,6 +529,8 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                 // array of arrays and `Foo[A]` is uninitialized.
                                 Error("Attempt to access uninitialized nested array.");
 
+                            Hold<POV_ARRAY> arrayHold(a); // a subscript may contain directives
+
                             for (i=0; i <= a->maxDim; i++)
                             {
                                 Parse_Square_Begin();
@@ -566,6 +568,9 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                 Parse_Square_End();
                             }
 
+                            if (arrayHold.Lost())
+                                Error("Cannot access an array element: the array was undefined or replaced while the element's subscript was being read.");
+
                             if (!LValue_Ok && !Inside_Ifdef)
                             {
                                 // Note that this does not (and must not) trigger in e.g.
@@ -577,6 +582,7 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                     Error("Attempt to access uninitialized array element.");
                             }
 
+                            mToken.array = a;
                             mToken.DataPtr = &(a->DataPtrs[j]);
                             mToken.is_mixed_array_elem = a->mixedType;
                             mToken.NumberPtr = &(a->ElementType(j));
@@ -644,9 +650,12 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                     Error ("Attempt to access uninitialized array element.");
                                 }
 
+                                Hold<SymbolTable> dictionaryHold(table);
                                 Parse_Square_Begin();
                                 dictIndex = Parse_C_String();
                                 Parse_Square_End();
+                                if (dictionaryHold.Lost())
+                                    Error("Cannot access a dictionary element: the dictionary was undefined or replaced while the element's index was being read.");
 
                                 Temp_Entry = table->Find_Symbol (dictIndex);
                             }

@@ -8280,6 +8280,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         }
     };
     LValueClaims claims;
+    vector<Hold<POV_ARRAY>> arrays; // likewise the arrays that elements to be assigned to belong to
     bool deprecated = false;
     bool deprecated_once = false;
     TokenId Previous;
@@ -8509,7 +8510,9 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             if (Temp_Entry->Token_Number != DUMMY_SYMBOL_TOKEN)
                 claims.Add(Temp_Entry);
         }
-        else if ((dataPtr != nullptr) && !CurrentTokenIsArrayElement() && (mToken.table != nullptr))
+        else if (CurrentTokenIsArrayElement())
+            arrays.push_back(Hold<POV_ARRAY>(mToken.array));
+        else if ((dataPtr != nullptr) && (mToken.table != nullptr))
         {
             // an existing symbol: the token does not say which entry it is, so it is looked up by name, as
             // Parse_RValue does, and taken only if it is the entry our pointers lead into
@@ -8658,6 +8661,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     // entry that nothing refers to any more. Say so, rather than let the value vanish.
     if (const SYM_ENTRY* lost = claims.Lost())
         Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lost->name.c_str());
+    for (const Hold<POV_ARRAY>& array : arrays)
+    {
+        if (array.Lost())
+            Error("Cannot assign to an array element: the array was undefined or replaced while the element's new value was being read.");
+    }
 
     // discard any dummy symbol entries we may have created as stand-in for omitted identifiers
     // in tuple-style declarations

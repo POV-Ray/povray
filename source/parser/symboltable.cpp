@@ -79,7 +79,7 @@ SymbolTable::SymbolTable()
         mapHashTable[i] = nullptr;
 }
 
-SymbolTable::SymbolTable(const SymbolTable& obj)
+SymbolTable::SymbolTable(const SymbolTable& obj) : Holdable()
 {
     for (int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
@@ -379,10 +379,10 @@ void SymbolTable::Destroy_Ident_Data(void *Data, int Type)
             POV_FREE(Data);
             break;
         case ARRAY_ID_TOKEN:
-            DeleteData<Assignable>(Data);
+            Discard(reinterpret_cast<Assignable*>(Data));
             break;
         case DICTIONARY_ID_TOKEN:
-            DeleteData<SymbolTable>(Data);
+            Discard(reinterpret_cast<SymbolTable*>(Data));
             break;
         case PARAMETER_ID_TOKEN:
             POV_FREE(Data);
@@ -651,7 +651,7 @@ void SymbolStack::PushTable()
 
 void SymbolStack::PopTable()
 {
-    delete Tables[Table_Index--];
+    Discard(Tables[Table_Index--]);
 }
 
 /*
