@@ -20,6 +20,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_numbers.cpp` | `int` and `div` beyond 2^31 (`base/mathutil.h`, `vm/fnpovfpu.cpp`), and the cache of the crackle pattern: what is in it never changes a value |
 | `tests_parser.cpp` | the parser: small scenes that are parsed as in POV-Ray, but not rendered, and what they print: `#read`, large integers, splines, mesh counts, arrays, dictionaries, macros and their parameters |
 | `tests_changing.cpp` | the parser again: arrays, dictionaries, macros, functions and splines that a scene undefines, replaces or gives another type while it uses them |
+| `tests_bounds.cpp` | the bounding boxes of planes and polynomials that are clipped, transformed or part of an intersection: nothing that can be seen lies outside of them |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
