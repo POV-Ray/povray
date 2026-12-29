@@ -221,7 +221,8 @@ Changed Behaviour
     stream or an output option cannot write to a file whose name ends in
     `.ini` or `.conf`, in upper or lower case, nor to any file that settings
     have been read from. `Create_Ini` still writes an INI file, but not one
-    named `povray.ini`.
+    named `povray.ini`, and it leaves an INI file that is in use for the
+    render as it is.
 
     On Unix, the new section `[Settings Files]` in `povray.conf` can lift
     this. A shell-out command, where allowed, is not held back by it.

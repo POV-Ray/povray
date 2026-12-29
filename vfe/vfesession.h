@@ -1034,6 +1034,12 @@ namespace vfe
       // that has been read for this render.
       bool TestWriteAllowed(const UCS2String& file, unsigned int fileType) const;
 
+      // Returns true if `Create_Ini` names an INI file that has been read for
+      // this render. A file that it has written names itself in this way, and has
+      // to be usable for another render, so this is no error: the file is left as
+      // it is. False for povray.ini and .conf files, which are always refused.
+      bool CreateIniNamesFileInUse(const UCS2String& file) const;
+
       // Adds a file to those that count as settings files whatever their names.
       // One read by the platform code when the program starts is `permanent`; the
       // others are forgotten at the next call of SetOptions().
@@ -1364,6 +1370,7 @@ namespace vfe
         bool permanent;
       };
       std::vector<SettingsFile> m_SettingsFiles;
+      const SettingsFile *FindSettingsFileInUse(const std::string& name) const;
       std::vector<std::string> m_SettingsFileNames; // the same ones, for display
       bool m_ListSettingsFiles;
       bool m_RecordOptions;
