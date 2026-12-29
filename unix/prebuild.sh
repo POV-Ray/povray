@@ -645,7 +645,7 @@ dist_povconf_DATA = povray.conf
 povray.conf:
 
 povconf_DATA = povray.ini
-povray.ini:
+povray.ini: \$(top_srcdir)/povray.ini.in Makefile
 	cat \$(top_srcdir)/povray.ini.in | sed "s,__POVLIBDIR__,\$(povlibdir),g" > \$(top_builddir)/povray.ini
 
 # Install man page.
@@ -1375,6 +1375,10 @@ noinst_LIBRARIES = libvfe.a
 # Source files.
 libvfe_a_SOURCES = \\
   `echo $files`
+
+# The folder names in DEFS below are compiled into these two files, and make does not see a change of DEFS.
+# Compile them again after each run of configure, which may have been given another --prefix or --sysconfdir.
+unix/unixconsole.\$(OBJEXT) unix/unixoptions.\$(OBJEXT): Makefile
 
 cppflags_platformcpu = 
 if BUILD_x86
