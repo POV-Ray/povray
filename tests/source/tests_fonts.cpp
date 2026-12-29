@@ -48,7 +48,10 @@
 #include "base/types.h"
 
 #include "core/coretypes.h"
+#include "core/render/ray.h"
 #include "core/scene/object.h"
+#include "core/scene/scenedata.h"
+#include "core/scene/tracethreaddata.h"
 #include "core/shape/csg.h"
 #include "core/shape/truetype.h"
 
@@ -101,10 +104,11 @@ struct Glyph
     std::vector<Box> boxes;
     std::vector<Part> parts;
     int advance;        ///< from the start of this glyph to that of the next one, in cells
+    bool curves;        ///< whether the sides of the boxes are given as curves; they are straight all the same
 
-    Glyph(int a) : advance(a) {}                                    ///< nothing to be seen, just a gap
-    Glyph(int a, const std::vector<Box>& b) : boxes(b), advance(a) {}
-    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a) {}
+    Glyph(int a) : advance(a), curves(false) {}                     ///< nothing to be seen, just a gap
+    Glyph(int a, const std::vector<Box>& b, bool c = false) : boxes(b), advance(a), curves(c) {}
+    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a), curves(false) {}
 };
 
 /// One of a font's tables from characters to glyphs.
@@ -241,20 +245,25 @@ private:
         if (!glyph.parts.empty())
             return result;
 
+        const int points = glyph.curves ? 8 : 4;                    // for each rectangle: its corners, and the middle of each side
         for (size_t i = 0; i < glyph.boxes.size(); ++i)
-            result += Be16(int(4 * i + 3));                         // the last point of each rectangle
-        result += Be16(0) + Bytes(4 * glyph.boxes.size(), char(1)); // no instructions; all points are corners
+            result += Be16(int(points * (i + 1) - 1));              // the last point of each rectangle
+        result += Be16(0);                                          // no instructions
+        for (int i = 0; i < points * int(glyph.boxes.size()); ++i)
+            result += Byte((glyph.curves && (i % 2 != 0)) ? 0 : 1); // 1 for a corner, 0 for the point that shapes a curve
         Bytes xs, ys;
         int x = 0, y = 0;
         for (const Box& b : glyph.boxes)
         {
             const int px[] = { b.x0, b.x0, b.x1, b.x1 }, py[] = { b.y0, b.y1, b.y1, b.y0 };
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < points; ++i)
             {
-                xs += Be16((px[i] - x) * kCell);
-                ys += Be16((py[i] - y) * kCell);
-                x = px[i];
-                y = py[i];
+                const int from = i * 4 / points, to = (glyph.curves && (i % 2 != 0)) ? (from + 1) % 4 : from;
+                const int nextX = (px[from] + px[to]) * kCell / 2, nextY = (py[from] + py[to]) * kCell / 2;
+                xs += Be16(nextX - x);
+                ys += Be16(nextY - y);
+                x = nextX;
+                y = nextY;
             }
         }
         return result + xs + ys;
@@ -316,30 +325,43 @@ struct ObjectDeleter
     void operator()(ObjectBase *object) const { Destroy_Object(object); }
 };
 
+const double kDepth = 1.0;
+
+/// A text object, together with what must be there as long as it is.
+struct TextObject
+{
+    std::unique_ptr<unsigned char[]> data;
+    std::unique_ptr<TrueTypeFont> font;
+    std::unique_ptr<ObjectBase, ObjectDeleter> object;              ///< one child for each letter; empty if the font is refused
+
+    explicit TextObject(const Bytes& file, const Characters& text, bool ascii = false, double gap = 0.0) :
+        // An own block of exactly this size, so that a memory checker notices any access past the end of the file.
+        data(new unsigned char[file.size()])
+    {
+        std::copy(file.begin(), file.end(), data.get());
+        std::vector<UCS2> characters(text.begin(), text.end());
+        characters.push_back(0);
+        std::unique_ptr<ObjectBase, ObjectDeleter> letters(new CSGUnion());
+        try
+        {
+            font.reset(new TrueTypeFont(UCS2String(), std::make_shared<pov_base::IMemStream>(data.get(), file.size(), "test"),
+                                        TrueTypeFont::kAnyCMAP, CharsetID::kUndefined, ascii ? LegacyCharset::kASCII : LegacyCharset::kUnspecified));
+            TrueType::ProcessNewTTF(dynamic_cast<CSG *>(letters.get()), font.get(), characters.data(), kDepth, Vector3d(gap, 0.0, 0.0));
+            object = std::move(letters);
+        }
+        catch (const pov_base::Exception&) {}
+    }
+
+    const std::vector<ObjectPtr>& Letters() const { return dynamic_cast<CSG&>(*object).children; }
+};
+
 /// Makes a text object and draws it: its rows of cells from the top, separated by `|`, `#` where there is something. Empty
 /// rows at the top and empty cells at the end of a row are left out. If the font is refused, the result is `error`.
 std::string Draw(const Bytes& file, const Characters& text, bool ascii = false, double gap = 0.0)
 {
-    // An own block of exactly this size, so that a memory checker notices any access past the end of the file.
-    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
-    std::copy(file.begin(), file.end(), data.get());
-    std::vector<UCS2> characters(text.begin(), text.end());
-    characters.push_back(0);
-    const double depth = 1.0;
-
-    std::unique_ptr<TrueTypeFont> font;
-    std::unique_ptr<ObjectBase, ObjectDeleter> object(new CSGUnion());
-    CSG& letters = dynamic_cast<CSG&>(*object);
-    try
-    {
-        font.reset(new TrueTypeFont(UCS2String(), std::make_shared<pov_base::IMemStream>(data.get(), file.size(), "test"),
-                                    TrueTypeFont::kAnyCMAP, CharsetID::kUndefined, ascii ? LegacyCharset::kASCII : LegacyCharset::kUnspecified));
-        TrueType::ProcessNewTTF(&letters, font.get(), characters.data(), depth, Vector3d(gap, 0.0, 0.0));
-    }
-    catch (const pov_base::Exception&)
-    {
+    const TextObject made(file, text, ascii, gap);
+    if (made.object == nullptr)
         return "error";
-    }
 
     std::string result;
     for (int y = 12; y >= -4; --y)
@@ -347,9 +369,9 @@ std::string Draw(const Bytes& file, const Characters& text, bool ascii = false, 
         std::string row;
         for (int x = -10; x < 60; ++x)
         {
-            const Vector3d point((x + 0.5) * kCell / kUnitsPerEm, (y + 0.5) * kCell / kUnitsPerEm, depth / 2);
+            const Vector3d point((x + 0.5) * kCell / kUnitsPerEm, (y + 0.5) * kCell / kUnitsPerEm, kDepth / 2);
             bool inside = false;
-            for (ObjectPtr letter : letters.children)
+            for (ObjectPtr letter : made.Letters())
                 inside = inside || letter->Inside(point, nullptr);
             BOOST_CHECK_MESSAGE(!inside || (x >= 0), "a part of the text is left of its start");
             if (x >= 0)
@@ -362,6 +384,63 @@ std::string Draw(const Bytes& file, const Characters& text, bool ascii = false, 
     while (!result.empty() && (result.back() == '|'))
         result.pop_back();
     return result;
+}
+
+/// How far along a ray the surfaces of the letters are, nearest first.
+std::vector<double> Surfaces(const TextObject& text, const Vector3d& origin, const Vector3d& direction)
+{
+    static std::shared_ptr<SceneData> scene;
+    static std::unique_ptr<TraceThreadData> thread;
+    if (thread == nullptr)
+    {
+        scene.reset(new SceneData());
+        scene->numberOfWaves = 0; // setting up the sources of the waves pattern would need the noise tables
+        thread.reset(new TraceThreadData(scene, 0));
+    }
+    TraceTicket ticket(5, 0.0);
+    const Ray ray(ticket, origin, direction);
+    std::vector<double> result;
+    for (ObjectPtr letter : text.Letters())
+    {
+        IStack found(thread->stackPool);
+        letter->All_Intersections(ray, found, thread.get());
+        for (; found->size() > 0; found->pop())
+            result.push_back(found->top().Depth);
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+/// Checks that two letters of a font have the same shape: by drawing them, and by rays through their side walls, level, upright and
+/// slanted, some of which go through the front as well. The return value says how many surfaces the rays met.
+/// @param  area    The rectangle that both of them fill.
+int CheckSameShape(const Bytes& file, const char *expected, const char *found, const Box& area)
+{
+    const std::string e = expected, f = found;
+    BOOST_CHECK_EQUAL(Draw(file, Text((f + e + f).c_str())), Draw(file, Text((e + e + e).c_str())));
+
+    int seen = 0;
+    const TextObject one(file, Text(expected)), other(file, Text(found));
+    for (const Vector3d& direction : { Vector3d(1.0, 0.0, 0.0), Vector3d(0.0, 1.0, 0.0), Vector3d(0.6, 0.8, 0.0), Vector3d(-0.8, 0.6, 0.0), Vector3d(0.48, 0.64, 0.6), Vector3d(0.64, -0.6, 0.48) })
+        for (int i = 0; i < 12; ++i)
+        {
+            // The letter begins where the text does.
+            const double x = (area.x1 - area.x0) * (0.013 + 0.0817 * i), y = area.y0 + (area.y1 - area.y0) * (0.07 + 0.0793 * i);
+            const Vector3d start = Vector3d(x * kCell / kUnitsPerEm, y * kCell / kUnitsPerEm, 0.41) - direction * 3.0;
+            const std::vector<double> right = Surfaces(one, start, direction), depths = Surfaces(other, start, direction);
+            seen += int(right.size());
+            bool same = (depths.size() == right.size());
+            for (size_t n = 0; same && (n < right.size()); ++n)
+                same = std::fabs(depths[n] - right[n]) < 1e-9;
+            std::string all;
+            for (double depth : depths)
+                all += " " + std::to_string(depth);
+            all += ", not at";
+            for (double depth : right)
+                all += " " + std::to_string(depth);
+            BOOST_CHECK_MESSAGE(same, "ray " << i << " along " << direction.x() << ", " << direction.y() << ", " << direction.z() << " meets surfaces at" << all);
+        }
+    return seen;
 }
 
 //******************************************************************************
@@ -693,6 +772,26 @@ BOOST_AUTO_TEST_SUITE( Fonts )
             BOOST_TEST_CONTEXT(row.name)
                 BOOST_CHECK_EQUAL(Draw(font.Make(), Text("a")), row.expected);
         }
+    }
+
+    BOOST_AUTO_TEST_CASE( StraightCurves )
+    {
+        // A curve is given by its two ends and a point between them that shapes it. If that point is halfway between the ends in height, or
+        // in width, the curve is an even slope there. Here it is halfway in both, so each letter must be the same as one with plain corners.
+        int seen = 0;
+        for (int bottom : { -3, 0, 1, 2, 3, 5 })
+            for (int height : { 1, 2, 3, 4, 6 })
+                for (int width : { 1, 2, 3 })
+                {
+                    const std::vector<Box> boxes = { { 1, bottom, 1 + width, bottom + height }, { 2 + width, bottom, 3 + width, bottom + 1 } };
+                    Font font;
+                    font.glyphs = { Glyph(4), Glyph(8, boxes), Glyph(8, boxes, true), Glyph(1) };
+                    font.encodings = { { 3, 1, 4, { { 'c', 1 }, { 'o', 2 } } } };
+                    const Bytes file = font.Make();
+                    BOOST_TEST_CONTEXT(width << " wide, " << height << " high, from " << bottom)
+                        seen += CheckSameShape(file, "c", "o", { 1, bottom, 3 + width, bottom + height });
+                }
+        BOOST_CHECK_GT(seen, 10000);
     }
 
     BOOST_AUTO_TEST_CASE( AccentsAndSpacing )
