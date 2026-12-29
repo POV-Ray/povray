@@ -495,24 +495,27 @@ void Write (OStream *file, const Image *image, const ImageWriteOptions& options)
     // begin compression
     jpeg_start_compress(&writebuf.cinfo, TRUE);
 
-    // prepare metadata
-    Metadata meta;
-    /* Line feed is "local" */
-    std::string comment = std::string("Render Date: ") + meta.getDateTime() + "\n";
-    comment += "Software: " + meta.getSoftware() + "\n";
-    if (!meta.getComment1().empty())
-        comment += meta.getComment1() + "\n";
-    if (!meta.getComment2().empty())
-        comment += meta.getComment2() + "\n";
-    if (!meta.getComment3().empty())
-        comment += meta.getComment3() + "\n";
-    if (!meta.getComment4().empty())
-        comment += meta.getComment4() + "\n";
+    if (options.metadata)
+    {
+        // prepare metadata
+        Metadata meta;
+        /* Line feed is "local" */
+        std::string comment = std::string("Render Date: ") + meta.getDateTime() + "\n";
+        comment += "Software: " + meta.getSoftware() + "\n";
+        if (!meta.getComment1().empty())
+            comment += meta.getComment1() + "\n";
+        if (!meta.getComment2().empty())
+            comment += meta.getComment2() + "\n";
+        if (!meta.getComment3().empty())
+            comment += meta.getComment3() + "\n";
+        if (!meta.getComment4().empty())
+            comment += meta.getComment4() + "\n";
 
-    const JOCTET *pcom(reinterpret_cast<const JOCTET*>(comment.c_str()));
+        const JOCTET *pcom(reinterpret_cast<const JOCTET*>(comment.c_str()));
 
-    // The comment marker must be here, before the image data
-    jpeg_write_marker(&writebuf.cinfo, JPEG_COM, pcom,comment.length());
+        // The comment marker must be here, before the image data
+        jpeg_write_marker(&writebuf.cinfo, JPEG_COM, pcom,comment.length());
+    }
 
     // write image row by row
     for (int row = 0; row < height; row++)

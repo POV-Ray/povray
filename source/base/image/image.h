@@ -188,6 +188,14 @@ struct ImageWriteOptions final
     ///     in POV-Ray.
     bool grayscale : 1;
 
+    /// Whether to write what only describes the file.
+    /// This is the software and its version, the date and time, the platform and the compiler.
+    /// Set this to `false` to have the same picture always give the same file. What says how to
+    /// show the picture, such as its gamma, is written in any case.
+    /// @note
+    ///     This setting is ignored with file formats for which POV-Ray writes no such data (BMP).
+    bool metadata : 1;
+
     ImageWriteOptions();
 
     inline bool AlphaIsEnabled() const

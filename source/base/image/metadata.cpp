@@ -43,7 +43,7 @@
 //  (none at the moment)
 
 // POV-Ray header files (base module)
-#include "base/version_info.h"
+#include "base/version_build.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -90,6 +90,10 @@ std::string Metadata::getComment3() const
     // NB it is legal for METADATA_COMMENT_3 to be a function returning string
     // Note that it may be called more than once
     return std::string(METADATA_COMMENT_3);
+#elif defined(POV_RAY_BUILD_ID)
+    // The full version says which commit this program was made from. Without that, it would be the one in `getSoftware`.
+    // (The platform and the compiler, which may also be in it when the program shows it, have comments of their own.)
+    return "Version: " POV_RAY_SOURCE_VERSION "+" POV_RAY_BUILD_ID;
 #else
     return std::string();
 #endif

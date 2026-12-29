@@ -340,6 +340,7 @@ enum
     kPOVAttrib_OutputToFile          = 'OToF',
     kPOVAttrib_OutputFileType        = 'OFTy',
     kPOVAttrib_OutputAlpha           = 'OAlp',
+    kPOVAttrib_OutputMetadata        = 'OMet',
     kPOVAttrib_BitsPerColor          = 'BPCo',
     kPOVAttrib_GrayscaleOutput       = 'GOut',
     kPOVAttrib_OutputFile            = 'OFNa',
