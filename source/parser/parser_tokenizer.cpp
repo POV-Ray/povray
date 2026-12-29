@@ -3837,12 +3837,10 @@ Parser::POV_ARRAY *Parser::Parse_Array_Declare (void)
     else
     {
         New->maxDim     = i-1;
-        New->DataPtrs.reserve(j);
-        New->DataPtrs.assign(j, nullptr);
+        New->DataPtrs.append(j, nullptr);
         if (New->mixedType)
         {
-            New->Types.reserve(j);
-            New->Types.assign(j, IDENTIFIER_TOKEN);
+            New->Types.append(j, IDENTIFIER_TOKEN);
         }
     }
     New->Type_ = EMPTY_ARRAY_TOKEN;

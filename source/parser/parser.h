@@ -41,7 +41,10 @@
 // Module config header file must be the first file included within POV-Ray unit header files
 #include "parser/configparser.h"
 
+#include <algorithm>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 #include "base/image/image.h"
 #include "base/messenger.h"
@@ -107,6 +110,51 @@ typedef unsigned short SymTableEntryRefCount;
 enum {
     SYM_TABLE_RESERVED = 0,        // reserved words
     SYM_TABLE_GLOBAL,              // identifiers declared using #declare (or #local in top-level file), #function, #macro, etc.
+};
+
+/// A simple list whose elements stay where they are when it grows.
+///
+/// The parser holds pointers to elements of an array while it is reading a new value for one, or while a macro has one as
+/// its parameter, and the array may grow in that time. The elements are kept in blocks; each new block is as large as all
+/// those before it together, so there are never many, and an array that does not grow has only one.
+template<typename T>
+class StableVector
+{
+    public:
+        bool empty() const { return blocks.empty(); }
+        size_t size() const { return (blocks.empty() ? 0 : blocks.back().start + blocks.back().items.size()); }
+        const T& operator[](size_t i) const
+        {
+            size_t b = blocks.size() - 1;
+            while (blocks[b].start > i)
+                --b;
+            return blocks[b].items[i - blocks[b].start];
+        }
+        T& operator[](size_t i) { return const_cast<T&>(static_cast<const StableVector&>(*this)[i]); }
+        T& back() { return blocks.back().items.back(); }
+        void append(size_t count, const T& value)
+        {
+            const size_t oldSize = size();
+            if (count == 0)
+                return;
+            if (blocks.empty() || (blocks.back().items.capacity() - blocks.back().items.size() < count))
+            {
+                blocks.push_back(Block());
+                blocks.back().start = oldSize;
+                blocks.back().items.reserve(std::max(oldSize, count));
+            }
+            blocks.back().items.insert(blocks.back().items.end(), count, value);
+        }
+        void pop_back()
+        {
+            blocks.back().items.pop_back();
+            if (blocks.back().items.empty())
+                blocks.pop_back();
+        }
+    private:
+        struct Block { size_t start; std::vector<T> items; };
+        static_assert(std::is_nothrow_move_constructible<Block>::value, "Elements would move with their block.");
+        std::vector<Block> blocks;
 };
 
 /// Structure holding information about a symbol
@@ -317,8 +365,8 @@ class Parser : public SceneTask
             int Type_;
             int Sizes[kMaxDimensions];
             size_t Mags[kMaxDimensions];
-            vector<void*> DataPtrs;
-            vector<int> Types;
+            StableVector<void*> DataPtrs;
+            StableVector<int> Types;
             bool resizable : 1;
             bool mixedType : 1;
             bool IsInitialized() const;

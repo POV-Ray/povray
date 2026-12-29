@@ -11037,7 +11037,7 @@ void *Parser::Copy_Identifier (void *Data, int Type)
                 na->Sizes[i] = a->Sizes[i];
                 na->Mags[i] = a->Mags[i];
             }
-            na->DataPtrs.resize(a->DataPtrs.size());
+            na->DataPtrs.append(a->DataPtrs.size(), nullptr);
             for (i=0; i<a->DataPtrs.size(); i++)
                 na->DataPtrs[i] = reinterpret_cast<void *>(Copy_Identifier(a->DataPtrs[i], a->ElementType(i)));
             na->Types = a->Types;
@@ -11618,11 +11618,11 @@ void Parser::POV_ARRAY::Grow()
 {
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     ++Sizes[0];
-    DataPtrs.push_back(nullptr);
+    DataPtrs.append(1, nullptr);
     POV_PARSER_ASSERT(DataPtrs.size() == Sizes[0]);
     if (mixedType)
     {
-        Types.push_back(IDENTIFIER_TOKEN);
+        Types.append(1, IDENTIFIER_TOKEN);
         POV_PARSER_ASSERT(Types.size() == Sizes[0]);
     }
 }
@@ -11631,10 +11631,10 @@ void Parser::POV_ARRAY::GrowBy(size_t delta)
 {
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     Sizes[0] += delta;
-    DataPtrs.insert(DataPtrs.end(), delta, nullptr);
+    DataPtrs.append(delta, nullptr);
     if (mixedType)
     {
-        Types.insert(Types.end(), delta, IDENTIFIER_TOKEN);
+        Types.append(delta, IDENTIFIER_TOKEN);
         POV_PARSER_ASSERT(Types.size() == Sizes[0]);
     }
 }
