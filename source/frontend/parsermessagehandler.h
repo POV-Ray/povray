@@ -39,6 +39,9 @@
 // Module config header file must be the first file included within POV-Ray unit header files
 #include "frontend/configfrontend.h"
 
+#include <string>
+#include <vector>
+
 #include "povms/povmscpp.h"
 
 namespace pov_frontend
@@ -62,6 +65,10 @@ class ParserMessageHandler
         virtual void Error(Console *, POVMS_Object&, bool);
         virtual void FatalError(Console *, POVMS_Object&, bool);
         virtual void DebugInfo(Console *, POVMS_Object&, bool);
+
+        /// The files that settings have been read from, to be listed with the parser options; `nullptr` if they are not
+        /// to be listed, which is the default.
+        virtual const std::vector<std::string> *GetSettingsFiles() const { return nullptr; }
 };
 
 }

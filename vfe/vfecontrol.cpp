@@ -284,10 +284,14 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   ClearOptions();
 
   // the files read for an earlier render are no longer in use
+  m_SettingsFileNames.clear();
   for (std::vector<SettingsFile>::iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); )
   {
     if (i->permanent)
+    {
+      m_SettingsFileNames.push_back (i->name);
       ++i;
+    }
     else
       i = m_SettingsFiles.erase (i);
   }

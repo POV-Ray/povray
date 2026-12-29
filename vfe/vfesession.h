@@ -1031,6 +1031,13 @@ namespace vfe
       // others are forgotten at the next call of SetOptions().
       void AddSettingsFile(const std::string& name, bool permanent);
 
+      // Makes the messages that show the parser options list the files added by
+      // AddSettingsFile() as well, in that order. Off at first.
+      void ListSettingsFiles(bool on) { m_ListSettingsFiles = on; }
+
+      // Returns the names to be listed, or nullptr if they are not to be.
+      const std::vector<std::string> *GetListedSettingsFiles() const { return m_ListSettingsFiles ? &m_SettingsFileNames : nullptr; }
+
       // Switches the protection of settings files off or on again; it is on at
       // first. This is for the platform code to call as the user's configuration
       // says. It must not be left to a scene, an INI file or the command line.
@@ -1341,6 +1348,8 @@ namespace vfe
         bool permanent;
       };
       std::vector<SettingsFile> m_SettingsFiles;
+      std::vector<std::string> m_SettingsFileNames; // the same ones, for display
+      bool m_ListSettingsFiles;
       bool m_ProtectSettingsFiles;
 
       VirtualFrontEnd *m_Frontend;

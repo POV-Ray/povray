@@ -1264,6 +1264,8 @@ namespace vfePlatform
     // based on v3.6 unix_process_povray_ini()
     bool UnixOptionsProcessor::Process_povray_ini(vfeRenderOptions &opts)
     {
+        m_Session->ListSettingsFiles(true);
+
         // a povray.conf that cannot be read may hold restrictions
         if (!m_conf_error.empty())
         {

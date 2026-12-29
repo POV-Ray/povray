@@ -155,6 +155,7 @@ namespace vfe
       virtual void Error(Console *, POVMS_Object&, bool);
       virtual void FatalError(Console *, POVMS_Object&, bool);
       virtual void DebugInfo(Console *, POVMS_Object&, bool);
+      virtual const std::vector<std::string> *GetSettingsFiles() const;
 
       vfeSession* m_Session;
   };
