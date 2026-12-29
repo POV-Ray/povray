@@ -381,7 +381,7 @@ int compare_tag4(BYTE *ttf_tag, BYTE *known_tag);
 /* Internal TTF input routines */
 void ProcessFontFile(TrueTypeFont* ffile);
 void ProcessHeadTable(TrueTypeFont *ffile, int head_table_offset);
-void ProcessLocaTable(TrueTypeFont *ffile, int loca_table_offset);
+void ProcessLocaTable(TrueTypeFont *ffile, int loca_table_offset, ULONG loca_table_length);
 void ProcessMaxpTable(TrueTypeFont *ffile, int maxp_table_offset);
 void ProcessKernTable(TrueTypeFont *ffile, int kern_table_offset);
 void ProcessHheaTable(TrueTypeFont *ffile, int hhea_table_offset);
@@ -749,6 +749,7 @@ void ProcessFontFile(TrueTypeFont* ffile)
     unsigned i;
     int head_table_offset = 0;
     int loca_table_offset = 0;
+    ULONG loca_table_length = 0;
     int maxp_table_offset = 0;
     int kern_table_offset = 0;
     int hhea_table_offset = 0;
@@ -903,7 +904,10 @@ void ProcessFontFile(TrueTypeFont* ffile)
         else if (compare_tag4(Table.tag, tag_FontHeader))
             head_table_offset = Table.offset;
         else if (compare_tag4(Table.tag, tag_IndexToLoc))
+        {
             loca_table_offset = Table.offset;
+            loca_table_length = Table.length;
+        }
         else if (compare_tag4(Table.tag, tag_MaxProfile))
             maxp_table_offset = Table.offset;
         else if (compare_tag4(Table.tag, tag_Kerning))
@@ -933,7 +937,7 @@ void ProcessFontFile(TrueTypeFont* ffile)
     if (ffile->info->numGlyphs <= 0)
 ;// TODO MESSAGE    Error("Invalid TrueType font data in %s", ffile->filename.c_str());
 
-    ProcessLocaTable(ffile, loca_table_offset);  /* Now we can do loca_table */
+    ProcessLocaTable(ffile, loca_table_offset, loca_table_length);  /* Now we can do loca_table */
 
     ProcessHheaTable(ffile, hhea_table_offset);  /* Need numberOfHMetrics */
     if (ffile->info->numberOfHMetrics <= 0)
@@ -1006,14 +1010,23 @@ void ProcessHeadTable(TrueTypeFont *ffile, int head_table_offset)
 }
 
 /* Determine the relative offsets of glyphs */
-void ProcessLocaTable(TrueTypeFont *ffile, int loca_table_offset)
+void ProcessLocaTable(TrueTypeFont *ffile, int loca_table_offset, ULONG loca_table_length)
 {
     int i;
+
+    /*
+     * The table has one entry more than there are glyphs; it tells where the last glyph ends. A font that lacks it can
+     * still be read: its last glyph is then taken to have an outline.
+     */
+    const int numGlyphs = ffile->info->numGlyphs;
+    const ULONG fullLength = (numGlyphs + 1) * (ffile->info->indexToLocFormat == 0 ? 2 : 4);
+    const int numEntries = (loca_table_length < fullLength ? numGlyphs : numGlyphs + 1);
 
     /* Move to location of table in file */
     ffile->file->seekg(loca_table_offset);
 
-    ffile->info->loca_table = new ULONG[ffile->info->numGlyphs+1];
+    ffile->info->loca_table = new ULONG[numGlyphs+1];
+    ffile->info->loca_table[numGlyphs] = ~ULONG(0);
 
 #ifdef TTF_DEBUG
     Debug_Info("\nlocation table:\n");
@@ -1024,7 +1037,7 @@ void ProcessLocaTable(TrueTypeFont *ffile, int loca_table_offset)
 
     if (ffile->info->indexToLocFormat == 0)                  /* short version */
     {
-        for (i = 0; i < ffile->info->numGlyphs; i++)
+        for (i = 0; i < numEntries; i++)
         {
             ffile->info->loca_table[i] = ((ULONG)READUSHORT(*ffile->file)) << 1;
 #ifdef TTF_DEBUG2
@@ -1034,7 +1047,7 @@ void ProcessLocaTable(TrueTypeFont *ffile, int loca_table_offset)
     }
     else                                               /* long version */
     {
-        for (i = 0; i < ffile->info->numGlyphs; i++)
+        for (i = 0; i < numEntries; i++)
         {
             ffile->info->loca_table[i] = READULONG(*ffile->file);
 #ifdef TTF_DEBUG2
@@ -1908,8 +1921,11 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
     ttglyph = new GlyphOutline;
     ttglyph->myMetrics = glyph_index;
 
-    /* Have to treat space characters differently */
-    if (c != ' ')
+    /*
+     * Have to treat space characters differently, and so any other glyph without an outline (such as a tab): it has no
+     * data of its own, and its location is that of the next glyph.
+     */
+    if ((c != ' ') && (ffile->info->loca_table[glyph_index] != ffile->info->loca_table[glyph_index+1]))
     {
         ffile->file->seekg (ffile->info->glyf_table_offset+ffile->info->loca_table[glyph_index]);
 
