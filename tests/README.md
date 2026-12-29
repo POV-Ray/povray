@@ -14,6 +14,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_framemailbox.cpp` | `pov_base::FrameMailbox::EncodeRGBA8` (`base/framemailbox.h`): a finished real-time frame gets the same 8-bit pixels as the display path gives |
 | `tests_images.cpp` | the readers for IFF, TIFF, BMP, Radiance HDR, Targa and GIF pictures (`base/image`): files made in the test itself, whole, damaged and cut short |
 | `tests_fonts.cpp` | the TrueType fonts of text objects (`core/shape/truetype.cpp`): which glyph a character gets, letters without an outline, accents and turned parts, spacing and kerning, drawn with small fonts that the test makes |
+| `tests_numbers.cpp` | `int` and `div` beyond 2^31 (`base/mathutil.h`, `vm/fnpovfpu.cpp`), and the cache of the crackle pattern: what is in it never changes a value |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
 | `tests_precisedelay.cpp` | `pov_base::PreciseDelay` (`base/timer.h`): the exact wait that another thread can end; the platform's own version where there is one (Windows), else the default, which offers nothing |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
