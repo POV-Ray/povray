@@ -55,11 +55,11 @@ using boost::to_lower_copy;
  * These constants don't have to be in config.h .
  */
 #ifndef POVLIBDIR
-# define POVLIBDIR  "/usr/local/share/" PACKAGE "-" VERSION_BASE
+# define POVLIBDIR  "/usr/local/share/" PACKAGE "-" VERSION_DIR
 #endif
 
 #ifndef POVCONFDIR
-# define POVCONFDIR  "/usr/local/etc/" PACKAGE "/" VERSION_BASE
+# define POVCONFDIR  "/usr/local/etc/" PACKAGE "/" VERSION_DIR
 #endif
 
 #ifndef POVCONFDIR_BACKWARD
@@ -332,6 +332,7 @@ namespace vfePlatform
         void process_povray_conf(void);
         void remove_arg(int *argc, char *argv[], int index);
         void free_argv_copy(void);
+        bool only_old_user_settings(void);
         bool file_exist(const std::string &name);
 
         vfeSession *m_Session;

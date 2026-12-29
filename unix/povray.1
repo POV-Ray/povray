@@ -30,7 +30,7 @@ or for a better explanation of the meaning of the
 command\-line and INI file options, please consult the online documentation
 at http://wiki.povray.org/content/Documentation:Contents or the documentation
 capture that should accompany all versions of \fBPOV\-Ray\fP. The documentation
-is installed in PREFIX/share/doc/povray-3.7, where PREFIX is /usr/local
+is installed in PREFIX/share/doc/povray-3.8 (povray-3.8-beta for a beta version), where PREFIX is /usr/local
 by default, or a path specified when configuring the source package for
 compilation and installation.
 .LP
@@ -286,13 +286,15 @@ Write the stream to the console and/or the specified file.  The streams are
 .LP
 \fBPOV\-Ray\fP for UNIX allows a \fIpovray.ini\fP file in the current
 directory to override the individual setting in
-\fI$HOME/.povray/3.7/povray.ini\fP.
+\fI$HOME/.povray/3.8/povray.ini\fP.
 \fBPOV\-Ray\fP looks for initial configuration information, like the
 Library_Path settings, which gives the location for the standard include
 files, first in the environment variable \fI$POVINI\fP, then in
-\fI./povray.ini\fP, then in \fI$HOME/.povray/3.7/povray.ini\fP, then in
-\fIPREFIX/etc/povray/3.7/povray.ini\fP. The PREFIX directory can be changed
+\fI./povray.ini\fP, then in \fI$HOME/.povray/3.8/povray.ini\fP, then in
+\fIPREFIX/etc/povray/3.8/povray.ini\fP. The PREFIX directory can be changed
 at compile\-time using the \-\-prefix option of the configure script.
+A beta version uses folders named \fI3.8-beta\fP instead of \fI3.8\fP, both here and for
+the files described below, so that it does not share settings with the final release.
 For backward compatibility with \fBPOV\-Ray\fP version 3.5 and earlier,
 the \fI$HOME/.povrayrc\fP and \fI$PREFIX/etc/povray.ini\fP files are also
 searched for when none of the above files were found.
@@ -301,8 +303,8 @@ Since version 3.5 \fBPOV\-Ray\fP features an I/O Restriction mechanism.
 I/O Restrictions attempt to at least partially protect a machine running
 \fBPOV-Ray\fP from having files read or written outside of a given set
 of directories. The settings are defined in two \fIconfiguration files\fP,
-a system-level \fIPREFIX/etc/povray/3.7/povray.conf\fP file and an user-level
-\fI$HOME/.povray/3.7/povray.conf\fP file with more restrictive settings.
+a system-level \fIPREFIX/etc/povray/3.8/povray.conf\fP file and an user-level
+\fI$HOME/.povray/3.8/povray.conf\fP file with more restrictive settings.
 In \fBPOV-Ray\fP 3.7 the format of these configuration files has changed,
 and no backward compatibility is retained with the configuration files
 in \fBPOV-Ray\fP 3.5. See the documentation for further details and
