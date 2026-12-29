@@ -174,6 +174,7 @@ void Parser::pre_init_tokenizer ()
 
 void Parser::Terminate_Tokenizer()
 {
+    Release_Held_Token_Value();
     mSymbolStack.Clear();
     maIncludeStack.clear();
 
@@ -226,6 +227,8 @@ void Parser::Get_Token ()
         return;
     }
 
+    if ((mToken.heldEntry != nullptr) || (mToken.heldArray != nullptr))
+        Release_Held_Token_Value();
     InvalidateCurrentToken();
 
     while (CurrentTrueTokenId() == END_OF_FILE_TOKEN)
@@ -378,6 +381,43 @@ void Parser::Unget_Token ()
 {
     mToken.Unget_Token = true;
     mToken.ungetRaw = false;
+}
+
+/// Whether the current token is an identifier, or an element of an array or a dictionary, that has a value.
+bool Parser::CurrentTokenRefersToValue() const
+{
+    // (Token IDs that are set without looking up a token leave the rest as it was.)
+    return (mToken.Data != nullptr) && (mToken.DataPtr != nullptr) && (mToken.table != nullptr) && (CurrentTrueTokenId() != HASH_TOKEN);
+}
+
+/// Keeps what a token refers to that waits to be read again.
+///
+/// It was looked up when it was read. If something is freed before it is used, that must not be what it refers to.
+void Parser::Hold_Waiting_Token_Value()
+{
+    if (!mToken.Unget_Token)
+        return;
+    if (CurrentTokenRefersToValue() && (mToken.heldEntry == nullptr) && (mToken.heldArray == nullptr))
+    {
+        mToken.heldEntry = mToken.entry;
+        mToken.heldArray = mToken.array;
+        SymbolTable::Acquire_Entry_Reference(mToken.heldEntry);
+        if (mToken.heldArray != nullptr)
+            ++mToken.heldArray->holders;
+    }
+}
+
+/// Gives up what @ref Hold_Waiting_Token_Value has kept from being freed.
+void Parser::Release_Held_Token_Value()
+{
+    SYM_ENTRY *entry = mToken.heldEntry;
+    POV_ARRAY *array = mToken.heldArray;
+
+    mToken.heldEntry = nullptr;
+    mToken.heldArray = nullptr;
+    SymbolTable::Release_Entry_Reference(entry);
+    if ((array != nullptr) && (--array->holders == 0) && array->discarded)
+        delete array;
 }
 
 
@@ -818,6 +858,9 @@ void Parser::InitCurrentToken()
     mToken.raw.lexeme.text.clear();
 
     mToken.Unget_Token                  = false;
+    mToken.Data                         = nullptr;
+    mToken.heldEntry                    = nullptr;
+    mToken.heldArray                    = nullptr;
     mToken.End_Of_File                  = false;
     mToken.Data                         = nullptr;
 }
@@ -2439,7 +2482,12 @@ void Parser::Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a)
         }
     }
     Parse_End();
-    Parse_Comma();
+
+    // At the end of the whole array, the next word must not be looked up yet: it may be the array's own name, and that still
+    // stands for the array's old value.
+    RawToken nextRawToken;
+    if ((Sub > 0) || (PeekRawToken(nextRawToken) && (nextRawToken.lexeme.category == Lexeme::kOther) && (nextRawToken.lexeme.text == ",")))
+        Parse_Comma();
 };
 
 void Parser::Parse_Fopen(void)

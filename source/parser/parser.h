@@ -248,6 +248,8 @@ class Parser final
             SymbolTable* table;                 ///< Table or dictionary the token references an element of.
             SYM_ENTRY* entry;                   ///< Symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none).
             POV_ARRAY* array;                   ///< Array that DataPtr and NumberPtr lead into (`nullptr` if none).
+            SYM_ENTRY* heldEntry;               ///< Kept from being freed while the token waits to be read again, and is in use.
+            POV_ARRAY* heldArray;               ///< Likewise.
             bool Unget_Token            : 1;    ///< `true` if @ref Get_Token() must re-issue this token as-is.
             bool ungetRaw               : 1;    ///< `true` if @ref Get_Token() must re-evaluate this token from raw.
             bool End_Of_File            : 1;
@@ -444,6 +446,7 @@ class Parser final
         bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
         const char *Get_Token_String (TokenId Token_Id);
         void Test_Redefine(TokenId Previous, TokenId *NumberPtr, void *Data, bool allow_redefine = true);
+        void Assign_LValue(const LValue& lvalue, TokenId type, void *data);
         void Expectation_Error(const char *);
         TRANSFORM *Parse_Transform(TRANSFORM *Trans = nullptr);
         TRANSFORM *Parse_Transform_Block(TRANSFORM *New = nullptr);
@@ -481,6 +484,9 @@ class Parser final
         // tokenize.h/tokenize.cpp
         void Get_Token (void);
         void Unget_Token (void);
+        bool CurrentTokenRefersToValue() const;
+        void Hold_Waiting_Token_Value();
+        void Release_Held_Token_Value();
 
         TokenId CurrentCategorizedTokenId() const;
         TokenId CurrentTrueTokenId() const;
