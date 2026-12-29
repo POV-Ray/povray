@@ -1046,6 +1046,14 @@ namespace vfe
       // Returns the names to be listed, or nullptr if they are not to be.
       const std::vector<std::string> *GetListedSettingsFiles() const { return m_ListSettingsFiles ? &m_SettingsFileNames : nullptr; }
 
+      // Makes SetOptions() note each setting and where it was made, for display.
+      // It does everything else as usual, except that the file of `Create_Ini` is
+      // not written. Off at first.
+      void RecordOptions(bool on) { m_RecordOptions = on; }
+
+      // Returns what the last call of SetOptions() has noted, also if it failed.
+      const ProcessOptions::OptionRecords& GetOptionRecords() const { return m_OptionRecords; }
+
       // Switches the protection of settings files off or on again; it is on at
       // first. This is for the platform code to call as the user's configuration
       // says. It must not be left to a scene, an INI file or the command line.
@@ -1358,6 +1366,8 @@ namespace vfe
       std::vector<SettingsFile> m_SettingsFiles;
       std::vector<std::string> m_SettingsFileNames; // the same ones, for display
       bool m_ListSettingsFiles;
+      bool m_RecordOptions;
+      ProcessOptions::OptionRecords m_OptionRecords;
       bool m_ProtectSettingsFiles;
 
       VirtualFrontEnd *m_Frontend;

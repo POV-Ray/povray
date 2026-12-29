@@ -300,6 +300,10 @@ instead of these three. Set it to \fI./povray.ini\fP to use that file alone, or 
 \fI/dev/null\fP to use none.
 .LP
 The files that were read are listed under "Settings files" at the start of a render.
+With the option \fB\-\-print\-effective\-config\fP, \fBPOV\-Ray\fP shows the settings
+for a render instead of starting it: those of each file, those of the command line,
+which of them are replaced by a later one, and which options are not set anywhere.
+.LP
 .LP
 A file that is there but cannot be read, or has a mistake in it, stops the program,
 and so does a \fI$POVINI\fP file that does not exist.

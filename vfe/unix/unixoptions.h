@@ -180,6 +180,7 @@ namespace vfePlatform
             std::string CmdOption;
             std::string EnvVariable;
             std::string Comment;
+            std::string Source; // where the value comes from, for display; empty if it is the default
             bool has_param;
 
             Option_Info(const std::string &Sect ,
@@ -304,6 +305,17 @@ namespace vfePlatform
         bool Process_povray_ini(vfeRenderOptions &opts);
 
         /**
+             Prints the settings that apply to a render, and
+             where each of them comes from, to stdout.  To be
+             used after vfeSession::SetOptions(), with
+             vfeSession::RecordOptions() switched on.
+
+             @param opts The options given to SetOptions()
+             @param complete Whether SetOptions() succeeded
+        */
+        void PrintEffectiveConfig(vfeRenderOptions &opts, bool complete);
+
+        /**
              Print all currrently registered command line
              options in an option summary.
         */
@@ -345,6 +357,7 @@ namespace vfePlatform
         void free_argv_copy(void);
         bool only_old_user_settings(void);
         bool file_exist(const std::string &name);
+        void note_conf_setting(const std::string &conf_name, const std::string &setting, const std::string &remark = std::string());
 
         /// What can be said about a settings file before it is read.
         enum SettingsFileState
@@ -365,6 +378,14 @@ namespace vfePlatform
         std::string  m_userconf;               // user conf filename
         std::string  m_conf;                   // selected conf file
         std::string  m_conf_error;             // what is wrong with a conf file, reported when settings are needed
+        bool m_default_library_path;           // whether the library path was added for want of any INI file
+
+        /// A line of a povray.conf file as shown by PrintEffectiveConfig()
+        struct ConfNote
+        {
+            std::string file, setting, remark;
+        };
+        std::vector<ConfNote> m_conf_notes;
         std::string  m_sysini, m_sysini_old;   // system ini filename
         std::string  m_userini;                // user ini filename
         FileIO  m_file_io;

@@ -213,6 +213,48 @@ class Parsed
 BOOST_AUTO_TEST_SUITE( Options )
 
     //--------------------------------------------------------------------------
+    // The list of settings and of where they were made.
+    BOOST_AUTO_TEST_CASE( Records )
+    {
+        RecordingOptions options;
+        options.iniFiles["a.ini"] = "Width=100\n\n+H50 ; a comment\nInclude_Ini=b.ini\nQuality=5\n[no]\nWidth=7\n";
+        options.iniFiles["b.ini"] = "Antialias=on\nLibrary_Path=dir1, \"dir 2\"\n";
+        ProcessOptions::OptionRecords records;
+
+        POVMSObject obj, plain;
+        BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+        BOOST_REQUIRE_EQUAL(POVMSObject_New(&plain, kPOVObjectClass_RenderOptions), kNoErr);
+        BOOST_CHECK_EQUAL(options.ParseFile("a.ini", &plain), kNoErr);
+        BOOST_CHECK_EQUAL(options.ParseString("+W200 -D scene.pov", &plain), kNoErr);
+        options.RecordOptions(&records);
+        BOOST_CHECK_EQUAL(options.ParseFile("a.ini", &obj), kNoErr);
+        BOOST_CHECK_EQUAL(options.ParseString("+W200 -D scene.pov", &obj), kNoErr);
+
+        std::string text;
+        for (const ProcessOptions::OptionRecord& record : records)
+            text += record.file + ":" + std::to_string((long long)record.line) + " " + record.keyword + "=" + record.value + "\n";
+        BOOST_CHECK_EQUAL(text,
+            "a.ini:1 Width=100\n"
+            "a.ini:3 Height=50\n"
+            "a.ini:4 Include_Ini=b.ini\n"
+            "b.ini:1 Antialias=On\n"
+            "b.ini:2 Library_Path=\"dir1\"\n"
+            "b.ini:2 Library_Path=\"dir 2\"\n"
+            "a.ini:5 Quality=5\n"
+            ":0 Width=200\n"
+            ":0 Display=Off\n"
+            ":0 Input_File_Name=\"scene.pov\"\n");
+
+        // the settings themselves are the same with and without the list
+        POVMS_Object a(obj), b(plain);
+        for (POVMSType key : { kPOVAttrib_Width, kPOVAttrib_Height, kPOVAttrib_Quality })
+            BOOST_CHECK_EQUAL(a.TryGetInt(key, -1), b.TryGetInt(key, -2));
+        POVMS_List paths;
+        a.Get(kPOVAttrib_LibraryPath, paths);
+        BOOST_CHECK_EQUAL(paths.GetListSize(), 2);
+    }
+
+    //--------------------------------------------------------------------------
     BOOST_AUTO_TEST_SUITE( CommandLine )
 
         BOOST_AUTO_TEST_CASE( Switches )
