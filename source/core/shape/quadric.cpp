@@ -1403,11 +1403,18 @@ void Quadric::Compute_Plane_Min_Max(const Plane *plane, Vector3d& Min, Vector3d&
     }
     else
     {
-        MInvTransNormal(N, plane->Normal_Vector, plane->Trans);
+        // The plane in the coordinates outside of its transformation: a point p is inside if dot(N, p) <= d. With P the
+        // place that the origin has in the plane's own coordinates, d follows from dot(N, p) = dot(Normal_Vector, p' - P).
+        MTransNormal(N, plane->Normal_Vector, plane->Trans);
 
-        MInvTransPoint(P, N, plane->Trans);
+        MInvTransPoint(P, Vector3d(0.0, 0.0, 0.0), plane->Trans);
 
-        d = -plane->Distance - P[X] * N[X] - P[Y] * N[Y] - P[Z] * N[Z] + 1.0;
+        d = -plane->Distance - dot(plane->Normal_Vector, P);
+
+        // If the transformation scales, N does not have unit length.
+        const DBL len = N.length();
+        N /= len;
+        d /= len;
     }
 
     Min[X] = Min[Y] = Min[Z] = -BOUND_HUGE/2;
