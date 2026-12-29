@@ -1,0 +1,793 @@
+//******************************************************************************
+///
+/// @file tests/source/tests_fonts.cpp
+///
+/// Tests for the TrueType fonts of text objects.
+///
+/// @copyright
+/// @parblock
+///
+/// Persistence of Vision Ray Tracer ('POV-Ray') version 3.8.
+/// Copyright 1991-2017 Persistence of Vision Raytracer Pty. Ltd.
+///
+/// POV-Ray is free software: you can redistribute it and/or modify
+/// it under the terms of the GNU Affero General Public License as
+/// published by the Free Software Foundation, either version 3 of the
+/// License, or (at your option) any later version.
+///
+/// POV-Ray is distributed in the hope that it will be useful,
+/// but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+/// GNU Affero General Public License for more details.
+///
+/// You should have received a copy of the GNU Affero General Public License
+/// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+///
+/// ----------------------------------------------------------------------------
+///
+/// POV-Ray is based on the popular DKB raytracer version 2.12.
+/// DKBTrace was originally written by David K. Buck.
+/// DKBTrace Ver 2.0-2.12 were written by David K. Buck & Aaron A. Collins.
+///
+/// @endparblock
+///
+//******************************************************************************
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+// configbase.h must always be the first POV file included; tests.h must follow suite.
+#include "base/configbase.h"
+#include "tests.h"
+
+#include "base/fileinputoutput.h"
+#include "base/types.h"
+
+#include "core/coretypes.h"
+#include "core/scene/object.h"
+#include "core/shape/csg.h"
+#include "core/shape/truetype.h"
+
+// this must be the last file included
+#include "base/povdebug.h"
+
+using namespace pov;
+
+namespace
+{
+
+//******************************************************************************
+// Making fonts
+//
+// The fonts are made here from Apple's "TrueType Reference Manual". Their shapes are rectangles on a coarse grid, whose
+// cells are 10 font units wide and high; a letter "em" has 10 cells.
+//******************************************************************************
+
+typedef std::string Bytes;
+
+const int kCell = 10;
+const int kUnitsPerEm = 100;
+
+Bytes Byte(int v) { return Bytes(1, char(v & 0xFF)); }
+Bytes Be16(int v) { return Byte(v >> 8) + Byte(v); }
+Bytes Be32(unsigned v) { return Be16(int(v >> 16)) + Be16(int(v & 0xFFFF)); }
+
+/// A filled rectangle, from the lower left to the upper right corner, in cells.
+struct Box { int x0, y0, x1, y1; };
+
+/// A part of a glyph that is made up of others.
+struct Part
+{
+    int glyph;
+    int dx, dy;         ///< its offset, in cells
+    int flags;
+    double matrix[4];   ///< with kScale, kTwoScales or kMatrix: where the x axis goes, then where the y axis goes
+};
+
+const int kWords       = 0x0001;    ///< offsets are given in 16 bits, not 8
+const int kOffsets     = 0x0002;    ///< the two numbers are offsets, not numbers of points
+const int kScale       = 0x0008;    ///< one number scales the part
+const int kMore        = 0x0020;
+const int kTwoScales   = 0x0040;    ///< one number for its width and one for its height
+const int kMatrix      = 0x0080;    ///< a matrix of four numbers
+const int kUseMetrics  = 0x0200;    ///< the whole glyph has the width of this part
+
+struct Glyph
+{
+    std::vector<Box> boxes;
+    std::vector<Part> parts;
+    int advance;        ///< from the start of this glyph to that of the next one, in cells
+
+    Glyph(int a) : advance(a) {}                                    ///< nothing to be seen, just a gap
+    Glyph(int a, const std::vector<Box>& b) : boxes(b), advance(a) {}
+    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a) {}
+};
+
+/// One of a font's tables from characters to glyphs.
+struct Encoding
+{
+    int platform, specific, format;
+    std::map<int, int> glyphs;
+};
+
+struct Pair { int left, right, value; };                            ///< kerning, in cells
+
+struct Font
+{
+    std::vector<Glyph> glyphs;
+    std::vector<Encoding> encodings;
+    std::vector<Pair> kerning;
+    bool longLocations;
+    bool lastLocation;                                              ///< whether the table of locations says where the last glyph ends
+    int widths;                                                     ///< how many glyphs have a width of their own; 0 for all
+
+    Font() : longLocations(false), lastLocation(true), widths(0) {}
+
+    /// The rectangle that a glyph fills.
+    Box Extent(int n) const
+    {
+        Box result = { 1000, 1000, -1000, -1000 };
+        for (const Box& b : glyphs[n].boxes)
+            Add(result, b, 0, 0);
+        for (const Part& p : glyphs[n].parts)
+            if (size_t(p.glyph) < glyphs.size())
+            {
+                Box b = Extent(p.glyph);
+                if (b.x0 <= b.x1)
+                    Add(result, (p.flags & (kScale | kTwoScales | kMatrix)) ? Moved(b, p.matrix) : b, p.dx, p.dy);
+            }
+        return result;
+    }
+
+    Bytes Make() const
+    {
+        Bytes outlines, locations, metrics;
+        const int withWidth = (widths == 0) ? int(glyphs.size()) : widths;
+
+        for (int n = 0; n < int(glyphs.size()); ++n)
+        {
+            locations += Location(outlines.size());
+            Bytes data = Outline(n);
+            while (data.size() % 4 != 0)
+                data += Byte(0);
+            outlines += data;
+            const Box extent = Extent(n);
+            if (n < withWidth)
+                metrics += Be16(glyphs[n].advance * kCell);
+            metrics += Be16((extent.x0 <= extent.x1) ? extent.x0 * kCell : 0);
+        }
+        if (lastLocation)
+            locations += Location(outlines.size()); // one more than there are glyphs
+
+        std::vector<std::pair<Bytes, Bytes>> tables = {
+            { "cmap", Characters() },
+            { "glyf", outlines },
+            { "head", Be32(0x10000) + Be32(0x10000) + Be32(0) + Be32(0x5F0F3CF5) + Be16(0) + Be16(kUnitsPerEm) + Bytes(16, char(0)) +
+                      Bytes(8, char(0)) + Be16(0) + Be16(8) + Be16(2) + Be16(longLocations ? 1 : 0) + Be16(0) },
+            { "hhea", Be32(0x10000) + Bytes(30, char(0)) + Be16(withWidth) },
+            { "hmtx", metrics },
+            { "loca", locations },
+            { "maxp", Be32(0x10000) + Be16(int(glyphs.size())) + Bytes(26, char(0)) },
+        };
+        if (!kerning.empty())
+        {
+            Bytes pairs;
+            for (const Pair& p : kerning)
+                pairs += Be16(p.left) + Be16(p.right) + Be16(p.value * kCell);
+            tables.insert(tables.begin() + 5, { "kern", Be16(0) + Be16(1) + Be16(0) + Be16(int(14 + pairs.size())) + Be16(1) +
+                                                        Be16(int(kerning.size())) + Bytes(6, char(0)) + pairs });
+        }
+
+        Bytes directory = Be32(0x10000) + Be16(int(tables.size())) + Bytes(6, char(0)), data;
+        for (const std::pair<Bytes, Bytes>& t : tables)
+        {
+            directory += t.first + Be32(0) + Be32(unsigned(12 + 16 * tables.size() + data.size())) + Be32(unsigned(t.second.size()));
+            data += t.second;
+            while (data.size() % 4 != 0)
+                data += Byte(0);
+        }
+        return directory + data;
+    }
+
+private:
+
+    static void Add(Box& to, const Box& b, int dx, int dy)
+    {
+        to.x0 = std::min(to.x0, b.x0 + dx);
+        to.y0 = std::min(to.y0, b.y0 + dy);
+        to.x1 = std::max(to.x1, b.x1 + dx);
+        to.y1 = std::max(to.y1, b.y1 + dy);
+    }
+
+    static Box Moved(const Box& b, const double (&m)[4])
+    {
+        const int x0 = int(m[0] * b.x0 + m[2] * b.y0), x1 = int(m[0] * b.x1 + m[2] * b.y1);
+        const int y0 = int(m[1] * b.x0 + m[3] * b.y0), y1 = int(m[1] * b.x1 + m[3] * b.y1);
+        return { std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1) };
+    }
+
+    static Bytes Fraction(double v) { return Be16(int(v * 0x4000)); }
+
+    Bytes Location(size_t position) const
+    {
+        return longLocations ? Be32(unsigned(position)) : Be16(int(position / 2));
+    }
+
+    Bytes Outline(int n) const
+    {
+        const Glyph& glyph = glyphs[n];
+        if (glyph.boxes.empty() && glyph.parts.empty())
+            return Bytes();
+        const Box e = Extent(n);
+        Bytes result = Be16(glyph.parts.empty() ? int(glyph.boxes.size()) : -1) +
+                       Be16(e.x0 * kCell) + Be16(e.y0 * kCell) + Be16(e.x1 * kCell) + Be16(e.y1 * kCell);
+        for (size_t i = 0; i < glyph.parts.size(); ++i)
+        {
+            const Part& p = glyph.parts[i];
+            result += Be16(p.flags | ((i + 1 < glyph.parts.size()) ? kMore : 0)) + Be16(p.glyph);
+            result += (p.flags & kWords) ? Be16(p.dx * kCell) + Be16(p.dy * kCell) : Byte(p.dx * kCell) + Byte(p.dy * kCell);
+            if (p.flags & kScale)
+                result += Fraction(p.matrix[0]);
+            if (p.flags & kTwoScales)
+                result += Fraction(p.matrix[0]) + Fraction(p.matrix[3]);
+            if (p.flags & kMatrix)
+                for (double number : p.matrix)
+                    result += Fraction(number);
+        }
+        if (!glyph.parts.empty())
+            return result;
+
+        for (size_t i = 0; i < glyph.boxes.size(); ++i)
+            result += Be16(int(4 * i + 3));                         // the last point of each rectangle
+        result += Be16(0) + Bytes(4 * glyph.boxes.size(), char(1)); // no instructions; all points are corners
+        Bytes xs, ys;
+        int x = 0, y = 0;
+        for (const Box& b : glyph.boxes)
+        {
+            const int px[] = { b.x0, b.x0, b.x1, b.x1 }, py[] = { b.y0, b.y1, b.y1, b.y0 };
+            for (int i = 0; i < 4; ++i)
+            {
+                xs += Be16((px[i] - x) * kCell);
+                ys += Be16((py[i] - y) * kCell);
+                x = px[i];
+                y = py[i];
+            }
+        }
+        return result + xs + ys;
+    }
+
+    Bytes Characters() const
+    {
+        Bytes directory = Be16(0) + Be16(int(encodings.size())), data;
+        for (const Encoding& e : encodings)
+        {
+            directory += Be16(e.platform) + Be16(e.specific) + Be32(unsigned(4 + 8 * encodings.size() + data.size()));
+            Bytes table;
+            if (e.format == 0)          // one byte for each of 256 characters
+            {
+                Bytes map(256, char(0));
+                for (const std::pair<const int, int>& c : e.glyphs)
+                    map[c.first] = char(c.second);
+                table = Be16(0) + Be16(262) + Be16(0) + map;
+            }
+            else if (e.format == 4)     // ranges of characters: here one for each, and one that ends the list
+            {
+                Bytes ends, starts, deltas, offsets;
+                for (const std::pair<const int, int>& c : e.glyphs)
+                {
+                    ends += Be16(c.first);
+                    starts += Be16(c.first);
+                    deltas += Be16(c.second - c.first);
+                    offsets += Be16(0);
+                }
+                const int count = int(e.glyphs.size() + 1);
+                table = Be16(4) + Be16(16 + 8 * count) + Be16(0) + Be16(2 * count) + Bytes(6, char(0)) + ends + Be16(0xFFFF) + Be16(0) +
+                        starts + Be16(0xFFFF) + deltas + Be16(1) + offsets + Be16(0);
+            }
+            else                        // format 6: all characters of one range
+            {
+                const int first = e.glyphs.begin()->first, count = e.glyphs.rbegin()->first - first + 1;
+                table = Be16(6) + Be16(10 + 2 * count) + Be16(0) + Be16(first) + Be16(count);
+                for (int c = first; c < first + count; ++c)
+                    table += Be16(e.glyphs.count(c) ? e.glyphs.find(c)->second : 0);
+            }
+            while (table.size() % 4 != 0)
+                table += Byte(0);
+            data += table;
+        }
+        return directory + data;
+    }
+};
+
+//******************************************************************************
+// Drawing with them
+//******************************************************************************
+
+typedef std::vector<int> Characters;
+
+Characters Text(const char *text) { return Characters(text, text + std::string(text).size()); }
+
+struct ObjectDeleter
+{
+    void operator()(ObjectBase *object) const { Destroy_Object(object); }
+};
+
+/// Makes a text object and draws it: its rows of cells from the top, separated by `|`, `#` where there is something. Empty
+/// rows at the top and empty cells at the end of a row are left out. If the font is refused, the result is `error`.
+std::string Draw(const Bytes& file, const Characters& text, bool ascii = false, double gap = 0.0)
+{
+    // An own block of exactly this size, so that a memory checker notices any access past the end of the file.
+    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+    std::copy(file.begin(), file.end(), data.get());
+    std::vector<UCS2> characters(text.begin(), text.end());
+    characters.push_back(0);
+    const double depth = 1.0;
+
+    std::unique_ptr<TrueTypeFont> font;
+    std::unique_ptr<ObjectBase, ObjectDeleter> object(new CSGUnion());
+    CSG& letters = dynamic_cast<CSG&>(*object);
+    try
+    {
+        font.reset(new TrueTypeFont(UCS2String(), std::make_shared<pov_base::IMemStream>(data.get(), file.size(), "test"),
+                                    TrueTypeFont::kAnyCMAP, CharsetID::kUndefined, ascii ? LegacyCharset::kASCII : LegacyCharset::kUnspecified));
+        TrueType::ProcessNewTTF(&letters, font.get(), characters.data(), depth, Vector3d(gap, 0.0, 0.0));
+    }
+    catch (const pov_base::Exception&)
+    {
+        return "error";
+    }
+
+    std::string result;
+    for (int y = 12; y >= -4; --y)
+    {
+        std::string row;
+        for (int x = -10; x < 60; ++x)
+        {
+            const Vector3d point((x + 0.5) * kCell / kUnitsPerEm, (y + 0.5) * kCell / kUnitsPerEm, depth / 2);
+            bool inside = false;
+            for (ObjectPtr letter : letters.children)
+                inside = inside || letter->Inside(point, nullptr);
+            BOOST_CHECK_MESSAGE(!inside || (x >= 0), "a part of the text is left of its start");
+            if (x >= 0)
+                row += inside ? '#' : '.';
+        }
+        row.resize(row.find_last_not_of('.') + 1);
+        if (!row.empty() || !result.empty())
+            result += row + "|";
+    }
+    while (!result.empty() && (result.back() == '|'))
+        result.pop_back();
+    return result;
+}
+
+//******************************************************************************
+// The font most tests use
+//******************************************************************************
+
+enum { kMissing, kSpace, kTab, kStem, kBar, kGrave, kStemGrave, kLast };    ///< the glyphs of @ref Letters
+
+/// All letters are two rows high, so that a text of a few of them is easy to read:
+///
+///     missing: ###   I: #   _:       a grave accent: #    the last one: #.#
+///              #.#      #      ###                   .#                 .#.
+///
+/// Each but the accent has one empty cell on its left, and the widths differ. The accented letter is the `I` with the accent
+/// above it, which begins two cells further left than the stem.
+Font Letters()
+{
+    Font font;
+    font.glyphs = {
+        Glyph(5, std::vector<Box>{ { 1, 1, 4, 2 }, { 1, 0, 2, 1 }, { 3, 0, 4, 1 } }),
+        Glyph(3),
+        Glyph(6),
+        Glyph(3, std::vector<Box>{ { 1, 0, 2, 2 } }),
+        Glyph(5, std::vector<Box>{ { 1, 0, 4, 1 } }),
+        Glyph(3, std::vector<Box>{ { 0, 1, 1, 2 }, { 1, 0, 2, 1 } }),
+        Glyph(3, std::vector<Part>{ { kStem, 0, 0, kOffsets }, { kGrave, -1, 3, kOffsets } }),
+        Glyph(5, std::vector<Box>{ { 1, 1, 2, 2 }, { 3, 1, 4, 2 }, { 2, 0, 3, 1 } }),
+    };
+    font.encodings = { { 3, 1, 4, { { 9, kTab }, { ' ', kSpace }, { 'I', kStem }, { '_', kBar }, { '`', kGrave }, { 'v', kLast }, { 0xA0, kSpace }, { 0xCC, kStemGrave } } } };
+    return font;
+}
+
+struct TextCase
+{
+    const char *name;
+    Characters text;
+    const char *expected;
+};
+
+void CheckAll(const Bytes& font, const std::vector<TextCase>& cases, bool ascii = false)
+{
+    for (const TextCase& c : cases)
+        BOOST_TEST_CONTEXT(c.name)
+            BOOST_CHECK_EQUAL(Draw(font, c.text, ascii), c.expected);
+}
+
+}
+
+BOOST_AUTO_TEST_SUITE( Fonts )
+
+    // Expected values follow Apple's "TrueType Reference Manual": a letter is drawn at its own place relative to a
+    // starting point, which then moves on by the letter's width. A text object leaves out the empty space on the left of its first
+    // letter. Where changes.txt describes the behaviour as well, the test says so.
+
+    BOOST_AUTO_TEST_CASE( EveryLetter )
+    {
+        for (bool longLocations : { false, true })
+        {
+            Font font = Letters();
+            font.longLocations = longLocations;
+            BOOST_TEST_CONTEXT((longLocations ? "long" : "short") << " locations")
+                CheckAll(font.Make(), {
+                    { "a single letter",        Text("I"), "#|#" },
+                    { "another one",            Text("_"), "###" },
+                    { "the last one of the font", Text("v"), "#.#|.#" },
+                    { "all in a row",           Text("I_v"), "#.......#.#|#..###...#" },
+                    { "the same one again",     Text("III"), "#..#..#|#..#..#" },
+                    { "no text",                Text(""), "" },
+                });
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( FewGlyphs )
+    {
+        // every glyph of a small font, the last one included, whether or not it is the only one
+        for (bool longLocations : { false, true })
+            for (int count = 2; count <= 5; ++count)
+            {
+                Font font;
+                font.longLocations = longLocations;
+                font.glyphs.push_back(Glyph(4, std::vector<Box>{ { 1, 0, 3, 1 } }));
+                font.encodings = { { 3, 1, 4, {} } };
+                for (int n = 1; n < count; ++n)
+                {
+                    font.glyphs.push_back(Glyph(3, std::vector<Box>{ { 1, 0, 2, n } }));
+                    font.encodings[0].glyphs['A' + n - 1] = n;
+                }
+                const Bytes file = font.Make();
+                for (int n = 1; n < count; ++n)
+                {
+                    std::string expected = "#";
+                    for (int i = 1; i < n; ++i)
+                        expected += "|#";
+                    BOOST_TEST_CONTEXT("glyph " << n << " of a font with " << count << (longLocations ? ", long locations" : ""))
+                        BOOST_CHECK_EQUAL(Draw(file, { 'A' + n - 1 }), expected);
+                }
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( EmptyLetters )
+    {
+        // changes.txt: "A tab, or any other character without an outline, no longer shows as another character or stops the scene with an error."
+        // It has a width all the same.
+        CheckAll(Letters().Make(), {
+            { "a space",                    Text("I I"), "#.....#|#.....#" },
+            { "a tab",                      Text("I\tI"), "#........#|#........#" },
+            { "a space that is not to be broken", { 'I', 0xA0, 'I' }, "#.....#|#.....#" },
+            { "two in a row",               Text("I\t I"), "#...........#|#...........#" },
+            { "a space first",              Text(" I"), "....#|....#" },
+            { "a tab first",                Text("\tI"), ".......#|.......#" },
+            { "a tab last",                 Text("I\t"), "#|#" },
+            { "nothing but a tab",          Text("\t"), "" },
+            { "a space after a tab",        Text("\t I"), "..........#|..........#" },
+        });
+    }
+
+    BOOST_AUTO_TEST_CASE( EmptyLastGlyph )
+    {
+        // the list of locations has one entry more than there are glyphs, so the last glyph can be empty, too
+        for (bool longLocations : { false, true })
+        {
+            Font font;
+            font.longLocations = longLocations;
+            font.glyphs = { Glyph(4, std::vector<Box>{ { 1, 0, 3, 1 } }), Glyph(3, std::vector<Box>{ { 1, 0, 2, 2 } }), Glyph(5) };
+            font.encodings = { { 3, 1, 4, { { 9, 2 }, { 'I', 1 } } } };
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I\tI")), "#.......#|#.......#");
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( LastLocationMissing )
+    {
+        // The fix's rule: a font whose table lacks the last entry can still be read, and its last glyph has an outline.
+        for (bool longLocations : { false, true })
+        {
+            Font font = Letters();
+            font.longLocations = longLocations;
+            font.lastLocation = false;
+            CheckAll(font.Make(), {
+                { "the last letter",        Text("v"), "#.#|.#" },
+                { "others",                 Text("I\t_"), "#|#........###" },
+            });
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( EmptyParts )
+    {
+        // a letter that is made up of others, one of which has no outline; its own outline is next to that one's place in the font
+        const Part stem = { 1, 0, 0, kOffsets }, empty = { 2, 0, 0, kOffsets }, moved = { 1, 2, 0, kOffsets };
+        struct { const char *name; std::vector<Part> parts; const char *expected; } table[] = {
+            { "the empty one last",         { stem, empty }, "#|#" },
+            { "the empty one first",        { empty, stem }, "#|#" },
+            { "in the middle",              { stem, empty, moved }, "#.#|#.#" },
+            { "nothing else",               { empty }, "" },
+        };
+        for (const auto& row : table)
+            for (bool longLocations : { false, true })
+            {
+                Font font;
+                font.longLocations = longLocations;
+                font.glyphs = { Glyph(4, std::vector<Box>{ { 1, 0, 3, 1 } }), Glyph(3, std::vector<Box>{ { 1, 0, 2, 2 } }), Glyph(3), Glyph(3, row.parts) };
+                font.encodings = { { 3, 1, 4, { { 'I', 1 }, { 'a', 3 } } } };
+                BOOST_TEST_CONTEXT(row.name)
+                {
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("a")), row.expected);
+                    // a part can itself be made up of others
+                    font.glyphs.push_back(Glyph(3, std::vector<Part>{ { 3, 0, 0, kOffsets }, { 2, 0, 0, kOffsets } }));
+                    font.encodings[0].glyphs['b'] = 4;
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("b")), row.expected);
+                }
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( MissingCharacters )
+    {
+        // glyph 0 stands for every character that a font does not have
+        // changes.txt: "A `text` object with a character that the font does not have ... could make the program read past the end of the font's tables"
+        const char *missing = "###|#.#";
+        for (int format : { 0, 4, 6 })
+        {
+            Font font = Letters();
+            font.encodings[0] = { format == 0 ? 1 : 3, format == 0 ? 0 : 1, format, { { 'I', kStem }, { '_', kBar } } };
+            const Bytes file = font.Make();
+            BOOST_TEST_CONTEXT("format " << format)
+                for (bool ascii : { false, true })
+                {
+                    CheckAll(file, {
+                        { "in the font",            Text("I"), "#|#" },
+                        { "another one",            Text("_"), "###" },
+                        { "between the two",        Text("Q"), missing },
+                        { "before the first",       Text("!"), missing },
+                        { "behind the last",        Text("z"), missing },
+                        { "the last one of 256",    { 0xFF }, missing },
+                        { "the first one after 256", { 0x100 }, missing },
+                        { "Greek",                  { 0x3B1 }, missing },
+                        { "a dash",                 { 0x2014 }, missing },
+                        { "a high one",             { 0xFFFD }, missing },
+                        { "between others",         { 'I', 0x3B1, 'I' }, "#..###..#|#..#.#..#" },
+                    }, ascii);
+                }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( LastOf256 )
+    {
+        // character 255 is the last one in a table of 256
+        Font font = Letters();
+        font.encodings = { { 1, 0, 0, { { 0, kLast }, { 'I', kStem }, { 0xFF, kBar } } } };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), { 0xFF }, true), "###");
+    }
+
+    BOOST_AUTO_TEST_CASE( WrongGlyphNumbers )
+    {
+        // The fixes' rule: a number of a glyph that the font does not have counts as "not in the font".
+        for (int format : { 0, 4, 6 })
+            for (int number : { int(kLast) + 1, 100, 255 })
+            {
+                Font font = Letters();
+                font.encodings[0] = { format == 0 ? 1 : 3, format == 0 ? 0 : 1, format, { { 'I', kStem }, { 'x', number } } };
+                BOOST_TEST_CONTEXT("format " << format << ", glyph " << number)
+                {
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("x")), "###|#.#");
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I")), "#|#");
+                }
+            }
+
+        // a letter that is made up of others needs all of them
+        Font font = Letters();
+        font.glyphs[kStemGrave].parts[1].glyph = kLast + 1;
+        BOOST_CHECK_EQUAL(Draw(font.Make(), { 0xCC }), "error");
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I")), "#|#");
+    }
+
+    BOOST_AUTO_TEST_CASE( SeveralEncodings )
+    {
+        // The manual, "charset": with `ascii` the Macintosh table is the first choice, otherwise the Unicode ones are.
+        Font font = Letters();
+        const Encoding macintosh = { 1, 0, 0, { { 'I', kStem } } };
+        const Encoding unicode = { 0, 3, 4, { { 'I', kBar } } };
+        const Encoding microsoft = { 3, 1, 4, { { 'I', kLast } } };
+
+        font.encodings = { macintosh, microsoft };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), true), "#|#");
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), false), "#.#|.#");
+        font.encodings = { unicode, macintosh, microsoft };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), true), "#|#");
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), false), "###");
+
+        // fonts of symbols have theirs from U+F000 up
+        font.encodings = { { 3, 0, 4, { { 0xF000 + 'I', kLast } } } };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), true), "#.#|.#");
+    }
+
+    BOOST_AUTO_TEST_CASE( SameGlyphTwice )
+    {
+        // two characters can share a glyph, and one that is not in the font must not change what the others look like
+        Font font = Letters();
+        font.encodings[0].glyphs[0x399] = kStem; // a Greek letter that looks like the Latin one
+        CheckAll(font.Make(), {
+            { "both",                       { 'I', 0x399, 'I' }, "#..#..#|#..#..#" },
+            { "a missing one, twice",       { 'Q', 'I', 'Z' }, "###..#..###|#.#..#..#.#" },
+        });
+    }
+
+    BOOST_AUTO_TEST_CASE( Accents )
+    {
+        // changes.txt: "Accents of letters in `text` objects are now in the right place in many fonts where they were shifted and cut off"
+        // The offsets of the parts of a letter are signed, as single bytes as well as in 16 bits.
+        for (int size : { 0, int(kWords) })
+            for (int dx : { -4, -2, -1, 0, 1, 3 })
+                for (int dy : { -3, -2, 0, 3, 5 })
+                {
+                    // the letter is a stem at x = 4, so that nothing gets left of the start
+                    Font font;
+                    font.glyphs = {
+                        Glyph(4),
+                        Glyph(6, std::vector<Box>{ { 4, 0, 5, 2 } }),
+                        Glyph(3, std::vector<Box>{ { 5, 0, 7, 1 } }),
+                        Glyph(6, std::vector<Part>{ { 1, 0, 0, kOffsets | size }, { 2, dx, dy, kOffsets | size } }),
+                        Glyph(6, std::vector<Part>{ { 2, dx, dy, kOffsets | size }, { 1, 0, 0, kOffsets | size } }),
+                        Glyph(6, std::vector<Box>{ { 4, 0, 5, 2 }, { 5 + dx, dy, 7 + dx, dy + 1 } }),
+                        Glyph(1),
+                    };
+                    font.encodings = { { 3, 1, 4, { { 'a', 3 }, { 'b', 4 }, { 'c', 5 } } } };
+                    const Bytes file = font.Make();
+                    // The same shape once in one piece, and so with one box for each part. Where the two overlap, being in both counts
+                    // as outside for all three.
+                    const std::string expected = Draw(file, Text("c"));
+                    BOOST_TEST_CONTEXT("offset " << dx << ", " << dy << (size ? " in 16 bits" : " in single bytes"))
+                    {
+                        BOOST_CHECK_EQUAL(Draw(file, Text("a")), expected);
+                        BOOST_CHECK_EQUAL(Draw(file, Text("b")), expected);
+                    }
+                }
+
+        // and once as a picture
+        CheckAll(Letters().Make(), {
+            { "a letter with a grave accent", { 0xCC }, "#|.#||..#|..#" },
+            { "the letter and the accent alone", Text("I`"), "#.#|#..#" },
+        });
+    }
+
+    BOOST_AUTO_TEST_CASE( TurnedParts )
+    {
+        // changes.txt: "Some characters in `text` objects, such as arrows and hands in the Wingdings fonts, were turned the wrong way"
+        // The parts are an L, and one of twice its size. Only the quarter turns went wrong.
+        const int large = 3;
+        struct { const char *name; std::vector<Part> parts; const char *expected; } table[] = {
+            { "not turned",                  { { 1, 0, 0, kOffsets, {} } },                             "#|#|##" },
+            { "a matrix that does nothing",  { { 1, 0, 0, kOffsets | kMatrix, { 1, 0, 0, 1 } } },       "#|#|##" },
+            { "half a turn",                 { { 1, 2, 3, kOffsets | kMatrix, { -1, 0, 0, -1 } } },     "##|.#|.#" },
+            { "mirrored",                    { { 1, 2, 0, kOffsets | kMatrix, { -1, 0, 0, 1 } } },      ".#|.#|##" },
+            { "x and y exchanged",           { { 1, 0, 0, kOffsets | kMatrix, { 0, 1, 1, 0 } } },       "#|###" },
+            { "a quarter turn to the left",  { { 1, 3, 0, kOffsets | kMatrix, { 0, 1, -1, 0 } } },      "..#|###" },
+            { "a quarter turn to the right", { { 1, 0, 2, kOffsets | kMatrix, { 0, -1, 1, 0 } } },      "###|#" },
+            { "turned and scaled",           { { large, 3, 0, kOffsets | kMatrix, { 0, 0.5, -0.5, 0 } } }, "..#|###" },
+            { "half as large",               { { large, 0, 0, kOffsets | kScale, { 0.5, 0, 0, 0.5 } } }, "#|#|##" },
+            { "half as high",                { { large, 0, 0, kOffsets | kTwoScales, { 1, 0, 0, 0.5 } } }, "##|##|####" },
+            { "half as wide",                { { large, 0, 0, kOffsets | kTwoScales, { 0.5, 0, 0, 1 } } }, "#|#|#|#|##|##" },
+            // The offset is not scaled along with the part, unless the font asks for it.
+            { "scaled, with an offset",      { { 1, 0, 0, kOffsets, {} }, { large, 3, 2, kOffsets | kScale, { 0.5, 0, 0, 0.5 } } }, "...#|...#|#..##|#|##" },
+            { "turned, with an offset",      { { 1, 0, 0, kOffsets, {} }, { 1, 6, 2, kOffsets | kMatrix, { 0, 1, -1, 0 } } }, ".....#|#..###|#|##" },
+        };
+        for (const auto& row : table)
+        {
+            Font font;
+            font.glyphs = { Glyph(4), Glyph(4, std::vector<Box>{ { 0, 0, 1, 3 }, { 1, 0, 2, 1 } }), Glyph(4, row.parts),
+                            Glyph(8, std::vector<Box>{ { 0, 0, 2, 6 }, { 2, 0, 4, 2 } }), Glyph(1) };
+            font.encodings = { { 3, 1, 4, { { 'L', 1 }, { 'a', 2 } } } };
+            BOOST_TEST_CONTEXT(row.name)
+                BOOST_CHECK_EQUAL(Draw(font.Make(), Text("a")), row.expected);
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( AccentsAndSpacing )
+    {
+        // changes.txt: "such letters are spaced evenly"
+        // What a letter is made of must not matter for its place. Each accented letter is drawn between two stems, and then
+        // the same shape in one piece.
+        for (int left : { 0, 1, 2, 4 })         // empty cells on the left of the letter
+            for (int accentLeft : { -1, 0, 1, 3 })
+                for (int flags : { 0, int(kUseMetrics) })
+                {
+                    if (left + accentLeft < 0)
+                        continue;
+                    Font font;
+                    font.glyphs = {
+                        Glyph(4),
+                        Glyph(3, std::vector<Box>{ { 1, 0, 2, 2 } }),
+                        Glyph(8, std::vector<Box>{ { left, 0, left + 2, 1 } }),
+                        Glyph(4, std::vector<Box>{ { 0, 0, 1, 1 } }),
+                        Glyph(8, std::vector<Part>{ { 2, 0, 0, kOffsets | flags }, { 3, left + accentLeft, 3, kOffsets } }),
+                        Glyph(8, std::vector<Box>{ { left, 0, left + 2, 1 }, { left + accentLeft, 3, left + accentLeft + 1, 4 } }),
+                        Glyph(1),
+                    };
+                    font.encodings = { { 3, 1, 4, { { 'I', 1 }, { 'a', 4 }, { 'c', 5 } } } };
+                    const Bytes file = font.Make();
+                    BOOST_TEST_CONTEXT("letter at " << left << ", accent " << accentLeft << (flags ? ", with the letter's width" : ""))
+                    {
+                        BOOST_CHECK_EQUAL(Draw(file, Text("IaI")), Draw(file, Text("IcI")));
+                        BOOST_CHECK_EQUAL(Draw(file, Text("aI")), Draw(file, Text("cI")));
+                        BOOST_CHECK_EQUAL(Draw(file, Text("aaI")), Draw(file, Text("ccI")));
+                    }
+                }
+
+        CheckAll(Letters().Make(), {
+            // the stems stand as evenly as in "III"
+            { "between two letters",        { 'I', 0xCC, 'I' }, ".#|..#||#..#..#|#..#..#" },
+            { "as the first letter",        { 0xCC, 'I' }, "#|.#||..#..#|..#..#" },
+            { "twice",                      { 0xCC, 0xCC }, "#..#|.#..#||..#..#|..#..#" },
+        });
+    }
+
+    BOOST_AUTO_TEST_CASE( Widths )
+    {
+        // a font can give a width for the first glyphs only; that of the last one of these then holds for all others
+        Font font = Letters();
+        for (Glyph& g : font.glyphs)
+            g.advance = 6;
+        const Bytes all = font.Make();
+        for (int widths : { 1, 2, int(kLast) })
+        {
+            font.widths = widths;
+            BOOST_CHECK_EQUAL(Draw(font.Make(), { 'I', '_', 0xCC, 9, 'I', 'v' }), Draw(all, { 'I', '_', 0xCC, 9, 'I', 'v' }));
+        }
+        BOOST_CHECK_EQUAL(Draw(all, Text("I_v")), "#...........#.#|#.....###....#");
+    }
+
+    BOOST_AUTO_TEST_CASE( Kerning )
+    {
+        Font font = Letters();
+        font.kerning = { { kStem, kBar, -1 }, { kBar, kLast, 2 }, { kBar, kStemGrave, 1 } };
+        CheckAll(font.Make(), {
+            { "closer",                     Text("I_I"), "#......#|#.###..#" },
+            { "farther apart",              Text("_v"), ".......#.#|###.....#" },
+            { "a letter with an accent",    { '_', 0xCC }, "....#|.....#||......#|###...#" },
+            { "a pair without an entry",    Text("II"), "#..#|#..#" },
+            { "the other way round",        Text("_I"), ".....#|###..#" },
+        });
+    }
+
+    BOOST_AUTO_TEST_CASE( ExtraGap )
+    {
+        // the offset of a text object comes between any two letters
+        BOOST_CHECK_EQUAL(Draw(Letters().Make(), Text("I_I"), false, 2.0 * kCell / kUnitsPerEm), "#...........#|#....###....#");
+        BOOST_CHECK_EQUAL(Draw(Letters().Make(), { 'I', 0xCC, 'I' }, false, 2.0 * kCell / kUnitsPerEm), "...#|....#||#....#....#|#....#....#");
+    }
+
+    BOOST_AUTO_TEST_CASE( CutShort )
+    {
+        // Cut anywhere, a font is either refused, or what is needed of it is there and gives the right picture.
+        for (bool longLocations : { false, true })
+        {
+            Font font = Letters();
+            font.longLocations = longLocations;
+            font.kerning = { { kStem, kBar, -1 } };
+            const Bytes file = font.Make();
+            const Characters text = { 'I', 0xCC, 9, 'v', '_' };
+            const std::string whole = Draw(file, text);
+            BOOST_REQUIRE_NE(whole, "error");
+            for (size_t length = 0; length < file.size(); ++length)
+            {
+                const std::string drawn = Draw(file.substr(0, length), text);
+                BOOST_TEST_CONTEXT("cut after " << length << " of " << file.size() << " bytes")
+                    BOOST_CHECK_MESSAGE((drawn == "error") || (drawn == whole), drawn);
+            }
+        }
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
