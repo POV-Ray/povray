@@ -85,6 +85,7 @@
 #define CM_FILESAVE                     2345
 #define CM_USETEMPLATE                  2355
 #define CM_POVLEGAL                     2360
+#define CM_HELPCHANGES                  2365
 #define CM_SYSTEMNOACTIVE               2370
 #define CM_SINGLEINSTANCE               2375
 #define CM_USETOOLBAR                   2385
@@ -259,6 +260,7 @@
 #define BMP_TOOLHELPPOVCD               7318
 #define BMP_TOOLFILECLOSE               7319
 #define BMP_ABOUT                       7370
+#define ID_CHANGES                      7380
 #define ID_REBAR                        8000
 #define ID_STATUS                       8100
 #define CM_FIRSTGUIEXT                  16384

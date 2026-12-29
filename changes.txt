@@ -24,8 +24,8 @@ Notes:
   For example, to read <42765ef3$1@news.povray.org>, visit:
   http://news.povray.org/42765ef3$1@news.povray.org
 ------------------------------------------------------------------------------
-Detailed changelog information is available in the file `revision.txt`, which
-should be located in the same directory as this file is.
+Detailed changelog information up to mid-2021 is available in the file
+`revision.txt`, which comes with the source code.
 ------------------------------------------------------------------------------
 
 
@@ -60,6 +60,26 @@ Changed Behaviour
     render succeeded and non-zero otherwise (it used to be 0 always), no
     message box is shown for a render that fails to start, and the internal
     editor is not loaded.
+
+  - POV-Ray for Windows: this list is now part of the program, and the first
+    time a new version is started, the editor shows the list of that version.
+    Until now it opened whatever `changes.txt` and `revision.txt` were in the
+    POV-Ray folder in `Documents`, which for a beta could be those of v3.7.
+    Like the standard include files that are built in, the list has a name of
+    its own, `<builtin>/changes.txt`. It cannot be changed, but it can be
+    saved under another name. `Changes in This Version` in the Help menu
+    opens it at any time.
+
+    A file named on the command line, as by a double-click on a scene, is now
+    in front of the list, not behind it. A start that renders something from
+    the command line does not show the list, and leaves it for the next one.
+
+  - POV-Ray for Windows: the first time a new version is started, the
+    `changes.txt` and `revision.txt` of earlier versions are taken out of the
+    editor's lists of open and recent files. These lists are taken over from
+    the version before, so the two files used to be opened by every version
+    that followed. The files themselves are left alone. `revision.txt`, which
+    is no longer kept up to date, is not installed any more.
 
   - POV-Ray for Windows: the About box no longer opens by itself every 14
     days. It waited for a click, also in front of a render started from the

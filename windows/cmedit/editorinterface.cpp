@@ -335,11 +335,20 @@ CStdString GetFileExt (LPCSTR str)
 
 //------------------------------------------------------------------------------------------------------------------------
 
+// whether a name is that of a file which is built into the program, such as <builtin>/changes.txt. no such file is on disk
+// (Windows allows no '<' in a file name), and the name is not relative to anything.
+bool IsBuiltinName (LPCSTR FileName)
+{
+  return (strncmp (FileName, "<builtin>/", 10) == 0) ;
+}
+
 CStdString GetFullPath (LPCSTR str)
 {
   char        path [_MAX_PATH] ;
   char        *filename ;
 
+  if (IsBuiltinName (str))
+    return (str) ;
   if (GetFullPathName (str, _MAX_PATH, path, &filename))
     return (path) ;
   return (str) ;
@@ -1085,6 +1094,41 @@ bool SelectFile (const char *FileName)
   if ((index = FindEditorIndex (GetFullPath (FileName))) == -1)
     return (false) ;
   TabCtrl_SetCurSel (hTabWindow, index + 1) ;
+  TabIndexChanged () ;
+  return (true) ;
+}
+
+// shows a text that is built into the program in a tab of its own, under the name of a built-in file (<builtin>/...). it can
+// be read, searched and saved under another name, but not changed. a tab that has this text already comes to the front.
+bool ShowBuiltinText (const char *Name, const char *Text)
+{
+  CCodeMax    *c ;
+  TCITEM      item ;
+
+  debug ("ShowBuiltinText: %s\n", Name) ;
+  if (hMainWindow == NULL || hTabWindow == NULL)
+    return (false) ;
+  if (SelectFile (Name))
+    return (true) ;
+  if (!IsBuiltinName (Name) || strlen (Name) >= _MAX_PATH)
+    return (false) ;
+  if ((c = CreateNewEditor (NULL, false, false, false)) == NULL)
+    return (false) ;
+
+  strcpy (c->m_Tag.LongName, Name) ;
+  strcpy (c->m_Tag.ShortName, strrchr (Name, '/') + 1) ;
+  c->UpdateFileTime () ;
+  c->SetLanguageBasedOnFileType () ;
+  c->SetText (Text) ;
+  c->ClearUndoBuffer () ;
+  c->SetModified (false) ;
+  c->SetReadOnly (true) ;
+
+  item.mask = TCIF_TEXT ;
+  item.dwState = item.dwStateMask = 0 ;
+  item.pszText = c->m_Tag.ShortName ;
+  TabCtrl_SetItem (hTabWindow, c->m_Index + 1, &item) ;
+  TabCtrl_SetCurSel (hTabWindow, c->m_Index + 1) ;
   TabIndexChanged () ;
   return (true) ;
 }
@@ -2308,6 +2352,7 @@ bool PassOnMessage (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, DWORD
                     {
                       CCodeMax *e = Editors[tab - 1];
                       CStdString str;
+                      EnableMenuItem (hTabMenu, cmOpenContainingFolder, MF_BYCOMMAND | (IsBuiltinName (e->m_Tag.LongName) ? MF_DISABLED : MF_ENABLED)) ;
                       EnableMenuItem (hTabMenu, cmSaveThisFile, MF_BYCOMMAND | (e->IsModified() ? MF_ENABLED : MF_DISABLED)) ;
                       EnableMenuItem (hTabMenu, cmCloseThisFile, MF_BYCOMMAND | (CCodeMax::SaveDialogActive ? MF_DISABLED : MF_ENABLED)) ;
                       EnableMenuItem (hTabMenu, cmCloseOtherFiles, MF_BYCOMMAND | (CCodeMax::SaveDialogActive || EditorCount < 2 ? MF_DISABLED : MF_ENABLED)) ;
