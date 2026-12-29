@@ -453,6 +453,8 @@ void Parser::Read_Symbol(const RawToken& rawToken)
             mToken.is_dictionary_elem = false;
             mToken.NumberPtr = nullptr; // a pseudo-dictionary has no symbol entry of its own
             mToken.DataPtr   = nullptr;
+            mToken.entry     = nullptr;
+            mToken.array     = nullptr;
             Local_Index      = pseudoDictionary; // the table the pseudo-dictionary stands for
 
             table = nullptr;
@@ -496,6 +498,8 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                 mToken.is_dictionary_elem = false;
                 mToken.NumberPtr = &(Temp_Entry->Token_Number);
                 mToken.DataPtr   = &(Temp_Entry->Data);
+                mToken.entry     = Temp_Entry;
+                mToken.array     = nullptr;
 
                 table = mSymbolStack.GetTable(Local_Index);
             }
@@ -582,6 +586,7 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                     Error("Attempt to access uninitialized array element.");
                             }
 
+                            mToken.entry = nullptr;
                             mToken.array = a;
                             mToken.DataPtr = &(a->DataPtrs[j]);
                             mToken.is_mixed_array_elem = a->mixedType;
@@ -680,6 +685,8 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                 mToken.DataPtr      = nullptr;
                                 mToken.NumberPtr    = nullptr;
                             }
+                            mToken.entry                = Temp_Entry;
+                            mToken.array                = nullptr;
                             mToken.is_array_elem        = false;
                             mToken.is_mixed_array_elem  = false;
                             mToken.is_dictionary_elem   = true;
@@ -698,6 +705,16 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                             mToken.is_dictionary_elem   = false;
                             mToken.NumberPtr            = Par->NumberPtr;
                             mToken.DataPtr              = Par->DataPtr;
+                            mToken.entry                = Par->entry;
+                            mToken.array                = Par->array;
+                            if (*(Par->DataPtr) == nullptr)
+                            {
+                                // The parameter refers to an array element that has been undefined since.
+                                if (Inside_Ifdef)
+                                    mToken.SetTokenId(IDENTIFIER_TOKEN);
+                                else if (!LValue_Ok)
+                                    Error("Attempt to access uninitialized array element.");
+                            }
                         }
                         break;
 
@@ -2023,7 +2040,21 @@ Parser::Macro *Parser::Parse_Macro()
 void Parser::Invoke_Macro()
 {
     Macro *PMac = CurrentTokenDataPtr<Macro*>();
-    SYM_ENTRY **Table_Entries = nullptr;
+    // The parameters' entries, as long as they are not in the macro's symbol table. If one of the parameters cannot be parsed,
+    // this frees the ones before it, so that what they refer to is not kept forever.
+    struct ParameterEntries
+    {
+        std::vector<SYM_ENTRY*> entries;
+        ~ParameterEntries()
+        {
+            for (std::vector<SYM_ENTRY*>::iterator i = entries.begin(); i != entries.end(); ++i)
+            {
+                try { SymbolTable::Destroy_Entry(*i); }
+                catch (...) {}
+            }
+        }
+    } parameterEntries;
+    std::vector<SYM_ENTRY*>& Table_Entries = parameterEntries.entries;
     int i,Local_Index;
 
     Inc_CS_Index();
@@ -2046,7 +2077,7 @@ void Parser::Invoke_Macro()
 
     if (PMac->parameters.size() > 0)
     {
-        Table_Entries = reinterpret_cast<SYM_ENTRY **>(POV_MALLOC(sizeof(SYM_ENTRY *)*PMac->parameters.size(),"parameters"));
+        Table_Entries.resize(PMac->parameters.size(), nullptr);
 
         /* We must parse all parameters before adding new symbol table
            or adding entries.  Otherwise recursion won't always work.
@@ -2115,9 +2146,8 @@ void Parser::Invoke_Macro()
         {
             if (Table_Entries[i] != nullptr)
                 mSymbolStack.GetLocalTable()->Add_Entry(Table_Entries[i]);
+            Table_Entries[i] = nullptr; // now the table's
         }
-
-        POV_FREE(Table_Entries);
     }
 
     // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds

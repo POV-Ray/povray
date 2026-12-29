@@ -117,6 +117,7 @@ SYM_ENTRY* SymbolTable::Create_Entry(const UTF8String& Name, TokenId Number)
     New->deprecated = false;
     New->deprecatedOnce = false;
     New->deprecatedShown = false;
+    New->discarded = false;
     New->Deprecation_Message = nullptr;
     New->ref_count = 1;
     New->name = Name;
@@ -135,6 +136,7 @@ SYM_ENTRY* SymbolTable::Copy_Entry(const SYM_ENTRY* oldEntry)
     newEntry->deprecated = false;
     newEntry->deprecatedOnce = false;
     newEntry->deprecatedShown = false;
+    newEntry->discarded = false;
     newEntry->Deprecation_Message = nullptr;
     newEntry->ref_count = 1;
     newEntry->name = oldEntry->name;
@@ -152,6 +154,7 @@ SYM_ENTRY* SymbolTable::Destroy_Entry(SYM_ENTRY *Entry)
     // always unhook the entry from hash table (if it is still member of one)
     Next = Entry->next;
     Entry->next = nullptr;
+    Entry->discarded = true;
 
     if (Entry->ref_count <= 0)
         POV_PARSER_PANIC(); // Error("Internal error: Symbol reference counter underflow");
@@ -385,7 +388,7 @@ void SymbolTable::Destroy_Ident_Data(void *Data, int Type)
             Discard(reinterpret_cast<SymbolTable*>(Data));
             break;
         case PARAMETER_ID_TOKEN:
-            POV_FREE(Data);
+            DeleteData<Assignable>(Data);
             break;
         case FILE_ID_TOKEN:
             DeleteData<Assignable>(Data);

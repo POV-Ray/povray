@@ -84,6 +84,7 @@ struct Sym_Table_Entry final
     bool deprecated : 1;
     bool deprecatedOnce : 1;
     bool deprecatedShown : 1;
+    bool discarded : 1;         ///< Set when the entry left its table while there were still references to it.
     SymTableEntryRefCount ref_count; ///< normally 1, but may be greater when passing symbols out of macros
 };
 using SYM_ENTRY = Sym_Table_Entry; ///< @deprecated

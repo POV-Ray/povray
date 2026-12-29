@@ -246,7 +246,8 @@ class Parser final
             TokenId *NumberPtr;
             void **DataPtr;
             SymbolTable* table;                 ///< Table or dictionary the token references an element of.
-            POV_ARRAY* array;                   ///< Array the token references an element of (only if @ref is_array_elem is set).
+            SYM_ENTRY* entry;                   ///< Symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none).
+            POV_ARRAY* array;                   ///< Array that DataPtr and NumberPtr lead into (`nullptr` if none).
             bool Unget_Token            : 1;    ///< `true` if @ref Get_Token() must re-issue this token as-is.
             bool ungetRaw               : 1;    ///< `true` if @ref Get_Token() must re-evaluate this token from raw.
             bool End_Of_File            : 1;
@@ -329,10 +330,19 @@ class Parser final
             virtual POV_ARRAY* Clone() const override;
         };
 
-        struct POV_PARAM final
+        /// A macro parameter that refers to a value of the caller's.
+        ///
+        /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
+        struct POV_PARAM final : public Assignable
         {
             TokenId *NumberPtr;
             void **DataPtr;
+            SYM_ENTRY *entry;                           ///< Symbol table entry these lead into, if any.
+            POV_ARRAY *array;                           ///< Array these lead into, if any.
+            std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
+            explicit POV_PARAM(const Token_Struct& token);
+            virtual ~POV_PARAM() override;
+            virtual POV_PARAM* Clone() const override { POV_PARSER_PANIC(); return nullptr; }
         };
 
         struct DATA_FILE final : public Assignable
