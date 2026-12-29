@@ -767,11 +767,15 @@ int ProcessOptions::Parse_INI_Specification(const char *filespec, char *&filenam
     // if there is a section string, the filename ends at the section beginning
     else
     {
-        const char *sectionend = strchr(filespec, ']');
+        // (the filename may have a `]` of its own)
+        const char *sectionend = strchr(sectionpos, ']');
 
         // if there was no section end, this file specification is invalid
         if (sectionend == nullptr)
+        {
+            ParseError("Invalid INI file name '%s': a section name must be given as 'file.ini[section]'.", filespec);
             return kParamErr;
+        }
         // if there valid section specification, use it
         else
         {

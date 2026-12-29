@@ -706,6 +706,22 @@ BOOST_AUTO_TEST_SUITE( Options )
 
         BOOST_AUTO_TEST_CASE( Sections )
         {
+            // the section name ends at the first `]` after the `[`; the file name may have one of its own
+            Parsed bracket("x]y.ini[small]");
+            BOOST_REQUIRE_EQUAL(bracket.Opened().size(), 1u);
+            BOOST_CHECK_EQUAL(bracket.Opened()[0], "x]y.ini");
+            for (const char *spec : { "test.ini]small[", "test.ini][", "][", "test.ini[small", "[" })
+            {
+                BOOST_TEST_CONTEXT( "name: " << spec )
+                {
+                    Parsed bad = Parsed::IniFile("Width=100\n", spec);
+                    BOOST_CHECK(!bad.Ok());
+                    BOOST_CHECK(bad.Opened().empty());
+                    BOOST_REQUIRE(!bad.Messages().empty());
+                    BOOST_CHECK(bad.Messages()[0].find(spec) != std::string::npos);
+                }
+            }
+
             const char *content =
                 "Width=100\n"
                 "[small]\n"
