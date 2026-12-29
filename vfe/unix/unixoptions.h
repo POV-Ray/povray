@@ -137,6 +137,7 @@ namespace vfePlatform
          */
         enum FileIO {IO_UNSET, IO_NONE, IO_READONLY, IO_RESTRICTED, IO_UNKNOWN};
         enum ShellOut {SHL_UNSET, SHL_ALLOWED, SHL_FORBIDDEN, SHL_UNKNOWN};
+        enum SettingsAccess {SET_UNSET, SET_PROTECTED, SET_WRITABLE};
 
         /// permission path for IO restrictions settings
         struct UnixPath
@@ -345,6 +346,7 @@ namespace vfePlatform
         std::string  m_userini, m_userini_old; // user ini filename
         FileIO  m_file_io;
         ShellOut m_shellout;
+        SettingsAccess m_settings_access; // whether POV-Ray may write to settings files; as set by the system file, then as in force
         std::list<UnixPath> m_permitted_paths;
         std::list<Conf_Option> m_custom_conf_options;
         std::list<Option_Info> m_user_options;

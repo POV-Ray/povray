@@ -247,6 +247,15 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
   m_RenderWidth = m_RenderHeight = 0;
   ClearOptions();
 
+  // the files read for an earlier render are no longer in use
+  for (std::vector<SettingsFile>::iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); )
+  {
+    if (i->permanent)
+      ++i;
+    else
+      i = m_SettingsFiles.erase (i);
+  }
+
   if ((err = POVMSObject_New (&obj, kPOVObjectClass_RenderOptions)) != kNoErr)
     return (m_LastError = vfeFailedToInitObject) ;
 
@@ -548,21 +557,21 @@ int vfeSession::StartRender()
   if (m_OptionsSet == false)
     return (m_LastError = vfeRenderOptionsNotSet);
 
-  if (m_RenderOptions.m_Options.Exist(kPOVAttrib_CreateIni))
-  {
-    // we deliberately do this twice - once here and once in SetOptions
-    POVMSUCS2String fn = m_RenderOptions.m_Options.TryGetUCS2String(kPOVAttrib_CreateIni, "");
-    if (fn.empty() == false)
-    {
-      vfeProcessRenderOptions options(this);
-      POVMSObject obj = *m_RenderOptions.GetOptions();
-      if (options.WriteFile (UCS2toSysString(fn).c_str(), &obj) != kNoErr)
-        return (m_LastError = vfeFailedToWriteINI);
-    }
-  }
-
   try
   {
+    if (m_RenderOptions.m_Options.Exist(kPOVAttrib_CreateIni))
+    {
+      // we deliberately do this twice - once here and once in SetOptions
+      POVMSUCS2String fn = m_RenderOptions.m_Options.TryGetUCS2String(kPOVAttrib_CreateIni, "");
+      if (fn.empty() == false)
+      {
+        vfeProcessRenderOptions options(this);
+        POVMSObject obj = *m_RenderOptions.GetOptions();
+        if (options.WriteFile (UCS2toSysString(fn).c_str(), &obj) != kNoErr)
+          return (m_LastError = vfeFailedToWriteINI);
+      }
+    }
+
     if (!m_Frontend->Start (m_RenderOptions.m_Options))
       return (m_LastError = vfeFailedToSendRenderStart) ;
   }

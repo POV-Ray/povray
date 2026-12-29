@@ -49,6 +49,7 @@
 #include <boost/format.hpp>
 
 #include "base/fileinputoutput.h"
+#include "base/builtinfiles.h"
 #include "base/filesystem.h"
 #include "base/povassert.h"
 #include "base/textstream.h"
@@ -550,7 +551,12 @@ int vfeProcessRenderOptions::ProcessUnknownString(char *String, POVMSObjectPtr O
 
 ITextStream *vfeProcessRenderOptions::OpenFileForRead(const char *Name, POVMSObjectPtr Obj)
 {
-  return (ProcessRenderOptions::OpenFileForRead (Name, Obj)) ;
+  ITextStream *file = ProcessRenderOptions::OpenFileForRead (Name, Obj);
+
+  // from here on nothing is written to it; one held in memory, such as `<builtin>/benchmark.ini`, is no file
+  if ((file != nullptr) && !IsBuiltinFilePath (file->name()))
+    m_Session->AddSettingsFile (UCS2toSysString (file->name()), false);
+  return file;
 }
 
 OTextStream *vfeProcessRenderOptions::OpenFileForWrite(const char *Name, POVMSObjectPtr Obj)
@@ -676,7 +682,7 @@ bool VirtualFrontEnd::Start(POVMS_Object& opts)
   // to it now rather than failing when the display is created. this applies with
   // the display off too, since the buffer is written then as well.
   UCS2String sharedBufferName = opts.TryGetUCS2String(kPOVAttrib_SharedMemory, "");
-  if (!sharedBufferName.empty() && m_Session->TestAccessAllowed(sharedBufferName, true) == false)
+  if (!sharedBufferName.empty() && m_Session->TestWriteAllowed(sharedBufferName, POV_File_Unknown) == false)
   {
     string str ("IO Restrictions prohibit write access to '") ;
     str += UCS2toSysString(sharedBufferName);
@@ -749,7 +755,7 @@ bool VirtualFrontEnd::Start(POVMS_Object& opts)
 
       // test access permission now to avoid surprise later after waiting for
       // the render to complete.
-      if (imageProcessing->OutputIsStdout() == false && imageProcessing->OutputIsStderr() == false && m_Session->TestAccessAllowed(filename, true) == false)
+      if (imageProcessing->OutputIsStdout() == false && imageProcessing->OutputIsStderr() == false && m_Session->TestWriteAllowed(filename, POV_File_Unknown) == false)
       {
         string str ("IO Restrictions prohibit write access to '") ;
         str += UCS2toSysString(filename);
@@ -1050,7 +1056,7 @@ State VirtualFrontEnd::Process()
 
               // test access permission now to avoid surprise later after waiting for
               // the render to complete.
-              if (m_Session->TestAccessAllowed(filename, true) == false)
+              if (m_Session->TestWriteAllowed(filename, POV_File_Unknown) == false)
               {
                 string str ("IO Restrictions prohibit write access to '");
                 str += UCS2toSysString(filename);
@@ -1506,7 +1512,7 @@ int Allow_File_Write (const UCS2 *Filename, const unsigned int FileType)
 {
   if (strcmp(UCS2toSysString(Filename).c_str(), "stdout") == 0 || strcmp(UCS2toSysString(Filename).c_str(), "stderr") == 0)
     return true;
-  return (vfeSession::GetSessionFromThreadID()->TestAccessAllowed(Filename, true));
+  return (vfeSession::GetSessionFromThreadID()->TestWriteAllowed(Filename, FileType));
 }
 
 int Allow_File_Read (const UCS2 *Filename, const unsigned int FileType)

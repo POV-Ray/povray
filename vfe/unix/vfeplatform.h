@@ -108,6 +108,9 @@ namespace vfePlatform
             std::shared_ptr<UnixOptionsProcessor> GetUnixOptions(void) { return m_OptionsProc; }
 
         protected:
+            virtual void GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const override;
+            virtual std::string GetFileIdentity(const std::string& name) const override;
+
             virtual void WorkerThreadStartup() override;
             virtual void WorkerThreadShutdown() override;
 

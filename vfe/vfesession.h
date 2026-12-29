@@ -1011,6 +1011,30 @@ namespace vfe
       // implementation in vfe/win/vfeplatform.cpp).
       virtual bool TestAccessAllowed(const Path& file, bool isWrite) const { return true; }
 
+      // To be asked before anything is written to, created or deleted under a
+      // name that a scene or an option gives. Returns what TestAccessAllowed()
+      // says, except that a settings file is refused first by throwing a
+      // pov_base::Exception which says so: POV-Ray does not change its own
+      // configuration. That applies on all platforms and whether or not the I/O
+      // restrictions are in use. A settings file is one whose name ends in .ini
+      // or .conf, or one that has been read for this render (AddSettingsFile()),
+      // by whatever name or link it is reached.
+      //
+      // The file type POV_File_Text_INI stands for the file that `Create_Ini`
+      // writes. It may be an INI file, but not povray.ini, a .conf file or a file
+      // that has been read for this render.
+      bool TestWriteAllowed(const UCS2String& file, unsigned int fileType) const;
+
+      // Adds a file to those that count as settings files whatever their names.
+      // One read by the platform code when the program starts is `permanent`; the
+      // others are forgotten at the next call of SetOptions().
+      void AddSettingsFile(const std::string& name, bool permanent);
+
+      // Switches the protection of settings files off or on again; it is on at
+      // first. This is for the platform code to call as the user's configuration
+      // says. It must not be left to a scene, an INI file or the command line.
+      void ProtectSettingsFiles(bool on) { m_ProtectSettingsFiles = on; }
+
       // Lists the names of the entries of a local directory, not including `.`
       // and `..`. A directory that does not exist is listed as empty. Returns
       // false if the platform cannot list directories, or if the directory exists
@@ -1143,6 +1167,16 @@ namespace vfe
     protected:
       // All of the following are internal to vfe.
       virtual int SetOptionsInternal (vfeRenderOptions& opts);
+
+      // Appends the names by which the system knows the file that would be opened
+      // under the given name: where links lead to, for instance. The file need not
+      // exist. TestWriteAllowed() looks at each of them. The default adds none.
+      virtual void GetFileAliases(const std::string& name, std::vector<std::string>& aliases) const { }
+
+      // Returns a text that is the same for all names of one file, hard links
+      // included, and different for different files; empty if there is no such file
+      // or if it isn't a regular one. The default always returns an empty text.
+      virtual std::string GetFileIdentity(const std::string& name) const { return std::string(); }
       virtual void SetFailed();
       virtual void SetSucceeded (bool ok);
       virtual void AdviseOutputFilename(const UCS2String& Filename);
@@ -1298,6 +1332,15 @@ namespace vfe
       IOPathVector m_ReadPaths;
       IOPathVector m_WritePaths;
       IOPathVector m_ExcludedPaths;
+
+      struct SettingsFile
+      {
+        std::string name;
+        std::string identity; // when it was read; an editor may have replaced the file since
+        bool permanent;
+      };
+      std::vector<SettingsFile> m_SettingsFiles;
+      bool m_ProtectSettingsFiles;
 
       VirtualFrontEnd *m_Frontend;
       State m_BackendState;
