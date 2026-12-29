@@ -79,8 +79,16 @@ namespace HDR
 
 typedef unsigned char RGBE[4]; // red, green, blue, exponent
 
+/// Order in which the pixels are stored in the file.
+struct Orientation
+{
+    bool byColumns;     ///< Scanlines are columns of the image, not rows.
+    bool reverseLines;  ///< First scanline is the bottom row or rightmost column.
+    bool reversePixels; ///< Scanlines run from right to left or from bottom to top.
+};
+
 void GetRGBE(RGBE rgbe, const Image *image, int col, int row, const GammaCurvePtr& gamma, DitherStrategy& dither);
-void SetRGBE(const unsigned char *scanline, Image *image, int row, int width, const GammaCurvePtr& gamma);
+void SetRGBE(const unsigned char *scanline, Image *image, int line, int length, const GammaCurvePtr& gamma, const Orientation& orientation);
 void ReadOldLine(unsigned char *scanline, int width, IStream *file);
 
 /*****************************************************************************
@@ -104,14 +112,20 @@ void GetRGBE(RGBE rgbe, const Image *image, int col, int row, const GammaCurvePt
     dh.SetError(col,row,linOff);
 }
 
-void SetRGBE(const unsigned char *scanline, Image *image, int row, int width, const GammaCurvePtr& gamma)
+void SetRGBE(const unsigned char *scanline, Image *image, int line, int length, const GammaCurvePtr& gamma, const Orientation& orientation)
 {
-    for(int i = 0; i < width; i++)
+    if(orientation.reverseLines)
+        line = (orientation.byColumns ? image->GetWidth() : image->GetHeight()) - 1 - line;
+
+    for(int i = 0; i < length; i++)
     {
+        int pixel = orientation.reversePixels ? length - 1 - i : i;
+        int x = orientation.byColumns ? line : pixel;
+        int y = orientation.byColumns ? pixel : line;
         RadianceHDRColour rgbeColour;
         for (int j = 0; j < 4; j ++)
             (*rgbeColour)[j] = scanline[j];
-        SetEncodedRGBValue(image, i, row, gamma, RGBColour(rgbeColour));
+        SetEncodedRGBValue(image, x, y, gamma, RGBColour(rgbeColour));
         scanline += 4;
     }
 }
@@ -160,8 +174,9 @@ Image *Read(IStream *file, const ImageReadOptions& options)
     unsigned char val;
     float e;
     float exposure = 1.0;
-    unsigned int width;
-    unsigned int height;
+    unsigned int width;     // length of a scanline (the height of the image if stored by columns)
+    unsigned int height;    // number of scanlines (the width of the image if stored by columns)
+    Orientation orientation;
     Image *image = nullptr;
     ImageDataType imagetype = options.itype;
 
@@ -195,13 +210,25 @@ Image *Read(IStream *file, const ImageReadOptions& options)
     if(sscanf(line, "%2[+-XY] %u %2[+-XY] %u\n", s1, &height, s2, &width) != 4)
         throw POV_EXCEPTION(kFileDataErr, "Bad HDR file header");
 
+    // The first axis is that from one scanline to the next, the second is that along a scanline. The usual order, from top
+    // to bottom and from left to right, is `-Y height +X width`.
+    orientation.byColumns = (s1[1] == 'X');
+    if(((s1[0] != '+') && (s1[0] != '-')) || ((s2[0] != '+') && (s2[0] != '-')) ||
+       (s1[1] != (orientation.byColumns ? 'X' : 'Y')) || (s2[1] != (orientation.byColumns ? 'Y' : 'X')))
+        throw POV_EXCEPTION(kFileDataErr, "Bad HDR file header");
+    orientation.reverseLines  = (s1[0] == (orientation.byColumns ? '-' : '+'));
+    orientation.reversePixels = (s2[0] == (orientation.byColumns ? '+' : '-'));
+
     if(imagetype == ImageDataType::Undefined)
         imagetype = ImageDataType::RGBFT_Float; // TODO - A dedicated RGB_Float container would be more space efficient.
 
     if((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (image has no pixels)");
 
-    image = Image::Create(width, height, imagetype);
+    if(orientation.byColumns)
+        image = Image::Create(height, width, imagetype);
+    else
+        image = Image::Create(width, height, imagetype);
     // NB: HDR files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
     std::unique_ptr<unsigned char[]> scanline(new unsigned char[4 * width]);
@@ -211,7 +238,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
         if((width < MINELEN) | (width > MAXELEN))
         {
             ReadOldLine(scanline.get(), width, file);
-            SetRGBE(scanline.get(), image, row, width, gamma);
+            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
             continue;
         }
 
@@ -223,7 +250,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
             file->UnRead_Byte(b);
 
             ReadOldLine(scanline.get(), width, file);
-            SetRGBE(scanline.get(), image, row, width, gamma);
+            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
             continue;
         }
 
@@ -239,7 +266,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
             scanline[3] = b;
 
             ReadOldLine(scanline.get() + 4, width - 1, file);
-            SetRGBE(scanline.get(), image, row, width, gamma);
+            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
             continue;
         }
 
@@ -283,7 +310,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
             }
         }
 
-        SetRGBE(scanline.get(), image, row, width, gamma);
+        SetRGBE(scanline.get(), image, row, width, gamma, orientation);
     }
 
     return image;
