@@ -124,20 +124,23 @@ bool vfeSession::TestWriteAllowed(const UCS2String& file, unsigned int fileType)
         throw POV_EXCEPTION (kCannotOpenFileErr, "POV-Ray does not write to INI or configuration files: '" + name + "'");
     }
 
-    if (FindSettingsFileInUse (name) != nullptr)
+    if (FindSettingsFileInUse (names) != nullptr)
       throw POV_EXCEPTION (kCannotOpenFileErr, "POV-Ray does not write to a file that it has read settings from: '" + name + "'");
   }
 
   return TestAccessAllowed (Path(file), true);
 }
 
-const vfeSession::SettingsFile *vfeSession::FindSettingsFileInUse(const std::string& name) const
+const vfeSession::SettingsFile *vfeSession::FindSettingsFileInUse(const std::vector<std::string>& names) const
 {
-  const std::string identity (GetFileIdentity (name));
-  if (!identity.empty())
-    for (std::vector<SettingsFile>::const_iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); ++i)
-      if ((identity == i->identity) || (identity == GetFileIdentity (i->name)))
-        return &*i;
+  for (std::vector<std::string>::const_iterator name = names.begin(); name != names.end(); ++name)
+  {
+    const std::string identity (GetFileIdentity (*name));
+    if (!identity.empty())
+      for (std::vector<SettingsFile>::const_iterator i = m_SettingsFiles.begin(); i != m_SettingsFiles.end(); ++i)
+        if ((identity == i->identity) || (identity == GetFileIdentity (i->name)))
+          return &*i;
+  }
   return nullptr;
 }
 
@@ -145,8 +148,11 @@ bool vfeSession::CreateIniNamesFileInUse(const UCS2String& file) const
 {
   if (!m_ProtectSettingsFiles)
     return false;
+  const std::string name (UCS2toASCIIString (file));
+  std::vector<std::string> names (1, name);
+  GetFileAliases (name, names);
   // (the permanent ones are the povray.conf files)
-  const SettingsFile *inUse = FindSettingsFileInUse (UCS2toASCIIString (file));
+  const SettingsFile *inUse = FindSettingsFileInUse (names);
   return (inUse != nullptr) && !inUse->permanent;
 }
 

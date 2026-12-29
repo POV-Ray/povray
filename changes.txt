@@ -299,7 +299,8 @@ Changed Behaviour
     `.ini` or `.conf`, in upper or lower case, nor to any file that settings
     have been read from. `Create_Ini` still writes an INI file, but not one
     named `povray.ini`. If it names an INI file that is in use for the render,
-    a `povray.ini` included, that file is left as it is, with a warning.
+    a `povray.ini` included, that file is left as it is, with a warning. On
+    Windows, the data streams of a file, as in `case.ini:x`, count as the file.
 
     On Unix, the new section `[Settings Files]` in `povray.conf` can lift
     this. A shell-out command, where allowed, is not held back by it.
