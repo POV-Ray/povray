@@ -161,6 +161,11 @@ Changed Behaviour
     documented and as up to version 3.6. A command line that relies on the
     extension being there needs changing.
 
+  - POV-Ray for Windows: the About box no longer opens by itself every 14
+    days. It waited for a click, also in front of a render started from the
+    command line (`/RENDER`, `/EXIT`), which did not begin until somebody had
+    closed the box.
+
 New Features
 ------------
 
