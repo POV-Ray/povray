@@ -87,6 +87,13 @@ using namespace pov;
 
 #define ftrue(f) ((int)(fabs(f)>EPSILON))
 
+/// Convert an operand of a bitwise function to an integer, limiting it to what the integer type can hold.
+static inline POV_LONG ToBits(DBL value)
+{
+    const DBL limit = 9223372036854774784.0; // the largest double below 2^63
+    return static_cast<POV_LONG>(clip(value, -limit, limit));
+}
+
 
 /*****************************************************************************
 *
@@ -659,7 +666,7 @@ void Parser::Parse_Spline_Call(EXPRESS& Express, int *Terms)
 void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 {
     int i = 0;
-    int l1,l2;
+    POV_LONG l1,l2;
     DBL Val,Val2;
     Vector3d Vect,Vect2,Vect3;
     ObjectPtr Object;
@@ -798,7 +805,9 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 
                 case DIV_TOKEN:
                     Parse_Float_Param2(&Val,&Val2);
-                    Val=(DBL) ( (int)(Val/Val2) );
+                    if (Val2 == 0.0)
+                        Warning("Divide by zero.");
+                    Val = CutFraction(Val/Val2);
                     break;
 
                 case EXP_TOKEN:
@@ -833,7 +842,7 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                     break;
 
                 case INT_TOKEN:
-                    Val = (DBL) ((int) Parse_Float_Param());
+                    Val = CutFraction(Parse_Float_Param());
                     break;
 
                 case INSIDE_TOKEN:
@@ -858,10 +867,10 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 
                 case BITWISE_AND_TOKEN:
                     Parse_Paren_Begin();
-                    l1 = (int)Parse_Float();
+                    l1 = ToBits(Parse_Float());
                     EXPECT
                         CASE(COMMA_TOKEN)
-                            l2 = (int)Parse_Float();
+                            l2 = ToBits(Parse_Float());
                             l1 &= l2;
                         END_CASE
 
@@ -876,10 +885,10 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 
                 case BITWISE_XOR_TOKEN:
                     Parse_Paren_Begin();
-                    l1 = (int)Parse_Float();
+                    l1 = ToBits(Parse_Float());
                     EXPECT
                         CASE(COMMA_TOKEN)
-                            l2 = (int)Parse_Float();
+                            l2 = ToBits(Parse_Float());
                             l1 ^= l2;
                         END_CASE
 
@@ -894,10 +903,10 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 
                 case BITWISE_OR_TOKEN:
                     Parse_Paren_Begin();
-                    l1 = (int)Parse_Float();
+                    l1 = ToBits(Parse_Float());
                     EXPECT
                         CASE(COMMA_TOKEN)
-                            l2 = (int)Parse_Float();
+                            l2 = ToBits(Parse_Float());
                             l1 |= l2;
                         END_CASE
 
@@ -975,6 +984,8 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 
                 case MOD_TOKEN:
                     Parse_Float_Param2(&Val,&Val2);
+                    if (Val2 == 0.0)
+                        Warning("Divide by zero.");
                     Val = fmod(Val,Val2);
                     break;
 

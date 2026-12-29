@@ -532,7 +532,7 @@ const unsigned int POVFPU_Sys2TableSize = 4;
 
 SYS_MATH_RETURN math_int(SYS_MATH_PARAM i)
 {
-    return (SYS_MATH_RETURN)((int)(i));
+    return (SYS_MATH_RETURN)(CutFraction(i));
 }
 
 
@@ -564,7 +564,7 @@ SYS_MATH_RETURN math_int(SYS_MATH_PARAM i)
 
 SYS_MATH_RETURN math_div(SYS_MATH_PARAM i1, SYS_MATH_PARAM i2)
 {
-    return (SYS_MATH_RETURN)((int)(i1/i2));
+    return (SYS_MATH_RETURN)(CutFraction(i1/i2));
 }
 
 
