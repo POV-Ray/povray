@@ -108,17 +108,10 @@ const int OK_V     = 128;
 bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadData *Thread)
 {
     Vector3d P, D, IPoint;
-    Vector2d low_vect, hi_vect, uv;
-    BasicRay New_Ray;
-    DBL XRayMin, XRayMax, YRayMin, YRayMax, ZRayMin, ZRayMax, TPotRes, TLen;
-    DBL Depth1, Depth2, temp, Len, TResult = HUGE_VAL;
-    DBL low, hi;
-    int MaxPrecompX, MaxPrecompY, MaxPrecompZ;
-    int split, i = 0, Side1, Side2;
-    int parX, parY;
-    DBL Intervals_Low[2][32];
-    DBL Intervals_Hi[2][32];
-    int SectorNum[32];
+    Vector2d uv;
+    DBL Depth1, Depth2, TResult;
+    int Side1, Side2;
+    bool Found = false;
 
     Thread->Stats()[Ray_Par_Bound_Tests]++;
 
@@ -144,6 +137,98 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
 
     if ((Depth1 += 4 * accuracy) > Depth2)
         return false;
+
+    TResult = Find_Nearest(P, D, Depth1, Depth2, uv, Thread);
+
+    if (TResult < Depth2)
+        Thread->Stats()[Ray_Parametric_Tests_Succeeded]++;
+
+    while (TResult < Depth2)
+    {
+        IPoint = ray.Direction * TResult;
+        IPoint += ray.Origin;
+
+        if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
+        {
+            /*
+              compute_param_normal( Par, UResult, VResult , &N);
+              push_normal_entry( TResult ,IPoint, N, reinterpret_cast<ObjectPtr>(Object), Depth_Stack);
+            */
+            Depth_Stack->push(Intersection(TResult, IPoint, uv, this));
+
+            Found = true;
+        }
+
+        if (!MayBeIgnored(TResult))
+            break;
+
+        // The caller may ignore an intersection this close to the start of the ray, and then needs the next one. (It can also
+        // be behind the start, as a spherical container reports where the ray would have entered it, even if that is behind.)
+        // But the ray may have started on this very surface, and stay so close to it for a while that the search meets it
+        // again and again, each time about as far ahead as the smallest patches are large. (They are smaller than the accuracy
+        // either along the ray, or in u and v, which is up to max_gradient times as much in the space of the surface.) So pass
+        // over whatever turns up that close to where the search starts.
+        const DBL Reach = 4 * accuracy * max(1.0, max_gradient / D.length());
+
+        TResult = HUGE_VAL;
+        for (Depth1 = SMALL_TOLERANCE; Depth1 < Depth2; Depth1 *= 2)
+        {
+            const DBL Next = Find_Nearest(P, D, Depth1, Depth2, uv, Thread);
+            if (Next > Depth1 + Reach)
+            {
+                TResult = Next;
+                break;
+            }
+        }
+    }
+
+    return Found;
+}
+
+
+/*****************************************************************************
+ *
+ * FUNCTION
+ *
+ *   Find_Nearest
+ *
+ * INPUT
+ *
+ *   P, D           - Ray in the space of the parametric surface
+ *   Depth1, Depth2 - Part of the ray to look at
+ *
+ * OUTPUT
+ *
+ *   uv             - Parameters of the point found
+ *
+ * RETURNS
+ *
+ *   DBL - Depth of the nearest intersection beyond Depth1, or HUGE_VAL if there is none
+ *
+ * AUTHOR
+ *
+ * DESCRIPTION
+ *
+ *   -
+ *
+ * CHANGES
+ *
+ *   -
+ *
+ ******************************************************************************/
+
+DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, Vector2d& uv, TraceThreadData *Thread) const
+{
+    Vector2d low_vect, hi_vect;
+    DBL XRayMin, XRayMax, YRayMin, YRayMax, ZRayMin, ZRayMax, TPotRes, TLen;
+    DBL temp, Len, TResult = HUGE_VAL;
+    DBL low, hi;
+    int MaxPrecompX, MaxPrecompY, MaxPrecompZ;
+    int split, i = 0;
+    int parX, parY;
+    DBL Intervals_Low[2][32];
+    DBL Intervals_Hi[2][32];
+    int SectorNum[32];
 
     GenericScalarFunctionInstance fn0(Function[0], Thread);
     GenericScalarFunctionInstance fn1(Function[1], Thread);
@@ -372,25 +457,7 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
         }
     }
 
-    if (TResult < Depth2)
-    {
-        Thread->Stats()[Ray_Parametric_Tests_Succeeded]++;
-        IPoint = ray.Direction * TResult;
-        IPoint += ray.Origin;
-
-        if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
-        {
-            /*
-              compute_param_normal( Par, UResult, VResult , &N);
-              push_normal_entry( TResult ,IPoint, N, reinterpret_cast<ObjectPtr>(Object), Depth_Stack);
-            */
-            Depth_Stack->push(Intersection(TResult, IPoint, uv, this));
-
-            return true;
-        }
-    }
-
-    return false;
+    return TResult;
 }
 /* 0 */
 

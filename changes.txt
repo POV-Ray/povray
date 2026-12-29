@@ -599,6 +599,14 @@ Miscellaneous:
     radius 4 around it, as many of those made with `exp`, `ln` or `reciprocal`
     do, was full of tiny holes where that sphere cuts it off.
 
+  - A `parametric` object let light through in the same way if its `accuracy`
+    was small. With a spherical container (`contained_by { sphere { ... } }`)
+    it did so with any `accuracy`: a ray that started inside the container,
+    such as a shadow ray or a reflected ray from the surface itself, found the
+    parts of the surface behind its start first, and then passed through
+    everything in front of it. Much of the shadow that such a surface casts on
+    itself was missing. It is there now.
+
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
     source, cast its shadow only when the shadow cache happened to hold that

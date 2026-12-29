@@ -73,6 +73,7 @@
 #include "core/shape/isosurface.h"
 #include "core/shape/lathe.h"
 #include "core/shape/mesh.h"
+#include "core/shape/parametric.h"
 #include "core/shape/sor.h"
 #include "core/shape/superellipsoid.h"
 #include "core/support/imageutil.h"
@@ -321,6 +322,8 @@ double AlwaysInside(const std::vector<double>&)             { return -1.0; }
 double ThinLayers(const std::vector<double>& p)             { return std::sin(p[0] * 1e5); }
 double Layers(const std::vector<double>& p)                 { return std::sin(p[0] * 1e4); }
 
+double V(const std::vector<double>& p)                      { return p[1]; }
+
 /// How exactly the shapes made from functions look for the surface. Within a few times this distance of its start they
 /// take a ray to lie on the surface, so with the default, 0.001, they never report an intersection that is too close.
 const double kFineAccuracy = 0.00001;
@@ -338,6 +341,39 @@ Shape MakeIsosurface(NativeFunction::Code code, double boxSize, int maxTrace)
     isosurface->accuracy = kFineAccuracy;
     isosurface->max_trace = maxTrace;
     isosurface->Compute_BBox();
+    return shape;
+}
+
+/// An open cylinder of radius 1 around the z axis.
+/// @param ballRadius   the size of the ball that contains it, or 0 for a box
+/// @param steepness    how fast the surface runs around the axis with its first parameter
+Shape MakeParametric(double ballRadius, double accuracy, double maxGradient = 1.0, double steepness = 1.0)
+{
+    Parametric *parametric = new Parametric();
+    Shape shape(parametric);
+    if (ballRadius > 0.0)
+    {
+        std::shared_ptr<ContainedBySphere> ball(new ContainedBySphere());
+        ball->radius = ballRadius;
+        parametric->container = ball;
+    }
+    else
+    {
+        std::shared_ptr<ContainedByBox> box(new ContainedByBox());
+        box->corner1 = Vector3d(-1.5);
+        box->corner2 = Vector3d(1.5);
+        parametric->container = box;
+    }
+    parametric->Function[0] = new NativeFunction([steepness](const std::vector<double>& p) { return std::cos(steepness * p[0]); });
+    parametric->Function[1] = new NativeFunction([steepness](const std::vector<double>& p) { return std::sin(steepness * p[0]); });
+    parametric->Function[2] = new NativeFunction(V);
+    parametric->umin = -1.0 / steepness; // (once around, but without a seam where the test rays pass)
+    parametric->umax = (2.0 * M_PI - 1.0) / steepness;
+    parametric->vmin = -1.0;
+    parametric->vmax = 1.0;
+    parametric->accuracy = accuracy;
+    parametric->max_gradient = maxGradient;
+    parametric->Compute_BBox();
     return shape;
 }
 
@@ -724,6 +760,172 @@ BOOST_AUTO_TEST_CASE( IsosurfaceOfThinLayers )
     const std::vector<double> depths = ReportedDepths(*thinLayers, Vector3d(-0.5, 0.0, 0.0), Vector3d(1.0, 0.0, 0.0), *world.thread);
     BOOST_CHECK_GE(depths.size(), 1);
     BOOST_CHECK_LE(depths.size(), 1 + ISOSURFACE_MAXTRACE);
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurface )
+{
+    for (double ballRadius : { 0.0, 1.5 })
+    {
+        BOOST_TEST_CONTEXT("contained by a " << (ballRadius > 0.0 ? "sphere" : "box"))
+        {
+            // It takes a wall within four times the accuracy as the one that the ray starts on.
+            CheckWalls([ballRadius](World&) { return MakeParametric(ballRadius, kFineAccuracy); },
+            {
+                { "in and out through the surface", Vector3d(-1.0, 0.0, 0.3), Vector3d(1.0, 0.0, 0.3) }
+            }, Precision(4.0 * kFineAccuracy, 2.0 * kFineAccuracy));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceOfDefaultAccuracy )
+{
+    // At this accuracy a wall may be found up to about 50 times the accuracy before its place, the more so the larger max_gradient
+    // is. So these checks only ask which wall it is, and allow for a few rays that miss it (near the points where the surface is
+    // parallel to an axis).
+    const double accuracy = 0.001;
+
+    for (double ballRadius : { 0.0, 1.5 })
+    {
+        for (double scale : { 1.0, 0.02, 20.0 })
+        {
+            for (double maxGradient : { 1.0, 4.0 })
+            {
+                World world;
+                Shape shape(MakeParametric(ballRadius, accuracy, maxGradient));
+                TRANSFORM transform;
+                Compute_Scaling_Transform(&transform, Vector3d(scale));
+                Scale_Object(shape.get(), Vector3d(scale), &transform);
+
+                // Where a ray that starts inside a ball meets the ball behind it, the search starts there. So a wall that is close
+                // to the start of the ray may be found behind the start, and is then taken as the one that the ray starts on.
+                const std::vector<double> distances = (ballRadius > 0.0 ? std::vector<double>{ 100.0, 200.0, 400.0 }
+                                                                        : std::vector<double>{ 12.0, 16.0, 24.0, 48.0, 100.0 });
+                const double unit = accuracy * std::max(1.0, scale);
+                int missed = 0, passed = 0;
+                for (int i = 0; i < 40; i++)
+                {
+                    const double u = 0.3 + 0.137 * i, v = -0.6 + 0.03 * i, slant = 0.02 * i; // up to 45 degrees
+                    const Vector3d normal(std::cos(u), std::sin(u), 0.0), along(-0.6 * std::sin(u), 0.6 * std::cos(u), 0.8);
+                    const Vector3d wall = Vector3d(std::cos(u), std::sin(u), v) * scale;
+                    const Vector3d inwards = along * std::sin(slant) - normal * std::cos(slant);
+
+                    // A ray that starts outside, not far from the wall, must find it and not only the opposite one.
+                    for (double distance : distances)
+                    {
+                        const std::vector<double> depths = ReportedDepths(*shape, wall - inwards * (distance * unit), inwards, *world.thread);
+                        if (FirstBeyond(SMALL_TOLERANCE, depths) > (distance + 10.0) * unit)
+                            missed++;
+                    }
+
+                    // A ray that goes on from where another one met the wall must find the opposite wall (unless it leaves at the open end).
+                    const Vector3d eye = wall - inwards * (0.5 * scale);
+                    const Vector3d seen = eye + inwards * FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, eye, inwards, *world.thread));
+                    const double across = 2.0 * std::cos(slant) / (1.0 - Sqr(0.8 * std::sin(slant)));
+                    if (std::fabs(v + 0.8 * std::sin(slant) * across) < 0.9 &&
+                        FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, seen, inwards, *world.thread)) > (across + 0.1) * scale)
+                        passed++;
+                }
+                BOOST_TEST_CONTEXT("contained by a " << (ballRadius > 0.0 ? "sphere" : "box") << ", scaled by " << scale << ", max_gradient " << maxGradient)
+                {
+                    BOOST_CHECK_MESSAGE(missed <= 2 * distances.size(), missed << " of " << 40 * distances.size() << " rays miss a wall not far ahead of them");
+                    BOOST_CHECK_MESSAGE(passed == 0, passed << " rays from one wall pass through the opposite one");
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceOfSteepFunctions )
+{
+    // The steeper the functions, the larger the smallest patches of the surface that the search looks at, and the farther away
+    // from its start it takes what it finds for the surface that the ray starts on. The opposite wall must not be taken for that.
+    for (double scale : { 1.0, 0.02, 20.0 })
+    {
+        for (double steepness : { 5.0, 20.0 })
+        {
+            World world;
+            Shape shape(MakeParametric(1.5, 0.001, steepness, steepness));
+            TRANSFORM transform;
+            Compute_Scaling_Transform(&transform, Vector3d(scale));
+            Scale_Object(shape.get(), Vector3d(scale), &transform);
+
+            int passed = 0;
+            for (int i = 0; i < 100; i++)
+            {
+                const double u = 0.3 + 0.0548 * i, slant = 0.008 * i; // up to 45 degrees
+                const Vector3d normal(std::cos(u), std::sin(u), 0.0), along(-std::sin(u), std::cos(u), 0.0);
+                const Vector3d inwards = along * std::sin(slant) - normal * std::cos(slant);
+                if (FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, normal * scale, inwards, *world.thread)) == HUGE_VAL)
+                    passed++;
+            }
+            BOOST_CHECK_MESSAGE(passed == 0, passed << " of 100 rays from one wall pass through the opposite one, scaled by " << scale << ", steepness " << steepness);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceReflectingRays )
+{
+    // The surface is round, so a ray that it reflects must not meet it again.
+    struct { double ballRadius, scale, steepness; } const cases[] =
+    {
+        { 0.0, 1.0, 1.0 }, { 0.0, 0.02, 1.0 },
+        { 1.5, 1.0, 1.0 }, { 1.5, 0.02, 1.0 }, { 1.5, 1.0, 20.0 } // (steep functions need the second search, which a box can do without)
+    };
+    for (const auto& c : cases)
+    {
+        World world;
+        Shape shape(MakeParametric(c.ballRadius, 0.001, c.steepness, c.steepness));
+        TRANSFORM transform;
+        Compute_Scaling_Transform(&transform, Vector3d(c.scale));
+        Scale_Object(shape.get(), Vector3d(c.scale), &transform);
+
+        int metAgain = 0;
+        for (int i = 0; i < 400; i++)
+        {
+            const double u = 0.3 + 0.0137 * i, v = -0.6 + 0.003 * i, slant = 1.3 * i / 400; // up to 75 degrees
+            const Vector3d normal(std::cos(u), std::sin(u), 0.0), along(-0.96 * std::sin(u), 0.96 * std::cos(u), 0.28);
+            const Vector3d inwards = along * std::sin(slant) - normal * std::cos(slant);
+            const Vector3d outwards = along * std::sin(slant) + normal * std::cos(slant);
+            const Vector3d eye = Vector3d(std::cos(u), std::sin(u), v) * c.scale - inwards * (0.5 * c.scale);
+            const double seen = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, eye, inwards, *world.thread));
+            if (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*shape, eye + inwards * seen, outwards, *world.thread)) < HUGE_VAL)
+                metAgain++;
+        }
+        BOOST_TEST_CONTEXT("contained by a " << (c.ballRadius > 0.0 ? "sphere" : "box") << ", scaled by " << c.scale << ", steepness " << c.steepness)
+            BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " of 400 reflected rays meet the surface again");
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceLeftByRays )
+{
+    // The rays start on the surface and leave it at a small angle, so there is nothing to find. In the smaller container they also
+    // leave the container soon.
+    for (double ballRadius : { 1.002, 1.5 })
+    {
+        for (double scale : { 1.0, 0.02, 20.0 })
+        {
+            for (double steepness : { 1.0, 20.0 })
+            {
+                World world;
+                Shape shape(MakeParametric(ballRadius, 0.001, steepness, steepness));
+                TRANSFORM transform;
+                Compute_Scaling_Transform(&transform, Vector3d(scale));
+                Scale_Object(shape.get(), Vector3d(scale), &transform);
+
+                int metAgain = 0;
+                for (int i = 0; i < 400; i++)
+                {
+                    const double u = 0.3 + 0.0137 * i, angle = 0.02 + 0.0007 * i;
+                    const Vector3d normal(std::cos(u), std::sin(u), 0.0), along(-std::sin(u), std::cos(u), 0.0);
+                    const Vector3d leaving = along * std::cos(angle) + normal * std::sin(angle);
+                    if (FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*shape, normal * scale, leaving, *world.thread)) < HUGE_VAL)
+                        metAgain++;
+                }
+                BOOST_TEST_CONTEXT("contained by a sphere of radius " << ballRadius << ", scaled by " << scale << ", steepness " << steepness)
+                    BOOST_CHECK_MESSAGE(metAgain <= 4, metAgain << " of 400 rays that leave the surface meet it again");
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
