@@ -9212,6 +9212,8 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         lvalue.numberPtr = numberPtr;
         lvalue.dataPtr = dataPtr;
         lvalue.symEntry = Temp_Entry;
+        lvalue.array = ((Temp_Entry == nullptr) ? Token.array : nullptr);
+        lvalue.arrayIndex = Token.arrayIndex;
         lvalue.previous = Previous;
         lvalue.allowRedefine = allow_redefine;
         lvalue.optional = optional;
@@ -9398,9 +9400,22 @@ void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
     // freed here.
     Hold_Waiting_Token_Value();
 
-    TOKEN previous = *lvalue.numberPtr;
-    *lvalue.numberPtr = type;
-    Test_Redefine(previous, lvalue.numberPtr, *lvalue.dataPtr, lvalue.allowRedefine);
+    // (An array may have become a mixed array since; then its elements have types of their own.)
+    TOKEN *numberPtr = ((lvalue.array != nullptr) ? &(lvalue.array->ElementType(lvalue.arrayIndex)) : lvalue.numberPtr);
+    TOKEN previous = *numberPtr;
+
+    // All elements of an array have the same type, unless it is a mixed array. An element that is reached by `#read`, or
+    // through the parameter of a macro, can still be given a value of another type. The array then becomes a mixed array,
+    // so that the other elements keep their values and are not taken for values of the new type.
+    if ((lvalue.array != nullptr) && !lvalue.array->mixedType && lvalue.allowRedefine && (previous != type) && (previous != EMPTY_ARRAY_TOKEN))
+    {
+        lvalue.array->MakeMixed();
+        numberPtr = &(lvalue.array->ElementType(lvalue.arrayIndex));
+        previous = *numberPtr;
+    }
+
+    *numberPtr = type;
+    Test_Redefine(previous, numberPtr, *lvalue.dataPtr, lvalue.allowRedefine || ((lvalue.array != nullptr) && lvalue.array->mixedType));
     *lvalue.dataPtr = data;
 
     // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one.
@@ -9408,8 +9423,9 @@ void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
     {
         Token.Token_Id = Conversion_Util_Table[type];
         Token.Function_Id = type;
-        Token.NumberPtr = lvalue.numberPtr;
+        Token.NumberPtr = numberPtr;
         Token.Data = data;
+        Token.is_mixed_array_elem = Token.is_array_elem && lvalue.array->mixedType;
     }
 }
 
@@ -9436,6 +9452,7 @@ Parser::POV_PARAM *Parser::Create_Parameter ()
     New->DataPtr   = Token.DataPtr;
     New->entry     = Token.entry;
     New->array     = Token.array;
+    New->arrayIndex = Token.arrayIndex;
     Acquire_Entry_Reference (New->entry);
     if (New->array != nullptr)
         ++New->array->holders;
@@ -11679,6 +11696,15 @@ void Parser::POV_ARRAY::GrowTo(size_t delta)
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     POV_PARSER_ASSERT(delta > Sizes[0]);
     GrowBy(delta - Sizes[0]);
+}
+
+/// Gives each element a type of its own, so that they can have different ones from now on.
+void Parser::POV_ARRAY::MakeMixed()
+{
+    POV_PARSER_ASSERT(!mixedType);
+    for (size_t i = 0; i < DataPtrs.size(); ++i)
+        Types.append(1, ((DataPtrs[i] != nullptr) ? Type_ : IDENTIFIER_TOKEN));
+    mixedType = true;
 }
 
 void Parser::POV_ARRAY::Shrink()

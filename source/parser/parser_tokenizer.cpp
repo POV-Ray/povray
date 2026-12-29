@@ -1623,6 +1623,7 @@ void Parser::Read_Symbol()
 
                             Token.entry = nullptr;
                             Token.array = a;
+                            Token.arrayIndex = j;
                             Token.DataPtr = &(a->DataPtrs[j]);
                             Token.is_mixed_array_elem = a->mixedType;
                             Token.NumberPtr = &(a->ElementType(j));
@@ -1726,6 +1727,8 @@ void Parser::Read_Symbol()
                                 POV_FREE(dictIndex);
 
                             Par             = reinterpret_cast<POV_PARAM *>(Temp_Entry->Data);
+                            if (Par->array != nullptr) // it may have become a mixed array since
+                                Par->NumberPtr = &(Par->array->ElementType(Par->arrayIndex));
                             Token.Token_Id  = *(Par->NumberPtr);
                             Token.is_array_elem = false;
                             Token.is_mixed_array_elem = false;
@@ -1734,6 +1737,7 @@ void Parser::Read_Symbol()
                             Token.DataPtr   = Par->DataPtr;
                             Token.entry     = Par->entry;
                             Token.array     = Par->array;
+                            Token.arrayIndex = Par->arrayIndex;
                             if (*(Par->DataPtr) == nullptr)
                             {
                                 // The parameter refers to an array element that has been undefined since.
@@ -4267,7 +4271,7 @@ void Parser::Parse_Read()
             if (!End_File)
             {
                 Temp_Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,IDENTIFIER_TOKEN);
-                End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data));
+                End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data), nullptr);
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
@@ -4278,7 +4282,7 @@ void Parser::Parse_Read()
         CASE (STRING_ID_TOKEN)
             if (!End_File)
             {
-                End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr);
+                End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.array);
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
@@ -4293,7 +4297,7 @@ void Parser::Parse_Read()
                 case FLOAT_ID_TOKEN:
                     if (!End_File)
                     {
-                        End_File=Parse_Read_Value (User_File,Token.Function_Id,Token.NumberPtr,Token.DataPtr);
+                        End_File=Parse_Read_Value (User_File,Token.Function_Id,Token.NumberPtr,Token.DataPtr,Token.array);
                         Parse_Comma(); /* Scene file comma between 2 idents */
                     }
                     break;
@@ -4336,7 +4340,7 @@ void Parser::Parse_Read()
     POV_FREE(File_Id);
 }
 
-int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr)
+int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,POV_ARRAY *array)
 {
     pov_base::ITextStream *Temp;
     bool Temp_R_Flag;
@@ -4344,6 +4348,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
     int End_File=false;
     int i;
     EXPRESS Express;
+    const LValue target = { NumberPtr, DataPtr, Previous, nullptr, array, Token.arrayIndex, true, false };
 
     Temp = Input_File->In_File;
     Temp_R_Flag = Input_File->R_Flag;
@@ -4359,10 +4364,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
             CASE3 (PLUS_TOKEN,DASH_TOKEN,FLOAT_FUNCT_TOKEN)
                 UNGET
                 Val=Parse_Signed_Float();
-                *NumberPtr = FLOAT_ID_TOKEN;
-                Test_Redefine(Previous,NumberPtr,*DataPtr);
-                *DataPtr   = reinterpret_cast<void *>(Create_Float());
-                *(reinterpret_cast<DBL *>(*DataPtr)) = Val;
+                Assign_LValue(target, FLOAT_ID_TOKEN, reinterpret_cast<void *>(new DBL(Val)));
                 Parse_Comma(); /* data file comma between 2 data items  */
             END_CASE
 
@@ -4399,28 +4401,20 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
                 switch(i)
                 {
                     case 1:
-                        *NumberPtr = UV_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(new Vector2d(Express));
+                        Assign_LValue(target, UV_ID_TOKEN, reinterpret_cast<void *>(new Vector2d(Express)));
                         break;
 
                     case 2:
-                        *NumberPtr = VECTOR_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(new Vector3d(Express));
+                        Assign_LValue(target, VECTOR_ID_TOKEN, reinterpret_cast<void *>(new Vector3d(Express)));
                         break;
 
                     case 3:
-                        *NumberPtr = VECTOR_4D_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(Create_Vector_4D());
+                        Assign_LValue(target, VECTOR_4D_ID_TOKEN, reinterpret_cast<void *>(Create_Vector_4D()));
                         Assign_Vector_4D(reinterpret_cast<DBL *>(*DataPtr), Express);
                         break;
 
                     case 4:
-                        *NumberPtr    = COLOUR_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr      = reinterpret_cast<void *>(Create_Colour());
+                        Assign_LValue(target, COLOUR_ID_TOKEN, reinterpret_cast<void *>(Create_Colour()));
                         (*reinterpret_cast<RGBFTColour *>(*DataPtr)).Set(Express, 5); /* NK fix assign_colour bug */
                         break;
                 }
@@ -4429,9 +4423,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
             END_CASE
 
             CASE(STRING_LITERAL_TOKEN)
-                *NumberPtr = STRING_ID_TOKEN;
-                Test_Redefine(Previous,NumberPtr,*DataPtr);
-                *DataPtr   = String_Literal_To_UCS2(Token.Token_String, false);
+                Assign_LValue(target, STRING_ID_TOKEN, String_Literal_To_UCS2(Token.Token_String, false));
                 Parse_Comma(); // data file comma between 2 data items
             END_CASE
 

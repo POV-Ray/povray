@@ -325,6 +325,7 @@ class Parser : public SceneTask
             SYM_TABLE *table;                               ///< table or dictionary the token references an element of
             SYM_ENTRY *entry;                               ///< symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none)
             POV_ARRAY *array;                               ///< array that DataPtr and NumberPtr lead into (`nullptr` if none)
+            size_t arrayIndex;                              ///< which of the array's elements they lead to
             SYM_ENTRY *heldEntry;                           ///< kept from being freed while the token waits to be read again, and is in use
             POV_ARRAY *heldArray;                           ///< likewise
             bool is_array_elem          : 1;                ///< true if token is actually an array element reference
@@ -339,6 +340,8 @@ class Parser : public SceneTask
             void**       dataPtr;
             int          previous;
             SYM_ENTRY*   symEntry;
+            POV_ARRAY*   array;         ///< Array that the two pointers lead into (`nullptr` if none).
+            size_t       arrayIndex;    ///< Which of the array's elements they lead to.
             bool         allowRedefine : 1;
             bool         optional      : 1;
         };
@@ -419,6 +422,7 @@ class Parser : public SceneTask
             void GrowBy(size_t delta);
             void GrowTo(size_t delta);
             void Shrink();
+            void MakeMixed();
         };
 
         typedef Hold<POV_ARRAY, ARRAY_ID_TOKEN> ArrayHold;
@@ -429,6 +433,7 @@ class Parser : public SceneTask
             void **DataPtr;
             SYM_ENTRY *entry;   ///< Symbol table entry these lead into, if any. The parameter has a reference to it.
             POV_ARRAY *array;   ///< Array these lead into, if any. The parameter is one of its holders.
+            size_t arrayIndex;  ///< Which of the array's elements they lead to.
         };
 
         struct DATA_FILE
@@ -932,7 +937,7 @@ class Parser : public SceneTask
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
-        int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr);
+        int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,POV_ARRAY *array);
         DBL Parse_Cond_Param(void);
         void Parse_Cond_Param2(DBL *V1,DBL *V2);
         void Inc_CS_Index();
