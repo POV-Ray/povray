@@ -4271,7 +4271,7 @@ void Parser::Parse_Read()
             if (!End_File)
             {
                 Temp_Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,IDENTIFIER_TOKEN);
-                End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data), nullptr);
+                End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data), Temp_Entry, nullptr);
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
@@ -4282,7 +4282,7 @@ void Parser::Parse_Read()
         CASE (STRING_ID_TOKEN)
             if (!End_File)
             {
-                End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.array);
+                End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
@@ -4297,7 +4297,7 @@ void Parser::Parse_Read()
                 case FLOAT_ID_TOKEN:
                     if (!End_File)
                     {
-                        End_File=Parse_Read_Value (User_File,Token.Function_Id,Token.NumberPtr,Token.DataPtr,Token.array);
+                        End_File=Parse_Read_Value (User_File,Token.Function_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
                         Parse_Comma(); /* Scene file comma between 2 idents */
                     }
                     break;
@@ -4340,7 +4340,7 @@ void Parser::Parse_Read()
     POV_FREE(File_Id);
 }
 
-int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,POV_ARRAY *array)
+int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array)
 {
     pov_base::ITextStream *Temp;
     bool Temp_R_Flag;
@@ -4349,6 +4349,12 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
     int i;
     EXPRESS Express;
     const LValue target = { NumberPtr, DataPtr, Previous, nullptr, array, Token.arrayIndex, true, false };
+    // The data file can contain directives, and these can undefine what is being read into.
+    const bool discardedBefore = (entry != nullptr) && entry->discarded;
+    vector<ArrayHold> arrayHold; // at most one
+    Acquire_Entry_Reference(entry);
+    if (array != nullptr)
+        arrayHold.push_back(ArrayHold(*this, array));
 
     Temp = Input_File->In_File;
     Temp_R_Flag = Input_File->R_Flag;
@@ -4441,6 +4447,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
         User_File->In_File = Input_File->In_File;
         Input_File->In_File = Temp;
         Input_File->R_Flag = Temp_R_Flag;
+        Release_Entry_Reference(entry, true);
         throw;
     }
 
@@ -4453,6 +4460,11 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
     User_File->In_File = Input_File->In_File; // return control over pointer
     Input_File->In_File = Temp;
     Input_File->R_Flag = Temp_R_Flag;
+
+    bool lost = ((entry != nullptr) && entry->discarded && !discardedBefore) || (!arrayHold.empty() && arrayHold.front().Lost());
+    Release_Entry_Reference(entry, true);
+    if (lost)
+        Error("Cannot read a value into something that the data file undefines.");
 
     return End_File;
 }

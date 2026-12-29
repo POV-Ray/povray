@@ -937,7 +937,7 @@ class Parser : public SceneTask
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
-        int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,POV_ARRAY *array);
+        int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array);
         DBL Parse_Cond_Param(void);
         void Parse_Cond_Param2(DBL *V1,DBL *V2);
         void Inc_CS_Index();
