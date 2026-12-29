@@ -729,7 +729,7 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
                 // for distribution method 1, we take the origin for e.g. pixel 3, ray #3 (ray_number == 2) from
                 // the face at (width * height) * 2 + 3. i.e. we add width * height * ray_number to the calculated
                 // index. this allows pixels to be calculated using the summed result of multiple faces.
-                faceIndex += ray_number * numFaces;
+                faceIndex += ray_number * numPixels;
 
                 // if the face index falls outside the number of faces, return false so the pixel will not be traced.
                 // note that this is not the same as tracing a black pixel, since TracePixel will take into account
