@@ -2020,6 +2020,15 @@ GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index,
                 arg1 = READUSHORT(ffile->fp);
                 arg2 = arg1 & 0xFF;
                 arg1 = (arg1 >> 8) & 0xFF;
+
+                /* Offsets are signed, point numbers are not */
+                if (flags & ARGS_ARE_XY_VALUES)
+                {
+                    if (arg1 > 127)
+                        arg1 -= 256;
+                    if (arg2 > 127)
+                        arg2 -= 256;
+                }
             }
 
 #ifdef TTF_DEBUG
