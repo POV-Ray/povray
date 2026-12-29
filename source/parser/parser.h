@@ -248,6 +248,7 @@ class Parser final
             SymbolTable* table;                 ///< Table or dictionary the token references an element of.
             SYM_ENTRY* entry;                   ///< Symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none).
             POV_ARRAY* array;                   ///< Array that DataPtr and NumberPtr lead into (`nullptr` if none).
+            size_t arrayIndex;                  ///< Which of the array's elements they lead to.
             SYM_ENTRY* heldEntry;               ///< Kept from being freed while the token waits to be read again, and is in use.
             POV_ARRAY* heldArray;               ///< Likewise.
             bool Unget_Token            : 1;    ///< `true` if @ref Get_Token() must re-issue this token as-is.
@@ -283,6 +284,8 @@ class Parser final
             void**       dataPtr;
             TokenId      previous;
             SYM_ENTRY*   symEntry;
+            POV_ARRAY*   array;         ///< Array that the two pointers lead into (`nullptr` if none).
+            size_t       arrayIndex;    ///< Which of the array's elements they lead to.
             bool         allowRedefine : 1;
             bool         optional      : 1;
         };
@@ -326,6 +329,7 @@ class Parser final
             void GrowBy(size_t delta);
             void GrowTo(size_t delta);
             void Shrink();
+            void MakeMixed();
             POV_ARRAY() = default;
             POV_ARRAY(const POV_ARRAY& obj);
             virtual ~POV_ARRAY() override;
@@ -341,6 +345,7 @@ class Parser final
             void **DataPtr;
             SYM_ENTRY *entry;                           ///< Symbol table entry these lead into, if any.
             POV_ARRAY *array;                           ///< Array these lead into, if any.
+            size_t arrayIndex;                          ///< Which of the array's elements they lead to.
             std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
             explicit POV_PARAM(const Token_Struct& token);
             virtual ~POV_PARAM() override;
@@ -864,7 +869,7 @@ class Parser final
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
-        int Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *NumberPtr, void **DataPtr);
+        int Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *NumberPtr, void **DataPtr, POV_ARRAY *array);
         bool Parse_Read_Float_Value(DBL& val, DATA_FILE *User_File);
         void Check_Macro_Vers(void);
         DBL Parse_Cond_Param(void);

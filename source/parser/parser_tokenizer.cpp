@@ -628,6 +628,7 @@ void Parser::Read_Symbol(const RawToken& rawToken)
 
                             mToken.entry = nullptr;
                             mToken.array = a;
+                            mToken.arrayIndex = j;
                             mToken.DataPtr = &(a->DataPtrs[j]);
                             mToken.is_mixed_array_elem = a->mixedType;
                             mToken.NumberPtr = &(a->ElementType(j));
@@ -739,6 +740,8 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                 POV_FREE(dictIndex);
 
                             Par = reinterpret_cast<POV_PARAM *>(Temp_Entry->Data);
+                            if (Par->array != nullptr) // it may have become a mixed array since
+                                Par->NumberPtr = &(Par->array->ElementType(Par->arrayIndex));
                             mToken.SetTokenId(*(Par->NumberPtr));
                             mToken.is_array_elem        = false;
                             mToken.is_mixed_array_elem  = false;
@@ -747,6 +750,7 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                             mToken.DataPtr              = Par->DataPtr;
                             mToken.entry                = Par->entry;
                             mToken.array                = Par->array;
+                            mToken.arrayIndex           = Par->arrayIndex;
                             if (*(Par->DataPtr) == nullptr)
                             {
                                 // The parameter refers to an array element that has been undefined since.
@@ -2610,7 +2614,7 @@ void Parser::Parse_Read()
             if (!End_File)
             {
                 Temp_Entry = mSymbolStack.GetGlobalTable()->Add_Symbol (CurrentTokenText(), IDENTIFIER_TOKEN);
-                End_File = Parse_Read_Value (User_File, CurrentTrueTokenId(), &(Temp_Entry->Token_Number), &(Temp_Entry->Data));
+                End_File = Parse_Read_Value (User_File, CurrentTrueTokenId(), &(Temp_Entry->Token_Number), &(Temp_Entry->Data), nullptr);
                 mToken.is_array_elem = false;
                 mToken.is_mixed_array_elem = false;
                 mToken.is_dictionary_elem = false;
@@ -2621,7 +2625,7 @@ void Parser::Parse_Read()
         CASE (STRING_ID_TOKEN)
             if (!End_File)
             {
-                End_File = Parse_Read_Value (User_File, CurrentTrueTokenId(), mToken.NumberPtr, mToken.DataPtr);
+                End_File = Parse_Read_Value (User_File, CurrentTrueTokenId(), mToken.NumberPtr, mToken.DataPtr, mToken.array);
                 // TODO - Why are we clearing the array/dictionary related flags in this case
                 //        but not in case of VECTOR_ID_TOKEN and FLOAT_ID_TOKEN?
                 mToken.is_array_elem = false;
@@ -2634,7 +2638,7 @@ void Parser::Parse_Read()
         CASE2 (VECTOR_ID_TOKEN, FLOAT_ID_TOKEN)
             if (!End_File)
             {
-                End_File = Parse_Read_Value (User_File, CurrentTrueTokenId(), mToken.NumberPtr, mToken.DataPtr);
+                End_File = Parse_Read_Value (User_File, CurrentTrueTokenId(), mToken.NumberPtr, mToken.DataPtr, mToken.array);
                 // TODO - Why are we not clearing the array/dictionary related flags in this case,
                 //        as we do in case of STRING_ID_TOKEN?
                 Parse_Comma(); /* Scene file comma between 2 idents */
@@ -2672,7 +2676,7 @@ void Parser::Parse_Read()
     POV_FREE(File_Id);
 }
 
-int Parser::Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *NumberPtr, void **DataPtr)
+int Parser::Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *NumberPtr, void **DataPtr, POV_ARRAY *array)
 {
     int End_File=false;
     int numComponents;
@@ -2680,6 +2684,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *Nu
     DBL sign = 1.0;
     DBL val = 0.0;
     bool ungetToken = false;
+    const LValue target = { NumberPtr, DataPtr, Previous, nullptr, array, mToken.arrayIndex, true, false };
 
     if (User_File->inTokenizer == nullptr)
         Error("Cannot read from file '%s' because the file is open for writing only.", UCS2toSysString(UCS2String(User_File->Out_File->name())).c_str());
@@ -2694,10 +2699,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *Nu
                 User_File->UnReadToken();
                 if (!Parse_Read_Float_Value(val, User_File))
                     POV_PARSER_PANIC();
-                *NumberPtr = FLOAT_ID_TOKEN;
-                Test_Redefine(Previous,NumberPtr,*DataPtr);
-                *DataPtr   = reinterpret_cast<void *>(Create_Float());
-                *(reinterpret_cast<DBL *>(*DataPtr)) = val;
+                Assign_LValue(target, FLOAT_ID_TOKEN, reinterpret_cast<void *>(new DBL(val)));
                 break;
 
             case LEFT_ANGLE_TOKEN:
@@ -2720,28 +2722,20 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *Nu
                 switch (numComponents)
                 {
                     case 2:
-                        *NumberPtr = UV_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(new Vector2d(Express));
+                        Assign_LValue(target, UV_ID_TOKEN, reinterpret_cast<void *>(new Vector2d(Express)));
                         break;
 
                     case 3:
-                        *NumberPtr = VECTOR_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(new Vector3d(Express));
+                        Assign_LValue(target, VECTOR_ID_TOKEN, reinterpret_cast<void *>(new Vector3d(Express)));
                         break;
 
                     case 4:
-                        *NumberPtr = VECTOR_4D_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(Create_Vector_4D());
+                        Assign_LValue(target, VECTOR_4D_ID_TOKEN, reinterpret_cast<void *>(Create_Vector_4D()));
                         Assign_Vector_4D(reinterpret_cast<DBL *>(*DataPtr), Express);
                         break;
 
                     case 5:
-                        *NumberPtr = COLOUR_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(Create_Colour());
+                        Assign_LValue(target, COLOUR_ID_TOKEN, reinterpret_cast<void *>(Create_Colour()));
                         (*reinterpret_cast<RGBFTColour *>(*DataPtr)).Set(Express, 5); /* NK fix assign_colour bug */
                         break;
 
@@ -2752,10 +2746,8 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *Nu
                 break;
 
             case STRING_LITERAL_TOKEN:
-                *NumberPtr = STRING_ID_TOKEN;
-                Test_Redefine(Previous,NumberPtr,*DataPtr);
                 POV_PARSER_ASSERT(std::dynamic_pointer_cast<const StringValue>(User_File->inToken.value) != nullptr);
-                *DataPtr   = UCS2_strdup(std::dynamic_pointer_cast<const StringValue>(User_File->inToken.value)->GetData().c_str());
+                Assign_LValue(target, STRING_ID_TOKEN, UCS2_strdup(std::dynamic_pointer_cast<const StringValue>(User_File->inToken.value)->GetData().c_str()));
                 break;
 
             default:
