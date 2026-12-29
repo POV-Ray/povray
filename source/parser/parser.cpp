@@ -10411,11 +10411,11 @@ void Parser::POV_ARRAY::Grow()
 {
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     ++Sizes[0];
-    DataPtrs.push_back(nullptr);
+    DataPtrs.append(1, nullptr);
     POV_PARSER_ASSERT(DataPtrs.size() == Sizes[0]);
     if (mixedType)
     {
-        Types.push_back(IDENTIFIER_TOKEN);
+        Types.append(1, IDENTIFIER_TOKEN);
         POV_PARSER_ASSERT(Types.size() == Sizes[0]);
     }
 }
@@ -10424,10 +10424,10 @@ void Parser::POV_ARRAY::GrowBy(size_t delta)
 {
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     Sizes[0] += delta;
-    DataPtrs.insert(DataPtrs.end(), delta, nullptr);
+    DataPtrs.append(delta, nullptr);
     if (mixedType)
     {
-        Types.insert(Types.end(), delta, IDENTIFIER_TOKEN);
+        Types.append(delta, IDENTIFIER_TOKEN);
         POV_PARSER_ASSERT(Types.size() == Sizes[0]);
     }
 }
@@ -10466,7 +10466,7 @@ Parser::POV_ARRAY::POV_ARRAY(const POV_ARRAY& obj)
         Sizes[i] = obj.Sizes[i];
         Mags[i] = obj.Mags[i];
     }
-    DataPtrs.resize(obj.DataPtrs.size());
+    DataPtrs.append(obj.DataPtrs.size(), nullptr);
     for (int i = 0; i < obj.DataPtrs.size(); i++)
         DataPtrs[i] = SymbolTable::Copy_Identifier(obj.DataPtrs[i], obj.ElementType(i));
     Types = obj.Types;

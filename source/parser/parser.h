@@ -307,8 +307,8 @@ class Parser final
             TokenId Type_;
             int Sizes[kMaxDimensions];
             size_t Mags[kMaxDimensions];
-            std::vector<void*> DataPtrs;
-            std::vector<TokenId> Types;
+            StableVector<void*> DataPtrs;
+            StableVector<TokenId> Types;
             bool resizable : 1;
             bool mixedType : 1;
             bool IsInitialized() const;
