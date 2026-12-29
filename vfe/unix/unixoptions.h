@@ -290,9 +290,19 @@ namespace vfePlatform
 
         /**
              Search for povray.ini at standard locations
-             and add it to opts.
+             and add those found to opts: the system-wide file,
+             the personal one and the one in the current
+             directory, in this order, so that the settings in
+             a later one count.  If the environment variable
+             POVINI is set, the file it names is used instead.
+
+             @returns false if one of these files or a
+             povray.conf file is there but cannot be read.  A
+             message has been printed, and nothing should be
+             rendered: settings that the user or the
+             administrator relies on would be missing.
         */
-        void Process_povray_ini(vfeRenderOptions &opts);
+        bool Process_povray_ini(vfeRenderOptions &opts);
 
         /**
              Print all currrently registered command line
@@ -337,14 +347,27 @@ namespace vfePlatform
         bool only_old_user_settings(void);
         bool file_exist(const string &name);
 
+        /// What can be said about a settings file before it is read.
+        enum SettingsFileState
+        {
+            SETFILE_USABLE,
+            SETFILE_MISSING,
+            SETFILE_HIDDEN,     ///< A folder above cannot be searched, so nobody knows whether the file is there.
+            SETFILE_UNUSABLE    ///< It is there, but cannot be read.
+        };
+        SettingsFileState settings_file_state(const std::string &name, std::string &reason);
+        bool settings_file_wanted(const std::string &name, bool system_wide, bool &error);
+        std::string settings_file_identity(const std::string &name);
+
         vfeSession *m_Session;
         string  m_home;
         string  m_user_dir;
         string  m_sysconf;                // system conf filename
         string  m_userconf;               // user conf filename
         string  m_conf;                   // selected conf file
+        std::string m_conf_error;         // what is wrong with a conf file, reported when settings are needed
         string  m_sysini, m_sysini_old;   // system ini filename
-        string  m_userini, m_userini_old; // user ini filename
+        string  m_userini;                // user ini filename
         FileIO  m_file_io;
         ShellOut m_shellout;
         SettingsAccess m_settings_access; // whether POV-Ray may write to settings files; as set by the system file, then as in force

@@ -284,20 +284,29 @@ Write the stream to the console and/or the specified file.  The streams are
 
 .SH FILES
 .LP
-\fBPOV\-Ray\fP for UNIX allows a \fIpovray.ini\fP file in the current
-directory to override the individual setting in
-\fI$HOME/.povray/3.8/povray.ini\fP.
-\fBPOV\-Ray\fP looks for initial configuration information, like the
-Library_Path settings, which gives the location for the standard include
-files, first in the environment variable \fI$POVINI\fP, then in
-\fI./povray.ini\fP, then in \fI$HOME/.povray/3.8/povray.ini\fP, then in
-\fIPREFIX/etc/povray/3.8/povray.ini\fP. The PREFIX directory can be changed
+\fBPOV\-Ray\fP reads its initial configuration information, like the image
+size or the Library_Path settings, which give the location of include files,
+from up to three files, in this order: \fIPREFIX/etc/povray/3.8/povray.ini\fP
+for all users, \fI$HOME/.povray/3.8/povray.ini\fP for your own settings, and
+\fI./povray.ini\fP in the current directory. Each of them needs to have only
+the settings that differ from those before it: a setting in a later file
+replaces the same setting in an earlier one, and its library paths are searched
+first. INI files and options on the command line come after all of them.
+The PREFIX directory can be changed
 at compile\-time using the \-\-prefix option of the configure script.
+.LP
+If the environment variable \fI$POVINI\fP is set, the file it names is read
+instead of these three. Set it to \fI./povray.ini\fP to use that file alone, or to
+\fI/dev/null\fP to use none.
+.LP
+A file that is there but cannot be read, or has a mistake in it, stops the program,
+and so does a \fI$POVINI\fP file that does not exist.
+.LP
 A beta version uses folders named \fI3.8-beta\fP instead of \fI3.8\fP, both here and for
 the files described below, so that it does not share settings with the final release.
 For backward compatibility with \fBPOV\-Ray\fP version 3.5 and earlier,
-the \fI$HOME/.povrayrc\fP and \fI$PREFIX/etc/povray.ini\fP files are also
-searched for when none of the above files were found.
+\fIPREFIX/etc/povray.ini\fP is read when none of the above files were found.
+The \fI$HOME/.povrayrc\fP file of these versions is no longer read.
 .LP
 Since version 3.5 \fBPOV\-Ray\fP features an I/O Restriction mechanism.
 I/O Restrictions attempt to at least partially protect a machine running

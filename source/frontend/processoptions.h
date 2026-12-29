@@ -82,6 +82,9 @@ class ProcessOptions
         ~ProcessOptions();
 
         int ParseFile(const char *, POVMSObjectPtr);
+        /// Reads a settings file such as `povray.ini`. As @ref ParseFile(), except that the name is taken as it is: no
+        /// extension is added, it is not looked for in the library paths, and it cannot name a section.
+        int ParseSettingsFile(const char *, POVMSObjectPtr);
         int ParseString(const char *, POVMSObjectPtr, bool singleswitch = false);
 
         int WriteFile(const char *, POVMSObjectPtr);
@@ -119,6 +122,7 @@ class ProcessOptions
         virtual int ProcessUnknownString(char *, POVMSObjectPtr);
 
         virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr) = 0;
+        virtual ITextStream *OpenSettingsFile(const char *) = 0;
         virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr) = 0;
 
         virtual void ParseError(const char *, ...);
@@ -130,6 +134,7 @@ class ProcessOptions
 
         int Output_INI_Option(INI_Parser_Table *, POVMSObjectPtr, OTextStream *);
 
+        int Parse_INI_File(ITextStream *, const char *filename, const char *sectionname, POVMSObjectPtr);
         int Parse_INI_Specification(const char *, char *&, char *&);
         int Parse_INI_Skip_Space(ITextStream *, bool);
         int Parse_INI_Skip_Line(ITextStream *);

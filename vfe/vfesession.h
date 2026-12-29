@@ -177,8 +177,16 @@ namespace vfe
       // an empty string). Return type is a const reference to a UCS2String.
       const UCS2String& GetSourceFile() const { return m_SourceFile; }
 
-      // Clears the list of INI files.
-      void ClearINIs() { m_IniFiles.clear() ; }
+      // Clears the list of INI files, that of the settings files included.
+      void ClearINIs() { m_IniFiles.clear() ; m_SettingsINIs.clear(); }
+
+      // Adds a settings file, such as a system-wide or a personal povray.ini.
+      // These are read before the files added with AddINI(), in the order in
+      // which they are added here. A setting in a later one replaces the same
+      // setting in an earlier one, and its library paths are searched before
+      // those of the earlier ones. The name is taken as it is: no extension is
+      // added to it, and it isn't looked for in the library paths.
+      void AddSettingsINI(const std::string& File) { m_SettingsINIs.push_back(ASCIItoUCS2String(File.c_str())); }
 
       // Adds the supplied std::string to the list of INI files to be read
       // prior to the start of the render. The files are processed in the
@@ -233,6 +241,7 @@ namespace vfe
     protected:
       int m_ThreadCount;
       UCS2StringVector m_IniFiles;
+      UCS2StringVector m_SettingsINIs;
       UCS2StringVector m_LibraryPaths;
       StringVector m_Commands;
       UCS2String m_SourceFile;

@@ -188,6 +188,7 @@ namespace vfe
       virtual int WriteSpecialOptionHandler(INI_Parser_Table *, POVMSObjectPtr, OTextStream *);
       virtual int ProcessUnknownString(char *, POVMSObjectPtr);
       virtual ITextStream *OpenFileForRead(const char *, POVMSObjectPtr);
+      virtual ITextStream *OpenSettingsFile(const char *);
       virtual OTextStream *OpenFileForWrite(const char *, POVMSObjectPtr);
       virtual void ParseError (const char *, ...);
       virtual void ParseErrorAt (ITextStream *, const char *, ...);
