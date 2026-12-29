@@ -61,6 +61,11 @@ Changed Behaviour
     message box is shown for a render that fails to start, and the internal
     editor is not loaded.
 
+  - POV-Ray for Windows: the About box no longer opens by itself every 14
+    days. It waited for a click, also in front of a render started from the
+    command line (`/RENDER`, `/EXIT`), which did not begin until somebody had
+    closed the box.
+
   - Area light sizes below 1, or too large to be handled, are now reported as
     parse errors. Previously only a size of zero was rejected.
 

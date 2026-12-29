@@ -378,7 +378,6 @@ char                    dir [_MAX_PATH] ;
 unsigned                queued_file_count = 0 ;
 unsigned                auto_render = true ;
 unsigned                timer_id ;
-unsigned                about_timer_id ;
 unsigned                timer_ticks;
 
 unsigned                panel_size ;
@@ -6325,16 +6324,6 @@ int PASCAL WinMain (HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
     text_colours[1] = RGB (255, 255, 0);
     text_colours[2] = RGB (0, 255, 255);
     background_colour = RGB (31, 0, 63);
-  }
-
-  if (run_count > 1 && !demo_mode && !benchmark_mode)
-  {
-    n = GetHKCU("General", "ItsAboutTime", 0) ;
-    if (_time32 (NULL) > n /*|| newVersion*/)
-    {
-      ShowAboutBox () ;
-      PutHKCU ("General", "ItsAboutTime", n ? _time32 (NULL) + DAYS(14) : _time32 (NULL) + DAYS(1)) ;
-    }
   }
 
 #if POV_RAY_HAS_UPDATE_CHECK
