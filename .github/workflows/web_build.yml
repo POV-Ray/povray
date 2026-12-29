@@ -56,6 +56,9 @@ jobs:
     - name: 'Check out Repository'
       uses: actions/checkout@v7
 
+    - name: 'Set Build Identifier'
+      uses: ./.github/actions/set_build_id
+
     - name: 'Cache Emscripten SDK'
       id: cache-emsdk
       uses: actions/cache@v6

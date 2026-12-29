@@ -225,7 +225,10 @@ jobs:
     - name: 'Build'
       uses: ./.github/actions/windows_build
       with:
-        pov-ray-build-id: gh${{github.run_number}}${{matrix.compatibility}}
+        # The version of a release says it all. The binaries of a trial run, made from any other branch with the same
+        # version, get the number of the run, so that nobody takes them for those of the release. (An empty text counts
+        # as false here, so it can only stand at the end.)
+        pov-ray-build-id: ${{ !startsWith(github.ref, 'refs/heads/release/') && format('gh{0}{1}', github.run_number, matrix.compatibility) || '' }}
         solution: ${{matrix.solution-dir}}
         configuration: ${{matrix.configuration}}
         platform: ${{matrix.platform}}

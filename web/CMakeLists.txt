@@ -110,8 +110,28 @@ set_target_properties(povray PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${SITE_DIR}"
 )
 
+# Find out which commit this is, for the version that the program shows. This is
+# done in each build, but the header is only written if the answer has changed.
+set(BUILD_ID_DIR "${CMAKE_BINARY_DIR}/build_id")
+file(MAKE_DIRECTORY "${BUILD_ID_DIR}")
+if(CMAKE_HOST_WIN32)
+    set(BUILD_ID_COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+        -File "${POV_ROOT}/tools/windows/write-build-id.ps1"
+        -Source "${POV_ROOT}" -Header "${BUILD_ID_DIR}/build_id.h")
+else()
+    set(BUILD_ID_COMMAND sh "${POV_ROOT}/unix/write-build-id.sh"
+        "${POV_ROOT}" "${BUILD_ID_DIR}/build_id.h")
+endif()
+add_custom_target(build_id
+    COMMAND ${BUILD_ID_COMMAND}
+    BYPRODUCTS "${BUILD_ID_DIR}/build_id.h"
+    VERBATIM
+)
+add_dependencies(povray build_id)
+
 target_include_directories(povray PRIVATE
     ${WEB_ROOT}/config
+    ${BUILD_ID_DIR}
     ${POV_ROOT}/unix/povconfig
     ${POV_ROOT}/source
     ${POV_ROOT}/platform/unix

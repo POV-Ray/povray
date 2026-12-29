@@ -17,3 +17,6 @@ libraries/openexr/*.h   linguist-language=C++
 
 # Do not auto-merge version number file.
 source/base/version.h   -merge
+
+# Let `git archive`, and so the ZIP file that GitHub offers, write the commit into this file.
+/tools/git/commit.txt   export-subst

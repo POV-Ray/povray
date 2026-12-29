@@ -91,6 +91,7 @@
 #include "pvdisplay.h"
 #include "pvstartupfiles.h"
 #include "base/builtinfiles.h"
+#include "base/version_build.h"
 #include "backend/povray.h"
 
 #ifdef RTR_SUPPORT
@@ -5021,8 +5022,9 @@ void ShowAboutBox (void)
   int         oldMode ;
   MSG         msg ;
   HDC         hdcMemory ;
-  char        *s = POV_RAY_VERSION ;
+  const char  *s = POV_RAY_VERSION ;
   SIZE        size ;
+  RECT        rect ;
   HFONT       oldFont ;
   BITMAP      bm ;
   HBITMAP     oldBmp ;
@@ -5044,7 +5046,14 @@ void ShowAboutBox (void)
     oldColour = SetTextColor (hdcMemory, RGB (0x96, 0xD3, 0xFF)) ;
     oldBmp = (HBITMAP) SelectObject (hdcMemory, hBmpAbout) ;
     GetTextExtentPoint (hdcMemory, s, (int) strlen (s), &size) ;
-    ExtTextOut (hdcMemory, 387, 14, 0, NULL, s, (int) strlen (s), NULL) ;
+#ifdef POV_RAY_BUILD_ID
+    // with the commit in it, the full version is too long for the picture. then leave out what the picture says itself
+    // (that this is not an official build), and the compiler and platform, which the message pane shows.
+    if (387 + size.cx > about_width)
+      s = POV_RAY_FULL_VERSION "+" POV_RAY_BUILD_ID ;
+#endif
+    SetRect (&rect, 387, 14, about_width, about_height) ;
+    DrawText (hdcMemory, s, -1, &rect, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS) ;
     SetTextColor (hdcMemory, oldColour) ;
     SetBkMode (hdcMemory, oldMode) ;
     SelectObject (hdcMemory, oldFont) ;
@@ -5369,8 +5378,10 @@ char *WriteDump(struct _EXCEPTION_POINTERS *pExceptionInfo, bool full, long time
       else
         sprintf(szScratch, "POV-Ray-" POV_RAY_VERSION "-%08X.minidump", timestamp);
 
-      // work out a good place for the dump file
-      if (!GetTempPath( _MAX_PATH - 64, szDumpPath))
+      // work out a good place for the dump file, with room for its name and for the ".metadata" of WriteDumpMeta
+      DWORD room = _MAX_PATH - (DWORD) strlen(szScratch) - 10;
+      DWORD len = GetTempPath(room, szDumpPath);
+      if (len == 0 || len >= room)
         _tcscpy( szDumpPath, "c:\\" );
 
       _tcscat( szDumpPath, szScratch );

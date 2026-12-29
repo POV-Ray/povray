@@ -58,6 +58,7 @@
 #include "pvedit.h"
 #include "resource.h"
 #include "pvguiext.h"
+#include "base/version_build.h"
 #include "backend/povray.h"
 
 #ifdef RTR_SUPPORT

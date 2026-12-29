@@ -213,7 +213,7 @@ bool LoadEditorDLL (char *path, bool errorOK)
                       "you to its download page.",
                       "Could not load internal editor - download it?",
                       MB_ICONQUESTION | MB_YESNO) == IDYES)
-                        ShellExecute (NULL, NULL, "http://www.povray.org/download/wineditdll/" POV_RAY_VERSION,
+                        ShellExecute (NULL, NULL, "http://www.povray.org/download/wineditdll/" POV_RAY_SOURCE_VERSION,
                                       NULL, NULL, SW_SHOWNORMAL) ;
 #endif
     }

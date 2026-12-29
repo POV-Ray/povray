@@ -9,6 +9,9 @@
 /// in @ref base/build.h, and other compile-time configuration pulled in via
 /// @ref base/configbase.h.
 ///
+/// The full version of a build, which also says which commit it was made from, is
+/// defined in @ref base/version_build.h.
+///
 /// @copyright
 /// @parblock
 ///
@@ -67,34 +70,6 @@
     #else
         #define POV_RAY_SOURCE_VERSION POV_RAY_FULL_VERSION "-unofficial"
     #endif
-#endif
-
-/// @def POV_BUILD_IDENTIFIER
-/// Full build identifier.
-#if defined(POV_RAY_BUILD_ID) && defined(POV_BUILD_INFO)
-    #define POV_BUILD_IDENTIFIER POV_RAY_BUILD_ID "." POV_BUILD_INFO
-#elif defined(POV_RAY_BUILD_ID)
-    #define POV_BUILD_IDENTIFIER POV_RAY_BUILD_ID
-#elif defined(POV_BUILD_INFO)
-    #define POV_BUILD_IDENTIFIER POV_BUILD_INFO
-#else
-    // leave POV_BUILD_IDENTIFIER undefined
-#endif
-
-/// @def POV_RAY_VERSION
-/// Full version string.
-#ifdef POV_BUILD_IDENTIFIER
-    #define POV_RAY_VERSION POV_RAY_SOURCE_VERSION "+" POV_BUILD_IDENTIFIER
-#else
-    #define POV_RAY_VERSION POV_RAY_SOURCE_VERSION
-#endif
-
-/// @def POV_RAY_VERSION_INFO
-/// Verbose version information.
-#ifdef POV_COMPILER_INFO
-    #define POV_RAY_VERSION_INFO POV_RAY_VERSION " (" POV_COMPILER_INFO ")"
-#else
-    #define POV_RAY_VERSION_INFO POV_RAY_VERSION
 #endif
 
 /// @}

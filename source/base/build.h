@@ -83,21 +83,26 @@
 /// @def POV_RAY_BUILD_ID
 /// Unique build identifier string.
 ///
-/// This optional macro should be set to a different string each time the build
-/// process is run, for example by setting it to a timestamp or the value of a
-/// counter automatically incremented before each build.
+/// Between releases, this macro says which commit the build was made from: the
+/// date and time of the commit in UTC, and the first digits of its hash. The
+/// build process finds that out by itself (see `unix/write-build-id.sh`) and
+/// defines the macro in a generated header (see @ref POV_BUILD_ID_H).
+///
+/// Whoever makes the build can set the macro to something else, for example the
+/// value of a counter automatically incremented before each build. This is the
+/// only way to give a build identifier to a release.
 ///
 /// @note
 ///     If defined, this macro must evaluate to an ASCII string containing only
-///     alphanumeric characters or dots.
+///     alphanumeric characters, hyphens or dots.
 ///
-/// The content of this macro will effectively be appended to the
+/// The content of this macro will effectively be put in front of the
 /// @ref POV_BUILD_INFO, separated by a `.` character.
 ///
-/// The intent is to be able to distinguish binaries generated from the same
-/// source code version for different target platforms and using similar build
-/// environments, but with potential minute differences that may or may not
-/// cause differences in the binaries.
+/// The intent is to be able to distinguish binaries generated from different
+/// commits, or from the same source code version for different target platforms
+/// and using similar build environments, but with potential minute differences
+/// that may or may not cause differences in the binaries.
 ///
 /// @note
 ///     This macro should never be defined in any source code, but rather

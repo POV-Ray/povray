@@ -68,6 +68,7 @@
 #include "backend/povray.h"
 #include "backend/control/benchmark.h"
 #include "base/builtinfiles.h"
+#include "base/version_build.h"
 
 namespace pov_frontend
 {

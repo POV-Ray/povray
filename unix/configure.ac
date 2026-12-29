@@ -114,6 +114,7 @@ AX_ARG_WITH([--with-libmkl],        [DIR], [use the Intel(R) Math Kernel Library
 AX_ARG_WITH([--with-openexr],       [DIR], [use the OpenEXR library (in directory DIR)]) 
 
 AC_ARG_VAR([COMPILED_BY], [customize the "unofficial version" message])
+AC_ARG_VAR([POV_RAY_BUILD_ID], [show this as build identifier in the version, in place of the commit])
 AC_ARG_VAR([NON_REDISTRIBUTABLE_BUILD], [see the installation documentation])
 AC_ARG_VAR([C99_COMPATIBLE_RADIOSITY], [adapt radiosity code to non-IEEE 754 floating point (see configcore.h for details)])
 
@@ -143,6 +144,15 @@ This is an unofficial version compiled by:
 The POV-Ray Team(tm) is not responsible for supporting this version.])
 
 AC_DEFINE_UNQUOTED([BUILT_BY], ["$COMPILED_BY"], [Who compiled this binary.])
+
+# Find out which commit this is. 'make' does the same again in each build (see source/Makefile.am).
+case "$POV_RAY_BUILD_ID" in
+  *[[!0-9A-Za-z.-]]*) AC_MSG_ERROR([POV_RAY_BUILD_ID can have only letters, digits, dots and hyphens]) ;;
+esac
+AC_DEFINE([POV_BUILD_ID_H], ["build_id.h"], [Generated header that says which commit this is.])
+AC_CONFIG_COMMANDS([unix/build_id.h],
+  [POV_RAY_BUILD_ID="$pov_build_id" $SHELL "$srcdir/unix/write-build-id.sh" "$srcdir" unix/build_id.h || exit 1],
+  [pov_build_id="$POV_RAY_BUILD_ID"])
 
 
 ###############################################################################

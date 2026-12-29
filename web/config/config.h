@@ -58,6 +58,7 @@
 #define COMPILER_VENDOR     "clang"
 #define COMPILER_VERSION    "emscripten " __clang_version__
 #define POV_COMPILER_INFO   COMPILER_VERSION " @ " BUILD_ARCH
+#define POV_BUILD_ID_H      "build_id.h"
 #ifndef CXXFLAGS
     #define CXXFLAGS        ""
 #endif
