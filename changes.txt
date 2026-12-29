@@ -190,6 +190,46 @@ Changed Behaviour
     command line (`/RENDER`, `/EXIT`), which did not begin until somebody had
     closed the box.
 
+  - On Unix, every `povray.ini` is now read, and not only the first one found:
+    the system-wide file, then the personal one, then the one in the current
+    directory. A setting in a later file replaces the same setting in an
+    earlier one, and the library paths of a later file are searched first.
+    Settings that a file does not mention are kept.
+
+    A scene with a `povray.ini` of its own can therefore pick up an image size
+    or other settings from the other files. To use that file alone, as before,
+    set the environment variable `POVINI` to `./povray.ini`.
+
+  - On Unix, a `povray.ini` or `povray.conf` that is there but cannot be read
+    now stops the program, as a mistake in one does. It used to be passed
+    over. The same goes for a file named by `POVINI` that does not exist.
+
+  - On Unix, a beta version now keeps its files apart from those of the final
+    release: settings in `~/.povray/3.8-beta` and `etc/povray/3.8-beta`, data
+    in `share/povray-3.8-beta`, and documentation in
+    `share/doc/povray-3.8-beta`. A beta neither reads nor changes the settings
+    in `~/.povray/3.8`; copy over what you need. The final v3.8 uses `3.8`.
+
+  - On Unix, `make install` now writes a personal `povray.ini` in which every
+    setting is commented out, as the system-wide file supplies them. An
+    existing personal file that differs is renamed first.
+
+  - On Unix, the personal file `~/.povrayrc` of version 3.5 and earlier is no
+    longer looked for. Use `~/.povray/3.8/povray.ini` (`3.8-beta` in a beta).
+
+  - POV-Ray no longer writes to INI and configuration files. A scene, a text
+    stream or an output option cannot write to a file whose name ends in
+    `.ini` or `.conf`, in upper or lower case, nor to any file that settings
+    have been read from. `Create_Ini` still writes an INI file, but not one
+    named `povray.ini`.
+
+    On Unix, the new section `[Settings Files]` in `povray.conf` can lift
+    this. A shell-out command, where allowed, is not held back by it.
+
+  - If `Declare` sets the same name more than once, in INI files or on the
+    command line, the last value is now used, as documented. It used to be the
+    first.
+
 New Features
 ------------
 
@@ -339,6 +379,16 @@ New Features
     window, `+RTR` is refused where there is no preview window, unless `+SM`
     gives its frames to another program, and is stopped if the window goes.
     Video capture is not available on Unix yet.
+
+  - On Unix, the option `--print-effective-config` shows the settings that
+    apply to a render, and which file and line each of them comes from,
+    instead of starting the render.
+
+  - On Unix, the settings files that were read are listed with the parser
+    options at the start of a render.
+
+  - On Unix, the environment variable `POVINI` can name a file with any
+    extension or none. With `/dev/null`, no settings file is read.
 
 Performance Improvements
 ------------------------
@@ -872,6 +922,26 @@ Miscellaneous:
     cannot find the file specified." Previously the render went on without a
     message, or, where a return action was set, showed only that action's
     message, as if the program had run.
+
+  - On Unix, a mistake in an INI file or on the command line stopped the
+    program without saying what it was. The message is now shown, for an INI
+    file with its name and the line.
+
+  - On Unix, `make install` replaced a system-wide `povray.ini` or
+    `povray.conf` that had been edited. The old file is now renamed first, and
+    the name of the copy holds the day, such as `povray.ini.20261229.bak`. The
+    copies of the personal files are named in the same way, and no earlier
+    copy is lost.
+
+  - On Unix, configuring a source tree that has been built already again with
+    another `--prefix` or `--sysconfdir` now takes effect without
+    `make clean`.
+
+  - On Unix, the scripts `allscene.sh`, `allanim.sh` and `portfolio.sh` now
+    find the scenes whatever the `--prefix`.
+
+  - With the `make` of the BSD systems, `make uninstall` stopped at the first
+    folder that still held other files.
 
 Development Related
 -------------------
