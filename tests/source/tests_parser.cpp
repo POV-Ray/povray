@@ -545,6 +545,37 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 BOOST_TEST_CONTEXT(method)
                     CheckError(camera((std::string("1 ") + method).c_str()), "Unrecognized distribution method");
         }
+
+        BOOST_AUTO_TEST_CASE( MeshInsideMesh )
+        {
+            // changes.txt: "A `mesh` can now be created while another one is being read"
+            const std::string first = "triangle { <0,0,0>, <1,0,0>, <0,1,0> uv_vectors <0,0>, <1,0>, <0,1> } ", other = "mesh { triangle { <0,0,5>, <1,0,5>, <0,7,5> uv_vectors <0,0>, <1,1>, <0,1> } } ",
+                              last = "smooth_triangle { <0,0,0>, <0,0,-1>, <0,1,0>, <0,0,-1>, <-2,0,0>, <-1,0,-1> uv_vectors <0,0>, <0,1>, <1,1> } triangle { <0,0,0>, <1,0,0>, <0,-3,0> } ";
+            // what a mesh looks like from outside: its extent, and where four rays meet it, with the normals there
+            const std::string look = "#macro V(X) #debug concat(vstr(3, X, \",\", 0, 2), \" \") #end V(min_extent(M)) V(max_extent(M)) #declare Nrm = <0,0,0>; "
+                                     "#for (I, 0, 3) V(trace(M, <0.2 - mod(I, 2) * 0.6, 0.2 - div(I, 2) * 0.5, -9>, z, Nrm)) V(Nrm) #end";
+            const std::string plain = Debug("#declare M = mesh { " + first + last + "} " + look);
+            BOOST_CHECK_EQUAL(plain.substr(0, 28), "-2.00,-3.00,0.00 1.00,1.00,0");
+
+            const std::string declared = "#declare Other = " + other;
+            for (const std::string& mesh : { "mesh { " + declared + first + last + "}", "mesh { " + first + declared + last + "}", "mesh { " + first + last + declared + "}",
+                                             "mesh { triangle { <0,0,0>, " + declared + "<1,0,0>, <0,1,0> " + declared + "uv_vectors <0,0>, <1,0>, <0,1> } " + last + "}",
+                                             "mesh { " + first + "#declare Other = mesh { triangle { <0,0,5>, <1,0,5>, <0,7,5> } " + declared + "triangle { <0,0,5>, <1,0,5>, <0,-7,5> } } " + last + "}" })
+                BOOST_TEST_CONTEXT(mesh)
+                    BOOST_CHECK_EQUAL(Debug("#declare M = " + mesh + " " + look), plain);
+
+            // a macro that needs a mesh of its own to work out the triangle it makes
+            BOOST_CHECK_EQUAL(Debug("#macro Part(Z) #local Probe = " + other + "#local Size = max_extent(Probe); triangle { <0,0,Z>, <Size.x,0,Z>, <0,Size.y,Z> } #end "
+                                    "#declare M = mesh { #for (I, 1, 4) Part(I) #end } #debug concat(vstr(3, min_extent(M), \",\", 0, 0), \" \", vstr(3, max_extent(M), \",\", 0, 0))"),
+                              "0,0,1 1,7,4");
+            // a mesh in a pigment that is declared where a triangle names its texture
+            BOOST_CHECK_EQUAL(Debug("#declare T = texture { pigment { rgb 1 } } #declare M = mesh { triangle { <0,0,0>, <1,0,0>, <0,1,0> texture { #declare P = pigment { object { " + other + "rgb 1, rgb 0 } } T } } " + last + "} object { M }"), "");
+            // an error in the inner mesh ends the scene, and the next one is read as ever
+            CheckError("#declare M = mesh { " + first + "#declare Other = mesh { triangle { <0,0,5>, <1,0,5>, <0,7,5> } junk } " + last + "}", "No matching }, undeclared identifier");
+            CheckError("#declare M = mesh { " + first + declared + "junk }", "No matching }, undeclared identifier");
+            CheckError("#declare M = mesh { " + first + "#declare Other = mesh { } }", "No triangles in triangle mesh");
+            BOOST_CHECK_EQUAL(Debug("#declare M = mesh { " + first + last + "} " + look), plain);
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
     BOOST_AUTO_TEST_SUITE( Arrays )

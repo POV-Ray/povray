@@ -3877,9 +3877,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
     UVCoords = reinterpret_cast<MeshUVVector *>(POV_MALLOC(max_uvcoords*sizeof(MeshUVVector), "temporary triangle mesh data"));
     number_of_uvcoords = 0;
 
-    /* Create hash tables. */
+    /* Create hash tables. (An `#declare` in this mesh can create another mesh, so they can't be shared.) */
 
-    Object->Create_Mesh_Hash_Tables();
+    MeshHashTables tables;
 
     EXPECT
         CASE(TRIANGLE_TOKEN)
@@ -3907,15 +3907,15 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 Object->Init_Mesh_Triangle(&Triangles[number_of_triangles]);
 
-                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P1);
-                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P2);
-                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P3);
+                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P1);
+                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P2);
+                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P3);
 
                 /* NK 1998 */
                 (void)Parse_Three_UVCoords(UV1,UV2,UV3);
-                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
-                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
-                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
+                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
+                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
+                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
                 /* NK ---- */
 
                 /* NK */
@@ -3929,7 +3929,7 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 Object->Compute_Mesh_Triangle(&Triangles[number_of_triangles], false, P1, P2, P3, N);
 
-                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N);
+                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N);
 
                 if(Triangles[number_of_triangles].Texture < 0)
                     fully_textured = false;
@@ -4007,9 +4007,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 Object->Init_Mesh_Triangle(&Triangles[number_of_triangles]);
 
-                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P1);
-                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P2);
-                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P3);
+                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P1);
+                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P2);
+                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P3);
 
                 /* Check for equal normals. */
 
@@ -4021,9 +4021,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 /* NK 1998 */
                 (void)Parse_Three_UVCoords(UV1,UV2,UV3);
-                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
-                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
-                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
+                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
+                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
+                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
 
                 /* read possibly three instead of only one texture */
                 /* read these before compute!!! */
@@ -4037,9 +4037,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
                 {
                     /* Smooth triangle. */
 
-                    Triangles[number_of_triangles].N1 = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N1);
-                    Triangles[number_of_triangles].N2 = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N2);
-                    Triangles[number_of_triangles].N3 = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N3);
+                    Triangles[number_of_triangles].N1 = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N1);
+                    Triangles[number_of_triangles].N2 = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N2);
+                    Triangles[number_of_triangles].N3 = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N3);
 
                     Object->Compute_Mesh_Triangle(&Triangles[number_of_triangles], true, P1, P2, P3, N);
                 }
@@ -4050,7 +4050,7 @@ void Parser::Parse_Mesh1 (Mesh* Object)
                     Object->Compute_Mesh_Triangle(&Triangles[number_of_triangles], false, P1, P2, P3, N);
                 }
 
-                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N);
+                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N);
 
                 if (Triangles[number_of_triangles].Texture < 0)
                 {
@@ -4082,10 +4082,6 @@ void Parser::Parse_Mesh1 (Mesh* Object)
             EXIT
         END_CASE
     END_EXPECT
-
-    /* Destroy hash tables. */
-
-    Object->Destroy_Mesh_Hash_Tables();
 
     /* If there are no triangles something went wrong. */
 

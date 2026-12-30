@@ -44,6 +44,7 @@
 
 // C++ standard header files
 #include <memory>
+#include <vector>
 
 // POV-Ray header files (base module)
 //  (none at the moment)
@@ -135,6 +136,22 @@ struct UV_Hash_Table_Struct final
 };
 using UV_HASH_TABLE = UV_Hash_Table_Struct; ///< @deprecated
 
+/// Hash tables that find equal vertices, normals and UV coordinates while a mesh is being created.
+///
+/// Each mesh needs tables of its own, as another mesh can be created before this one is complete:
+/// a scene can declare one in the middle of a `mesh` statement.
+///
+struct MeshHashTables final
+{
+    std::vector<HASH_TABLE *> Vertices, Normals;
+    std::vector<UV_HASH_TABLE *> UVCoords;
+
+    MeshHashTables();
+    ~MeshHashTables();
+    MeshHashTables(const MeshHashTables&) = delete;
+    MeshHashTables& operator=(const MeshHashTables&) = delete;
+};
+
 class Mesh final : public ObjectBase
 {
     public:
@@ -159,19 +176,16 @@ class Mesh final : public ObjectBase
         virtual void Compute_BBox() override;
         virtual bool IsOpaque() const override;
 
-        void Create_Mesh_Hash_Tables();
-
         /// @note The method may decide to re-order the vertices without notice.
         bool Compute_Mesh_Triangle(MESH_TRIANGLE *Triangle, bool Smooth, const Vector3d& P1, const Vector3d& P2, const Vector3d& P3, Vector3d& S_Normal) const;
 
         void Build_Mesh_BBox_Tree();
         bool Degenerate(const Vector3d& P1, const Vector3d& P2, const Vector3d& P3);
         void Init_Mesh_Triangle(MESH_TRIANGLE *Triangle);
-        void Destroy_Mesh_Hash_Tables();
-        MeshIndex Mesh_Hash_Vertex(MeshIndex *Number_Of_Vertices, MeshIndex *Max_Vertices, MeshVector **Vertices, const Vector3d& Vertex);
-        MeshIndex Mesh_Hash_Normal(MeshIndex *Number_Of_Normals, MeshIndex *Max_Normals, MeshVector **Normals, const Vector3d& Normal);
+        MeshIndex Mesh_Hash_Vertex(MeshHashTables& Tables, MeshIndex *Number_Of_Vertices, MeshIndex *Max_Vertices, MeshVector **Vertices, const Vector3d& Vertex);
+        MeshIndex Mesh_Hash_Normal(MeshHashTables& Tables, MeshIndex *Number_Of_Normals, MeshIndex *Max_Normals, MeshVector **Normals, const Vector3d& Normal);
         MeshIndex Mesh_Hash_Texture(MeshIndex *Number_Of_Textures, MeshIndex *Max_Textures, TEXTURE ***Textures, TEXTURE *Texture);
-        MeshIndex Mesh_Hash_UV(MeshIndex *Number, MeshIndex *Max, MeshUVVector **Elements, const Vector2d& aPoint);
+        MeshIndex Mesh_Hash_UV(MeshHashTables& Tables, MeshIndex *Number, MeshIndex *Max, MeshUVVector **Elements, const Vector2d& aPoint);
         void Smooth_Mesh_Normal(Vector3d& Result, const MESH_TRIANGLE *Triangle, const Vector3d& IPoint) const;
 
         virtual void Determine_Textures(Intersection *, bool, WeightedTextureVector&, TraceThreadData *) override;
@@ -188,15 +202,9 @@ class Mesh final : public ObjectBase
         void get_triangle_vertices(const MESH_TRIANGLE *Triangle, Vector3d& P1, Vector3d& P2, Vector3d& P3) const;
         void get_triangle_normals(const MESH_TRIANGLE *Triangle, Vector3d& N1, Vector3d& N2, Vector3d& N3) const;
         void get_triangle_uvcoords(const MESH_TRIANGLE *Triangle, Vector2d& U1, Vector2d& U2, Vector2d& U3) const;
-        static MeshIndex mesh_hash(HASH_TABLE **Hash_Table, MeshIndex *Number, MeshIndex *Max, MeshVector **Elements, const Vector3d& aPoint);
+        static MeshIndex mesh_hash(std::vector<HASH_TABLE *>& Hash_Table, MeshIndex *Number, MeshIndex *Max, MeshVector **Elements, const Vector3d& aPoint);
 
 private:
-        // these are used temporarily during parsing and are destroyed
-        // when the parser has finished constructing the object
-        static HASH_TABLE **Vertex_Hash_Table;
-        static HASH_TABLE **Normal_Hash_Table;
-        static UV_HASH_TABLE **UV_Hash_Table;
-
         /// Priority queue object.
         ///
         /// This object is for temporary use in the intersection and insideness tests;
