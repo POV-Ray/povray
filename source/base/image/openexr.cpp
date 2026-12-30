@@ -52,10 +52,10 @@
 #include <ImfVersion.h>
 #include <ImfStringAttribute.h>
 #include <ImfMatrixAttribute.h>
-#include <ImfArray.h>
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/stringutilities.h"
 #include "base/types.h"
 #include "base/image/colourspace.h"
@@ -242,15 +242,14 @@ Image *Read(IStream *file, const ImageReadOptions& options)
         RgbaInputFile rif(is);
         CheckHeader(rif.header(), options);
 
-        Array2D<Rgba> pixels;
         Box2i dw = rif.dataWindow();
         ImageDataType imagetype = options.itype;
 
         width = dw.max.x - dw.min.x + 1;
         height = dw.max.y - dw.min.y + 1;
-        pixels.resizeErase(height, width);
+        std::unique_ptr<Rgba[]> pixels(new Rgba[SafeUnsignedProduct<size_t>(width, height)]);
         // (the image can begin above or left of 0, 0, and far from it, so this needs signed numbers of the size of a pointer)
-        rif.setFrameBuffer(&pixels[0][0] - dw.min.x - ptrdiff_t(dw.min.y) * ptrdiff_t(width), 1, width);
+        rif.setFrameBuffer(pixels.get() - dw.min.x - ptrdiff_t(dw.min.y) * ptrdiff_t(width), 1, width);
         rif.readPixels(dw.min.y, dw.max.y);
 
         if(imagetype == ImageDataType::Undefined)
@@ -263,7 +262,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
         {
             for(int col = 0; col < width; col++)
             {
-                struct Rgba &rgba = pixels [row][col];
+                const Rgba& rgba = pixels[size_t(row) * width + col];
                 SetEncodedRGBAValue(image, col, row, gamma, (float)rgba.r, (float)rgba.g, (float)rgba.b, (float)rgba.a, premul);
             }
         }
