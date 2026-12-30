@@ -643,6 +643,11 @@ Miscellaneous:
     of x and z than to the positive one, so that part of an object that is not
     around the y axis, or all of it, was missing.
 
+  - The macro `SunPos` of `sunpos.inc` changed the variable that a scene gave
+    it for the day, whenever the date in Greenwich was another one, as on
+    every morning in Australia. A loop over the hours of a day then came to
+    other days, with the sun in another place.
+
   - The Unix SDL preview window had several faults. A preview scaled down to
     fit the screen used counters that were never set up, and the picture was
     drawn and shown by two threads with no lock between them, which crashed
