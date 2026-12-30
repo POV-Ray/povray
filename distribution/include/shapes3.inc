@@ -95,6 +95,10 @@
 
 #if (abs(Segment_Angle) >= 360) #local Segment_Angle = mod (Segment_Angle, 360); #end
 
+#if (Segment_Angle = 0) // one or more full turns: nothing to cut away
+  object{ SEgment_OBject }
+#else
+
 #local O_min = min_extent ( SEgment_OBject );
 #local O_max = max_extent ( SEgment_OBject );
 
@@ -129,6 +133,8 @@
   #end // end of merge, if merge is used!
 
 } // end of intersection
+
+#end // of "#if (Segment_Angle = 0)"
 
 #end // end of macro -----------------------------------<<< end of macro Segment_of_Object()
 // -----------------------------------------------------------------------------------------
@@ -215,7 +221,10 @@
       #local Negativ_Flag = 0;
  #end
 
-#if (Segment_Angle > 360) #local Segment_Angle = mod(Segment_Angle,360); #end
+#if (Segment_Angle > 360)
+   #local Segment_Angle = mod(Segment_Angle,360);
+   #if (Segment_Angle = 0) #local Segment_Angle = 360; #end // (several full turns)
+#end
 intersection{
  torus { R_major, R_minor sturm }
 
