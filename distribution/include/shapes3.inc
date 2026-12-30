@@ -1042,8 +1042,9 @@ difference{
 #local Side_Angle = degrees( atan( (Ro-Ru)/ Side_Len) );
 
 
-#if ( Merge_On = 1 ) union{
-#else                merge{   #end
+// This is a merge for Merge_On = 0, too: it has always been one, and a union would show its inner surfaces
+// in transparent objects that look right.
+merge{
  // +z /-z border cylinder pending
  cylinder{< 0,0,-D>,<0,Side_Len,0>,Border_R translate<0,0,Ru> rotate< Side_Angle,0,0>}
  cylinder{< 0,0,-D>,<0,Side_Len,0>,Border_R translate<0,0,Ru> rotate< Side_Angle,0,0> scale<1,1,-1>}
@@ -1144,8 +1145,9 @@ rotate<0,90,0> // turn it in the xy-plane
 #local Side_Angle = degrees( atan( abs((Ro-Ru))/ Side_Len) );
 
 //----------------------------------------------------------------------------------------
-#if ( Merge_On = 1 ) union{
-#else                merge{   #end
+// This is a merge for Merge_On = 0, too: it has always been one, and a union would show its inner surfaces
+// in transparent objects that look right.
+merge{
 // around x-axis - turned later in z- direction
 intersection{ // +z box pending
  box{< Border_R,0,-1.1*Ro-D>,<Len-Border_R,Side_Len,-D> translate<0,0,Ru> rotate< Side_Angle,0,0>}
