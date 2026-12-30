@@ -1015,6 +1015,12 @@ difference{
 #if (Border_R = 0 ) #local Border_R = 0.01;
  #warning "\nRound_Conic_Torus() macro called with border radius = 0,\n border radius set to 0.001 ! \n"
 #end
+#if (R_upper < 0) #local R_upper = abs (R_upper);
+ #warning "\nRound_Conic_Torus() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
+#end
+#if (R_lower < 0) #local R_lower = abs (R_lower);
+ #warning "\nRound_Conic_Torus() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
+#end
 #if (Border_R >  min(R_lower,R_upper) ) #local Border_R = min(R_lower,R_upper)+D;
  #warning "\nRound_Conic_Torus() macro called with border radius > min(lower radius, upper radius),\n border radius set to  min(lower radius, upper radius) + 0.000001 ! \n"
 #end
@@ -1023,14 +1029,8 @@ difference{
 #if (R_upper = 0) #local R_upper =  0.002;
  #warning "\nRound_Conic_Torus() macro called with upper radius = 0,\n upper radius set to 0.002 ! \n"
 #end
-#if (R_upper < 0) #local R_upper = abs (R_upper);
- #warning "\nRound_Conic_Torus() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
-#end
 #if (R_lower = 0) #local R_lower = 0.002;
  #warning "\nRound_Conic_Torus() macro called with lower radius = 0,\n lower radius set to 0.002 ! \n"
-#end
-#if (R_lower < 0) #local R_lower = abs (R_upper);
- #warning "\nRound_Conic_Torus() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
 #end
 //---------------------------------------------------------------------------------------------------
 // exchange upper and lower for construction if necessary (later they will changed back!)
@@ -1103,6 +1103,12 @@ rotate<0,90,0> // turn it in the xy-plane
 #if (Border_R = 0 ) // #local Border_R = 0.01;
 // #warning "\nRound_Conic_Torus() macro called with border radius = 0,\n border radius set to 0.001 ! \n"
 #end
+#if (R_upper < 0) #local R_upper = abs (R_upper);
+ #warning "\nRound_Conic_Prism() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
+#end
+#if (R_lower < 0) #local R_lower = abs (R_lower);
+ #warning "\nRound_Conic_Prism() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
+#end
 #if (Border_R >  min(R_lower,R_upper) ) #local Border_R = min(R_lower,R_upper)+D;
  #warning "\nRound_Conic_Prism() macro called with border radius > min(lower radius, upper radius),\n border radius set to  min(lower radius, upper radius) + 0.000001 ! \n"
 #end
@@ -1111,14 +1117,8 @@ rotate<0,90,0> // turn it in the xy-plane
 #if (R_upper = 0) #local R_upper =  0.0005;
  #warning "\nRound_Conic_Prism() macro called with upper radius = 0,\n upper radius set to 0.0005 ! \n"
 #end
-#if (R_upper < 0) #local R_upper = abs (R_upper);
- #warning "\nRound_Conic_Prism() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
-#end
 #if (R_lower = 0) #local R_lower = 0.0001;
  #warning "\nRound_Conic_Prism() macro called with lower radius = 0,\n lower radius set to 0.0001 ! \n"
-#end
-#if (R_lower < 0) #local R_lower = abs (R_upper);
- #warning "\nRound_Conic_Prism() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
 #end
 
 

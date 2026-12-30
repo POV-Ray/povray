@@ -1065,6 +1065,10 @@ Miscellaneous:
     made a `union` if their last parameter asked for a `merge`, so transparent
     objects showed their inner surfaces.
 
+    If their lower radius was negative, it got the size of the upper one, not
+    its own size without the sign, as their warning says. A negative radius of
+    either kind also spoilt the radius of the border.
+
   - On Unix, Ctrl-C pressed while a shell-out command was running did not
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
