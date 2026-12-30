@@ -919,6 +919,10 @@ Miscellaneous:
   - BMP pictures stored from top to bottom can now be read, and those with 1
     bit per pixel no longer come out in one flat colour.
 
+  - BMP pictures with 32 bits per pixel that leave the fourth byte of every
+    pixel at zero are now opaque, as many programs mean them to be. They used
+    to come out completely transparent, in v3.7 as well.
+
   - Radiance HDR pictures now follow the orientation given in the file.
 
   - Radiance HDR pictures whose pixels begin with a byte of 13 can now be

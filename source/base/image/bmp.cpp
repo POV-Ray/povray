@@ -47,6 +47,7 @@
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/types.h"
 #include "base/image/colourspace.h"
 #include "base/image/encoding.h"
@@ -603,8 +604,6 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         throw POV_EXCEPTION(kFileDataErr, "Invalid BMP file (image has no pixels)");
     options.CheckSize(file_width, file_height);
 
-    bool has_alpha = file_depth == 32 ;
-
     /* do not allow other subtypes */
     if (((file_depth!=1) && (file_depth!=4) && (file_depth!=8) && (file_depth!=24) && (file_depth!=32)) ||
         (planes!=1) || (compression>BI_RLE4) ||
@@ -683,6 +682,20 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     else
     {
         /* includes update from Stefan Maierhofer for 32bit */
+        // The format does not say what the fourth byte of a 32-bit pixel is for. Some programs, and POV-Ray itself, store
+        // alpha there, others leave it at zero. To tell them apart, we need to know all the pixels first: if the byte is
+        // zero everywhere, it is not in use, and the image is opaque.
+        bool has_alpha = false ;
+        std::vector<unsigned char> pixels ;
+        if (file_depth == 32)
+        {
+            pixels.resize(SafeUnsignedProduct<size_t>(file_width, file_height, 4u));
+            for (size_t i = 0 ; i < pixels.size() ; i++)
+                pixels[i] = Read_Safe_Char (*file);
+            for (size_t i = 3 ; (i < pixels.size()) && !has_alpha ; i += 4)
+                has_alpha = (pixels[i] != 0);
+        }
+
         ImageDataType imagetype = options.itype ;
         if (imagetype == ImageDataType::Undefined)
             imagetype = Image::GetImageDataType(8, 3, has_alpha, gamma);
@@ -690,7 +703,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
 
-        int pad = has_alpha ? 0 : (4 - ((file_width * 3) % 4)) & 0x03 ;
+        int pad = (file_depth == 32) ? 0 : (4 - ((file_width * 3) % 4)) & 0x03 ;
         unsigned int a = 255 ; // value to use for files that don't have an alpha channel (full opacity)
 
         for (unsigned row = 0 ; row < file_height ; row++)
@@ -698,11 +711,22 @@ Image *Read (IStream *file, const ImageReadOptions& options)
             unsigned y = top_down ? row : file_height - 1 - row ;
             for (int x = 0 ; x < file_width ; x++)
             {
-                unsigned int b = Read_Safe_Char (*file);
-                unsigned int g = Read_Safe_Char (*file);
-                unsigned int r = Read_Safe_Char (*file);
-                if (has_alpha)
-                    a = Read_Safe_Char (*file);
+                unsigned int b, g, r;
+                if (file_depth == 32)
+                {
+                    const unsigned char *pixel = &pixels[(size_t(row) * file_width + x) * 4];
+                    b = pixel[0];
+                    g = pixel[1];
+                    r = pixel[2];
+                    if (has_alpha)
+                        a = pixel[3];
+                }
+                else
+                {
+                    b = Read_Safe_Char (*file);
+                    g = Read_Safe_Char (*file);
+                    r = Read_Safe_Char (*file);
+                }
                 SetEncodedRGBAValue (image.get(), x, y, gamma, 255, r, g, b, a, premul);
             }
             if (pad && !Skip (file, pad))
