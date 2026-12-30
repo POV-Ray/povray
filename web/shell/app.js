@@ -845,7 +845,8 @@ sphere {
     examplesGrid.appendChild(frag);
   }
 
-  async function loadExample(path, savedText) {
+  /** `restoring`: the example is the one from the last visit, and so are the options. */
+  async function loadExample(path, savedText, restoring) {
     if (savedText === undefined && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
     let scene;
     try {
@@ -868,7 +869,7 @@ sphere {
       return;
     }
     if (savedText === undefined) {
-      applySuggestedOptions(scene);
+      if (!restoring) applySuggestedOptions(scene);
       log(`Loaded example ${path}${scene.description ? ' – ' + scene.description : ''}`, 'note');
       if (scene.options.length) log(`Suggested options: ${scene.options.join('  |  ')}`, 'note');
     }
@@ -1254,15 +1255,15 @@ sphere {
     const examplePath = hash.get('example');
     if (examplePath) {
       const sp = saved && saved.project;
-      const savedText = sp && sp.kind === 'example' && sp.example === examplePath && sp.files[0] && sp.files[0].dirty
-        ? sp.files[0].text : undefined;
-      await loadExample(examplePath, savedText);
+      const restoring = !!sp && sp.kind === 'example' && sp.example === examplePath;
+      const savedText = restoring && sp.files[0] && sp.files[0].dirty ? sp.files[0].text : undefined;
+      await loadExample(examplePath, savedText, restoring);
       if (project) return;
     }
 
     const sp = saved && saved.project;
     if (sp && sp.kind === 'example' && sp.example && sp.files.length) {
-      await loadExample(sp.example, sp.files[0].dirty ? sp.files[0].text : undefined);
+      await loadExample(sp.example, sp.files[0].dirty ? sp.files[0].text : undefined, true);
       if (project) return;
     }
     if (sp && sp.kind === 'local' && sp.files && sp.files.length) {
