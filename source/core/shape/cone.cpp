@@ -163,6 +163,8 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
     len = D.length();
     D /= len;
 
+    const DBL farthest = MaxOwnDepth(len);
+
     if (Test_Flag(this, CYLINDER_FLAG))
     {
         /* Solve intersections with a cylinder */
@@ -186,7 +188,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
 
                 z = P[Z] + t1 * D[Z];
 
-                if ((t1 > Cone_Tolerance) && (t1 < MAX_DISTANCE) && (z >= 0.0) && (z <= 1.0))
+                if ((t1 > Cone_Tolerance) && (t1 < farthest) && (z >= 0.0) && (z <= 1.0))
                 {
                     Intersection[i].d   = t1 / len;
                     Intersection[i++].t = SIDE_HIT;
@@ -194,7 +196,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
 
                 z = P[Z] + t2 * D[Z];
 
-                if ((t2 > Cone_Tolerance) && (t2 < MAX_DISTANCE) && (z >= 0.0) && (z <= 1.0))
+                if ((t2 > Cone_Tolerance) && (t2 < farthest) && (z >= 0.0) && (z <= 1.0))
                 {
                     Intersection[i].d   = t2 / len;
                     Intersection[i++].t = SIDE_HIT;
@@ -222,7 +224,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
 
                 z = P[Z] + t1 * D[Z];
 
-                if ((t1 > Cone_Tolerance) && (t1 < MAX_DISTANCE) && (z >= dist) && (z <= 1.0))
+                if ((t1 > Cone_Tolerance) && (t1 < farthest) && (z >= dist) && (z <= 1.0))
                 {
                     Intersection[i].d   = t1 / len;
                     Intersection[i++].t = SIDE_HIT;
@@ -244,7 +246,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
 
                 z = P[Z] + t1 * D[Z];
 
-                if ((t1 > Cone_Tolerance) && (t1 < MAX_DISTANCE) && (z >= dist) && (z <= 1.0))
+                if ((t1 > Cone_Tolerance) && (t1 < farthest) && (z >= dist) && (z <= 1.0))
                 {
                     Intersection[i].d   = t1 / len;
                     Intersection[i++].t = SIDE_HIT;
@@ -252,7 +254,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
 
                 z = P[Z] + t2 * D[Z];
 
-                if ((t2 > Cone_Tolerance) && (t2 < MAX_DISTANCE) && (z >= dist) && (z <= 1.0))
+                if ((t2 > Cone_Tolerance) && (t2 < farthest) && (z >= dist) && (z <= 1.0))
                 {
                     Intersection[i].d   = t2 / len;
                     Intersection[i++].t = SIDE_HIT;
@@ -269,7 +271,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
 
         b = (P[Y] + d * D[Y]);
 
-        if (((Sqr(a) + Sqr(b)) <= 1.0) && (d > Cone_Tolerance) && (d < MAX_DISTANCE))
+        if (((Sqr(a) + Sqr(b)) <= 1.0) && (d > Cone_Tolerance) && (d < farthest))
         {
             Intersection[i].d   = d / len;
             Intersection[i++].t = CAP_HIT;
@@ -282,7 +284,7 @@ int Cone::Intersect(const BasicRay& ray, CONE_INT *Intersection, TraceThreadData
         b = (P[Y] + d * D[Y]);
 
         if ((Sqr(a) + Sqr(b)) <= (Test_Flag(this, CYLINDER_FLAG) ? 1.0 : Sqr(dist))
-            && (d > Cone_Tolerance) && (d < MAX_DISTANCE))
+            && (d > Cone_Tolerance) && (d < farthest))
         {
             Intersection[i].d   = d / len;
             Intersection[i++].t = BASE_HIT;

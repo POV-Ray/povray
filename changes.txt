@@ -1343,6 +1343,10 @@ Miscellaneous:
     in a union that is clipped so that the front of the mesh is cut away. It
     did in v3.7 as well.
 
+  - A very thin `cylinder` or `cone` no longer vanishes if it is seen along its
+    axis from afar: a disc 0.00001 units thick did from 100 units on, in v3.7
+    as well.
+
   - A ray that passes through very many transparent surfaces with the same
     medium on both sides no longer crashes POV-Ray: after 512 such surfaces it
     ends as a ray does at `max_trace_level`.
