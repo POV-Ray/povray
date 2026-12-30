@@ -138,6 +138,9 @@ class ProcessOptions
         /// This is the inverse of @ref ExpandFileName() for a name in which nothing is to be replaced.
         std::string EscapeFileName(const std::string& name) const;
 
+        /// Converts a number into text for an INI file, with as few digits as give the same number when it is read again.
+        static std::string NumberToINIString(POVMSFloat value);
+
         static size_t ConvertUTF16ToUTF8(const UTF16 *source, UTF8String& dest);
         static size_t ConvertUCS2ToUTF8(const UCS2 *source, UTF8String& dest);
     protected:

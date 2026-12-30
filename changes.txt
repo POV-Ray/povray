@@ -1082,6 +1082,12 @@ Miscellaneous:
     was written without the end of the line, and the setting that followed was
     lost.
 
+  - The file that `Create_Ini` writes held neither `Display_Gamma`,
+    `File_Gamma` and `Dither_Method` nor a string set via `Declare`, and there
+    was no message about it. A render with that file could give another image,
+    or fail. The numbers of other settings, such as `Clock`, were shortened to
+    six digits; they now keep all the digits that count.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault
