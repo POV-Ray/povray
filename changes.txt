@@ -726,6 +726,9 @@ Miscellaneous:
 
   - GIF pictures whose colour table is marked as sorted can now be read.
 
+  - Greyscale PNG pictures of up to 8 bits that name a transparent grey level
+    can now be read. They used to crash POV-Ray.
+
   - A `crackle` pattern with `repeat` no longer changes other crackle patterns
     in the scene, nor shows a row of wrong cells at the edge of its block.
     With `solid`, cells are still cut off at that edge.

@@ -465,17 +465,20 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         Image::RGBAMapEntry entry;
         int cmap_len = 1 << bit_depth;
         bool has_alpha = png_get_valid(r_png_ptr, r_info_ptr, PNG_INFO_tRNS);
-        png_bytep trans;
-        int num_trans;
-        png_get_tRNS(r_png_ptr, r_info_ptr, &trans, &num_trans, nullptr);
+        // In a grayscale image the tRNS chunk does not hold one alpha value per palette entry, but a single gray
+        // level marking the pixels that are fully transparent; libpng supplies no array of alpha values for it.
+        // (Only as many bits of that level as the image has per pixel are significant.)
+        png_color_16p trans_color = nullptr;
+        int trans_index = -1;
+        if (has_alpha)
+            png_get_tRNS(r_png_ptr, r_info_ptr, nullptr, nullptr, &trans_color);
+        if (trans_color != nullptr)
+            trans_index = trans_color->gray & (cmap_len - 1);
 
         for(int index = 0; index < cmap_len; index++)
         {
             entry.red = entry.green = entry.blue = IntDecode(gamma, index, cmap_len - 1);
-            entry.alpha = 1.0f ;
-            if (has_alpha)
-                if (index < num_trans)
-                    entry.alpha = IntDecode(trans[index], 255);
+            entry.alpha = (index == trans_index ? 0.0f : 1.0f);
             colormap.push_back (entry);
         }
 

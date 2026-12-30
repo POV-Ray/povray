@@ -1544,6 +1544,26 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( TransparentGrey )
+        {
+            // changes.txt: "Greyscale PNG pictures of up to 8 bits that name a transparent grey level can now be read."
+            // The specification: only as many bits of the level count as the picture has per pixel.
+            const auto level = [](const char *digits) { return Chunk("tRNS", Hex(digits)); };
+            CheckAll(Image::PNG, {
+                { "1 bit",                  File(4, 1, 1, kGrey, { PackRow("0110", 1, 1) }, level("0001")), "4x1: 000000 ffffff:00 ffffff:00 000000" },
+                { "2 bits",                 File(4, 1, 2, kGrey, { PackRow("0123", 2, 1) }, level("0002")), "4x1: 000000 555555 aaaaaa:00 ffffff" },
+                { "4 bits",                 File(4, 1, 4, kGrey, { PackRow("05af", 4, 1) }, level("0005")), "4x1: 000000 555555:00 aaaaaa ffffff" },
+                { "4 bits, others are set", File(4, 1, 4, kGrey, { PackRow("05af", 4, 1) }, level("fff5")), "4x1: 000000 555555:00 aaaaaa ffffff" },
+                { "8 bits",                 File(4, 1, 8, kGrey, { Hex("0055aaff") }, level("00aa")), "4x1: 000000 555555 aaaaaa:00 ffffff" },
+                { "8 bits, black",          File(4, 1, 8, kGrey, { Hex("0055aaff") }, level("0000")), "4x1: 000000:00 555555 aaaaaa ffffff" },
+                { "8 bits, white",          File(4, 1, 8, kGrey, { Hex("0055aaff") }, level("00ff")), "4x1: 000000 555555 aaaaaa ffffff:00" },
+                { "8 bits, a level that no pixel has", File(4, 1, 8, kGrey, { Hex("0055aaff") }, level("0056")), "4x1: 000000 555555 aaaaaa ffffff" },
+                // pins current behaviour, no documented rule: these are read without the transparency
+                { "16 bits",                File(2, 1, 16, kGrey, { Hex("5555 ffff") }, level("5555")), "2x1: 555555 ffffff" },
+                { "colour",                 File(2, 1, 8, kColour, { Hex("ff0000 102030") }, level("00ff00000000")), "2x1: ff0000 102030" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( CutShort )
         {
             struct { const char *name; Bytes file; } table[] = {
