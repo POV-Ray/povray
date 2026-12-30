@@ -1078,6 +1078,11 @@ Miscellaneous:
     of x and z than to the positive one, so that part of an object that is not
     around the y axis, or all of it, was missing.
 
+  - The macro `SunPos` of `sunpos.inc` changed the variable that a scene gave
+    it for the day, whenever the date in Greenwich was another one, as on
+    every morning in Australia. A loop over the hours of a day then came to
+    other days, with the sun in another place.
+
   - On Unix, Ctrl-C pressed while a shell-out command was running did not
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
