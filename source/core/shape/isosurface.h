@@ -86,7 +86,7 @@ struct ISO_Max_Gradient;
 
 struct ISO_ThreadData
 {
-    const IsoSurface *current;
+    POV_ULONG current; ///< Which isosurface the ray missed (see @ref IsoSurface::id).
     GenericScalarFunctionInstance* pFn;
     Vector3d Pglobal;
     Vector3d Dglobal;
@@ -143,6 +143,11 @@ class IsoSurface : public ObjectBase
     private:
 
         intrusive_ptr<ISO_Max_Gradient> mginfo; // global, but just a statistic (read: not thread safe but we don't care) [trf]
+
+        /// Tells this isosurface from all others, even from one that had the same address before.
+        POV_ULONG id;
+
+        static POV_ULONG NewId();
 };
 
 /// @}

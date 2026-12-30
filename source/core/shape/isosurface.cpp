@@ -41,6 +41,7 @@
 #include "core/shape/isosurface.h"
 
 #include <algorithm>
+#include <atomic>
 
 #include "base/messenger.h"
 
@@ -579,9 +580,16 @@ void IsoSurface::Transform(const TRANSFORM* tr)
 *
 ******************************************************************************/
 
+POV_ULONG IsoSurface::NewId()
+{
+    static std::atomic<POV_ULONG> last(0);
+    return ++last;
+}
+
 IsoSurface::IsoSurface() :
     ObjectBase(ISOSURFACE_OBJECT),
-    positivePolarity(false)
+    positivePolarity(false),
+    id(NewId())
 {
     container = shared_ptr<ContainedByShape>(new ContainedByBox());
 
@@ -640,6 +648,7 @@ ObjectPtr IsoSurface::Copy()
     Destroy_Transform(New->Trans);
     *New = *this;
 
+    New->id = NewId();
     New->Function = Function->Clone();
     New->Trans = Copy_Transform(Trans);
 
@@ -851,7 +860,7 @@ bool IsoSurface::Function_Find_Root(ISO_ThreadData& itd, const Vector3d& PP, con
 
     itd.Vlength = DD.length();
 
-    if((itd.cache == true) && (itd.current == this))
+    if((itd.cache == true) && (itd.current == id))
     {
         pThreadData->Stats()[Ray_IsoSurface_Cache]++;
         VTmp = PP + *Depth1 * DD;
@@ -914,7 +923,7 @@ bool IsoSurface::Function_Find_Root(ISO_ThreadData& itd, const Vector3d& PP, con
         itd.cache = true;
         itd.Pglobal = PP + EP1.t * DD;
         itd.Dglobal = PP + EP2.t * DD;
-        itd.current = this;
+        itd.current = id;
 
         return false;
     }

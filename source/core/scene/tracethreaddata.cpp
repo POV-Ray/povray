@@ -67,7 +67,7 @@ TraceThreadData::TraceThreadData(shared_ptr<SceneData> sd, size_t seed) :
     Blob_Intervals = new Blob_Interval_Struct [Blob_Interval_Count];
     isosurfaceData = reinterpret_cast<ISO_ThreadData *>(POV_MALLOC(sizeof(ISO_ThreadData), "Isosurface Data"));
     isosurfaceData->pFn = nullptr;
-    isosurfaceData->current = nullptr;
+    isosurfaceData->current = 0;
     isosurfaceData->cache = false;
     isosurfaceData->Inv3 = 1;
     isosurfaceData->fmax = 0.0;

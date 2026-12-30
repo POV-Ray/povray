@@ -619,6 +619,11 @@ Miscellaneous:
     everything in front of it. Much of the shadow that such a surface casts on
     itself was missing. It is there now.
 
+  - `trace()` could miss an `isosurface` that was in its way, if another one
+    had been made and was gone again before. This happened, for example, to a
+    macro that makes an isosurface only to look at it with `trace()`, and is
+    called several times.
+
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
     source, cast its shadow only when the shadow cache happened to hold that
