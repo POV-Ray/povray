@@ -140,7 +140,8 @@ class POV_EXR_IStream : public Imf::IStream
 
         bool read(char *c, int n)
         {
-            if(is.read(c, n) == false)
+            // (the length can come from the file; the library makes sure that it is not too large, but not that it is not negative)
+            if((n < 0) || (is.read(c, n) == false))
                 throw POV_EXCEPTION(kFileDataErr, "Error while reading EXR file");
             return (is.tellg() < fsize);
         }

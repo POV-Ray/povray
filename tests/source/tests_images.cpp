@@ -1543,6 +1543,17 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                     }
         }
 
+        BOOST_AUTO_TEST_CASE( BlockLength )
+        {
+            // the length of a block, as the file gives it, need not be right
+            for (int length : { -1, -2, -18, -1000000, std::numeric_limits<int>::min(), 19, 1000, std::numeric_limits<int>::max() })
+                BOOST_TEST_CONTEXT(length)
+                {
+                    BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(kRows, kColours).FirstBlockLength(length).Make() + Bytes(1000, 'A')), "error");
+                    BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(kRows, kColours).Tiles(3, 1).FirstBlockLength(length).Make() + Bytes(1000, 'A')), "error");
+                }
+        }
+
         BOOST_AUTO_TEST_CASE( LargerThanAllowed )
         {
             // The limit for the number of pixels applies to a tile, and to a row of whole tiles, too. A file can claim any size, which must not
