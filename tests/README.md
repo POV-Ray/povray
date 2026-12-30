@@ -15,7 +15,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_options.cpp` | the render option parser: command-line strings and INI files |
 | `tests_filelookup.cpp` | how the front end finds files that scenes read, and INI files |
 | `tests_framemailbox.cpp` | `pov_base::FrameMailbox::EncodeRGBA8` (`base/framemailbox.h`): a finished real-time frame gets the same 8-bit pixels as the display path gives |
-| `tests_images.cpp` | the readers for IFF, TIFF, BMP, Radiance HDR, Targa and GIF pictures (`base/image`): files made in the test itself, whole, damaged and cut short |
+| `tests_images.cpp` | the readers for IFF, TIFF, BMP, Radiance HDR, Targa, GIF, PNG and OpenEXR pictures (`base/image`): files made in the test itself, whole, damaged and cut short |
 | `tests_fonts.cpp` | the TrueType fonts of text objects (`core/shape/truetype.cpp`): which glyph a character gets, letters without an outline, accents and turned parts, spacing and kerning, drawn with small fonts that the test makes |
 | `tests_numbers.cpp` | `int` and `div` beyond 2^31 (`base/mathutil.h`, `vm/fnpovfpu.cpp`), and the cache of the crackle pattern: what is in it never changes a value |
 | `tests_parser.cpp` | the parser: small scenes that are parsed as in POV-Ray, but not rendered, and what they print: `#read`, large integers, splines, mesh counts, arrays, dictionaries, macros and their parameters |
