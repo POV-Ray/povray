@@ -1083,6 +1083,15 @@ BOOST_AUTO_TEST_SUITE( Fonts )
         CheckAll(font.Make(), { { "both have a pair", text, "....#|.....#||......#|###...#" }, { "the part alone", Text("_I"), "....#|###.#" } });
         font.kerning = { { kBar, kStem, -1 } };
         CheckAll(font.Make(), { { "only the part has a pair", text, "...#|....#||.....#|###..#" } });
+
+        // The pairs should be sorted by their first letter, but in some fonts they are not.
+        font = Letters();
+        font.kerning = { { kLast, kStem, 1 }, { kBar, kLast, 2 }, { kStem, kBar, -1 }, { kSpace, kStem, 1 } };
+        CheckAll(font.Make(), {
+            { "the first in the list",      Text("vI"), "#.#...#|.#....#" },
+            { "the second",                 Text("_v"), ".......#.#|###.....#" },
+            { "the third",                  Text("I_I"), "#......#|#.###..#" },
+        });
     }
 
     BOOST_AUTO_TEST_CASE( ExtraGap )
