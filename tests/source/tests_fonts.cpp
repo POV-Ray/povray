@@ -839,6 +839,66 @@ BOOST_AUTO_TEST_SUITE( Fonts )
             }
     }
 
+    BOOST_AUTO_TEST_CASE( OverlappingOutlines )
+    {
+        // In a TrueType font, a point is inside a letter if the outlines go round it a number of times other than zero, with those in the
+        // other direction counted as negative. So parts that overlap are filled, and an outline makes a hole only if it goes the other way.
+        const auto box = [](int x0, int y0, int x1, int y1) {
+            return Outline{ { x0 * kCell, y0 * kCell, true }, { x0 * kCell, y1 * kCell, true }, { x1 * kCell, y1 * kCell, true }, { x1 * kCell, y0 * kCell, true } }; };
+        const auto backwards = [](Outline o) { std::reverse(o.begin(), o.end()); return o; };
+        const auto corners = [](const std::vector<std::pair<int, int>>& cells) {
+            Outline o;
+            for (const std::pair<int, int>& c : cells)
+                o.push_back({ c.first * kCell, c.second * kCell, true });
+            return o; };
+
+        const Outline plus = corners({ { 0, 1 }, { 0, 2 }, { 1, 2 }, { 1, 3 }, { 2, 3 }, { 2, 2 }, { 3, 2 }, { 3, 1 }, { 2, 1 }, { 2, 0 }, { 1, 0 }, { 1, 1 } });
+        const Outline letterE = corners({ { 0, 0 }, { 0, 5 }, { 3, 5 }, { 3, 4 }, { 1, 4 }, { 1, 3 }, { 3, 3 }, { 3, 2 }, { 1, 2 }, { 1, 1 }, { 3, 1 }, { 3, 0 } });
+        const Outline round = { { 10, 30, true }, { 10, 60, false }, { 40, 60, true }, { 70, 60, false }, { 70, 30, true }, { 70, 0, false }, { 40, 0, true }, { 10, 0, false } };
+        const Outline halfRound = { { 10, 30, true }, { 10, 60, false }, { 40, 60, true }, { 70, 60, true }, { 70, 0, true }, { 40, 0, true }, { 10, 0, false } };
+        const struct { const char *name; std::vector<Outline> parts, reference; Box area; const char *expected; } table[] = {
+            { "a plus of two strokes",          { box(0, 1, 3, 2), box(1, 0, 2, 3) }, { plus }, { 0, 0, 3, 3 }, ".#|###|.#" },
+            { "both strokes the other way",     { backwards(box(0, 1, 3, 2)), backwards(box(1, 0, 2, 3)) }, { plus }, { 0, 0, 3, 3 }, ".#|###|.#" },
+            { "an E of four strokes",           { box(0, 0, 1, 5), box(0, 4, 3, 5), box(0, 2, 3, 3), box(0, 0, 3, 1) }, { letterE }, { 0, 0, 3, 5 }, "###|#|###|#|###" },
+            { "three strokes at one place",     { box(0, 1, 3, 2), box(1, 0, 2, 3), box(1, 1, 3, 2) }, { plus }, { 0, 0, 3, 3 }, ".#|###|.#" },
+            { "one within the other",           { box(0, 0, 3, 3), box(1, 1, 2, 2) }, { box(0, 0, 3, 3) }, { 0, 0, 3, 3 }, "###|###|###" },
+            { "the same one twice",             { box(0, 0, 3, 3), box(0, 0, 3, 3) }, { box(0, 0, 3, 3) }, { 0, 0, 3, 3 }, "###|###|###" },
+            { "one that crosses itself",        { corners({ { 0, 0 }, { 0, 2 }, { 2, 2 }, { 2, 1 }, { 1, 1 }, { 1, 3 }, { 3, 3 }, { 3, 0 } }) },
+                                                { corners({ { 0, 0 }, { 0, 2 }, { 1, 2 }, { 1, 3 }, { 3, 3 }, { 3, 0 } }) }, { 0, 0, 3, 3 }, ".##|###|###" },
+            { "a stroke within a round one",    { round, box(2, 2, 6, 4) }, { round }, { 1, 0, 7, 6 }, ".####|######|######|######|######|.####" },
+            { "a round one and a stroke",       { round, box(4, 0, 7, 6) }, { halfRound }, { 1, 0, 7, 6 }, ".#####|######|######|######|######|.#####" },
+            { "two round ones at one place",    { round, round }, { round }, { 1, 0, 7, 6 }, ".####|######|######|######|######|.####" },
+            { "two that touch",                 { box(0, 0, 2, 3), box(2, 0, 3, 3) }, { box(0, 0, 3, 3) }, { 0, 0, 3, 3 }, "###|###|###" },
+            { "two that touch, the other way",  { backwards(box(2, 0, 3, 3)), backwards(box(0, 0, 2, 3)) }, { box(0, 0, 3, 3) }, { 0, 0, 3, 3 }, "###|###|###" },
+            { "two that touch on a slope",      { corners({ { 0, 0 }, { 0, 3 }, { 3, 3 } }), corners({ { 0, 0 }, { 3, 3 }, { 3, 0 } }) }, { box(0, 0, 3, 3) }, { 0, 0, 3, 3 }, "###|###|###" },
+            // these were right before
+            { "a hole",                         { box(0, 0, 3, 3), backwards(box(1, 1, 2, 2)) }, { box(0, 0, 3, 3), backwards(box(1, 1, 2, 2)) }, { 0, 0, 3, 3 }, "###|#.#|###" },
+            { "a hole, the other way",          { backwards(box(0, 0, 3, 3)), box(1, 1, 2, 2) }, { box(0, 0, 3, 3), backwards(box(1, 1, 2, 2)) }, { 0, 0, 3, 3 }, "###|#.#|###" },
+            { "something in a hole",            { box(0, 0, 5, 5), backwards(box(1, 1, 4, 4)), box(2, 2, 3, 3) }, { box(0, 0, 5, 5), backwards(box(1, 1, 4, 4)), box(2, 2, 3, 3) }, { 0, 0, 5, 5 },
+                                                "#####|#...#|#.#.#|#...#|#####" },
+            { "apart",                          { box(0, 0, 1, 3), box(2, 0, 3, 3) }, { box(0, 0, 1, 3), box(2, 0, 3, 3) }, { 0, 0, 3, 3 }, "#.#|#.#|#.#" },
+        };
+        for (const auto& row : table)
+        {
+            Font font;
+            font.glyphs = { Glyph(4), Glyph(8, row.reference), Glyph(8, row.parts), Glyph(1) };
+            font.encodings = { { 3, 1, 4, { { 'c', 1 }, { 'o', 2 } } } };
+            const Bytes file = font.Make();
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                BOOST_CHECK_EQUAL(Draw(file, Text("o")), row.expected);
+                BOOST_CHECK_GT(CheckSameShape(file, "c", "o", row.area), 100);
+            }
+        }
+
+        // The same with parts from other letters, as in an A with a ring that reaches into it.
+        Font font;
+        font.glyphs = { Glyph(4), Glyph(8, std::vector<Outline>{ plus }), Glyph(8, std::vector<Box>{ { 0, 0, 1, 3 } }), Glyph(8, std::vector<Box>{ { 0, 0, 3, 1 } }),
+                        Glyph(8, std::vector<Part>{ { 2, 1, 0, kOffsets, {} }, { 3, 0, 1, kOffsets, {} } }), Glyph(1) };
+        font.encodings = { { 3, 1, 4, { { 'c', 1 }, { 'o', 4 } } } };
+        CheckSameShape(font.Make(), "c", "o", { 0, 0, 3, 3 });
+    }
+
     BOOST_AUTO_TEST_CASE( AccentsAndSpacing )
     {
         // changes.txt: "such letters are spaced evenly"

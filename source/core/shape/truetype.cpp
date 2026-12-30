@@ -2462,7 +2462,8 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
 /* Test to see if "point" is inside the splined polygon "points". */
 bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 {
-    int i, j, k, n, n1, crossings;
+    int i, j, k, n, n1;
+    int winding;    // how often the outlines go round the point; those in the other direction count as negative
     int qi, ri, qj, rj;
     Contour *contour;
     double xt[3], yt[3], roots[2];
@@ -2472,7 +2473,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
     double m, b, xc;
     BYTE *fv;
 
-    crossings = 0;
+    winding = 0;
 
     n = glyph->header.numContours;
 
@@ -2521,7 +2522,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 
                 if (ri & rj)
                 {
-                    crossings++;
+                    winding += (y0 < y) ? 1 : -1;
                     goto end_line_test;
                 }
 
@@ -2533,7 +2534,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 
                 if ((b / m) < EPSILON)
                 {
-                    crossings++;
+                    winding += (y0 < y) ? 1 : -1;
                 }
 
             end_line_test:
@@ -2610,7 +2611,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
                     xc = (xt[0] * t + xt[1]) * t + xt[2];
 
                     if (xc > x)
-                        crossings++;
+                        winding += (2.0 * yt[0] * t + yt[1] > 0.0) ? 1 : -1;
 
                     if (k > 1)
                     {
@@ -2618,7 +2619,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
                         xc = (xt[0] * t + xt[1]) * t + xt[2];
 
                         if (xc > x)
-                            crossings++;
+                            winding += (2.0 * yt[0] * t + yt[1] > 0.0) ? 1 : -1;
                     }
                 }
 
@@ -2631,7 +2632,7 @@ end_curve_test:
         }
     }
 
-    return ((crossings & 1) != 0);
+    return (winding != 0);
 }
 
 
@@ -2746,6 +2747,89 @@ void TrueType::GetZeroOneHits(const GlyphStruct* glyph, const Vector3d& P, const
         *t1 = t;
 }
 
+/// A place where a ray, seen from the front of a letter, crosses one of the letter's outlines.
+struct OutlineCrossing
+{
+    DBL  depth;             ///< Where it is on the ray.
+    DBL  normalX, normalY;  ///< The normal of the outline there, of any length.
+    int  turn;              ///< 1 if the outline crosses the ray from one side, -1 if from the other.
+    bool isWall;            ///< Whether the outside of the letter is on one side of it.
+};
+
+/// All such places on a ray. They are few, so that memory is hardly ever needed for them.
+class OutlineCrossings
+{
+    public:
+
+        OutlineCrossings() : mCount(0) {}
+
+        int Count() const { return mCount; }
+        const OutlineCrossing& operator[](int i) const { return Data()[i]; }
+
+        void Add(DBL depth, DBL normalX, DBL normalY, int turn)
+        {
+            const OutlineCrossing crossing = { depth, normalX, normalY, turn, true };
+
+            if (mCount < kFew)
+                mFew[mCount] = crossing;
+            else
+            {
+                if (mCount == kFew)
+                    mMany.assign(mFew, mFew + kFew);
+                mMany.push_back(crossing);
+            }
+            mCount++;
+        }
+
+        /// Puts them in the order of the ray, and finds out which of them are walls.
+        void Sort()
+        {
+            OutlineCrossing *const crossings = (mCount > kFew) ? mMany.data() : mFew;
+            int winding = 0;
+
+            for (int i = 0; i < mCount; i++)
+                winding += crossings[i].turn;
+
+            // Each outline is closed, so they must add up to 0. If they don't, the ray has just missed or met twice the place where two
+            // pieces of an outline join, and we cannot tell the walls from the others. Then all count as walls.
+            if ((mCount < 3) || (winding != 0))
+                return;
+
+            std::sort(crossings, crossings + mCount, [](const OutlineCrossing& a, const OutlineCrossing& b) { return a.depth < b.depth; });
+
+            for (int i = 0; i < mCount; i++)
+            {
+                // Where two parts of a letter touch, the ray leaves one and enters the other at the same place, and only rounding says which
+                // comes first. We enter first, as there is nothing between them.
+                if (crossings[i].turn * winding < 0)
+                {
+                    for (int j = i + 1; (j < mCount) && (crossings[j].depth - crossings[i].depth < TTF_Tolerance); j++)
+                    {
+                        if (crossings[j].turn != crossings[i].turn)
+                        {
+                            std::swap(crossings[i], crossings[j]);
+                            break;
+                        }
+                    }
+                }
+
+                const int before = winding;
+                winding += crossings[i].turn;
+                crossings[i].isWall = (before == 0) || (winding == 0);
+            }
+        }
+
+    private:
+
+        static const int kFew = 32;
+
+        OutlineCrossing              mFew[kFew];
+        std::vector<OutlineCrossing> mMany;     ///< All of them, if there are more than @ref kFew.
+        int                          mCount;
+
+        const OutlineCrossing *Data() const { return (mCount > kFew) ? mMany.data() : mFew; }
+};
+
 /*
  * Solving for a linear sweep of a non-linear curve can be performed by
  * projecting the ray onto the x-y plane, giving a parametric equation for the
@@ -2802,6 +2886,7 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
     DBL *xv, *yv;
     BYTE *fv;
     int dirflag = 0;
+    OutlineCrossings crossings;
 
     /*
      * First thing to do is to get any hits at z = 0 and z = 1 (which are the
@@ -2909,23 +2994,7 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
                 else
                     t = ((y0 + t * d1) - P[Y]) / D[Y];
 
-                z = P[Z] + t * D[Z];
-
-                Depth = t /* / len */;
-
-                if (z >= 0 && z <= glyph_depth && Depth > TTF_Tolerance)
-                {
-                    IPoint = ray.Evaluate(Depth);
-
-                    if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
-                    {
-                        N = Vector3d(-d1, d0, 0.0);
-                        MTransNormal(N, N, Trans);
-                        N.normalize();
-                        Depth_Stack->push(Intersection(Depth, IPoint, N, this));
-                        Flag = true;
-                    }
-                }
+                crossings.Add(t, -d1, d0, (t0 < 0.0) ? 1 : -1);
             end_line_test:
                 x0 = x1;
                 y0 = y1;
@@ -2977,32 +3046,47 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
                     else
                         t = ((S[l] * S[l] * yt2 + S[l] * yt1 + yt0) - P[Y]) / D[Y];
 
-                    /*
-                     * If the intersection with this wall is between 0 and glyph_depth
-                     * along the z-axis, then it is a valid hit.
-                     */
-
-                    z = P[Z] + t * D[Z];
-
-                    Depth = t /* / len */;
-
-                    if (z >= 0 && z <= glyph_depth && Depth > TTF_Tolerance)
-                    {
-                        IPoint = ray.Evaluate(Depth);
-
-                        if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
-                        {
-                            N = Vector3d(-2.0 * yt2 * S[l] - yt1, 2.0 * xt2 * S[l] + xt1, 0.0);
-                            MTransNormal(N, N, Trans);
-                            N.normalize();
-                            Depth_Stack->push(Intersection(Depth, IPoint, N, this));
-                            Flag = true;
-                        }
-                    }
+                    crossings.Add(t, -2.0 * yt2 * S[l] - yt1, 2.0 * xt2 * S[l] + xt1, (2.0 * C[0] * S[l] + C[1] > 0.0) ? 1 : -1);
                 }
 
                 x0 = x2;
                 y0 = y2;
+            }
+        }
+    }
+
+    /*
+     * Of these, only those are walls that have the outside of the letter on one side. If outlines overlap, there are others within.
+     */
+
+    crossings.Sort();
+
+    for (i = 0; i < crossings.Count(); i++)
+    {
+        const OutlineCrossing& crossing = crossings[i];
+
+        if (!crossing.isWall)
+            continue;
+
+        /*
+         * If the intersection with this wall is between 0 and glyph_depth
+         * along the z-axis, then it is a valid hit.
+         */
+
+        Depth = crossing.depth;
+        z = P[Z] + Depth * D[Z];
+
+        if (z >= 0 && z <= glyph_depth && Depth > TTF_Tolerance)
+        {
+            IPoint = ray.Evaluate(Depth);
+
+            if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
+            {
+                N = Vector3d(crossing.normalX, crossing.normalY, 0.0);
+                MTransNormal(N, N, Trans);
+                N.normalize();
+                Depth_Stack->push(Intersection(Depth, IPoint, N, this));
+                Flag = true;
             }
         }
     }
