@@ -1057,6 +1057,10 @@ Miscellaneous:
   - The error for an image output file that could not be opened did not name
     the file.
 
+  - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
+    identifier 'N'"), or counted a wrong number of values if the scene had a
+    variable `N` of its own.
+
   - On Unix, Ctrl-C pressed while a shell-out command was running did not
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
