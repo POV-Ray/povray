@@ -44,6 +44,8 @@
 
 #include "core/coretypes.h"
 #include "core/bounding/boundingbox.h"
+#include "core/lighting/lightsource.h"
+#include "core/lighting/photons.h"
 #include "core/math/matrix.h"
 #include "core/scene/object.h"
 #include "core/scene/scenedata.h"
@@ -216,6 +218,17 @@ bool SameBox(const BoundingBox& a, const BoundingBox& b)
         if ((low[0][i] != low[1][i]) || (high[0][i] != high[1][i]))
             return false;
     return true;
+}
+
+/// Adds an object to a scene, which owns it from then on. As in the parser, it counts as infinite if the volume of its box is above a limit.
+ObjectPtr AddObject(SceneData& scene, ObjectPtr object)
+{
+    double volume;
+    BOUNDS_VOLUME(volume, object->BBox);
+    if (volume > BOUND_HUGE)
+        Set_Flag(object, INFINITE_FLAG);
+    scene.objects.push_back(object);
+    return object;
 }
 
 /// How many points of the floor that none of its clip objects takes away lie outside its bounding box. The points are given
@@ -481,6 +494,46 @@ BOOST_AUTO_TEST_SUITE( Bounds )
         Shape shape(MakeCSG(new CSGIntersection(false), { MakeSphere(Vector3d(0.0, 0.0, 0.0), 2.0),
                     MakeCSG(new CSGUnion(), { MakeSphere(Vector3d(0.0, 0.0, 0.0), 0.5), MakeSphere(Vector3d(1.0, 0.0, 0.0), 0.5) }) }));
         BOOST_CHECK(SameBox(shape->BBox, static_cast<CSG *>(shape.get())->children[1]->BBox));
+    }
+
+    BOOST_AUTO_TEST_CASE( PhotonTargets )
+    {
+        // Photons are shot at a circle around the box of the target. If the target is infinite, only the finite objects of the scene count.
+        const Vector3d above(0.0, 3.0e6, 0.0);
+        const double small = 10.0 * std::sqrt(3.0);                                 // the radius for a ball of 10 units
+        for (bool parallel : { true, false })
+            for (double radius : { 1.0, 1000.0, 1300.0, 1400.0, 5000.0, 400000.0, 0.0 })
+                BOOST_TEST_CONTEXT((parallel ? "parallel" : "point") << " light, " << (radius > 0.0 ? "ball with a radius of " : "plane ") << radius)
+                {
+                    World world;
+                    world.scene->photonSettings.surfaceCount = 10000;
+                    AddObject(*world.scene, MakeSphere(Vector3d(200.0, -10.0, 0.0), 10.0));
+                    const ObjectPtr target = AddObject(*world.scene, (radius > 0.0) ? MakeSphere(Vector3d(0.0, 0.0, 0.0), radius) : MakeFloor(false));
+                    target->Ph_Density = 1.0;
+                    Shape owner(new LightSource());
+                    LightSource& light = dynamic_cast<LightSource&>(*owner);
+                    light.Center = above;
+                    light.Direction = Vector3d(0.0, -1.0, 0.0);
+                    light.Parallel = parallel;
+
+                    BOOST_CHECK_EQUAL(IsInfinitePhotonTarget(*target), radius == 0.0);
+                    LightTargetCombo combo(&light, target);
+                    combo.computeAnglesAndDeltas(world.scene);
+                    const double reach = parallel ? combo.maxtheta : std::sin(combo.maxtheta) * combo.shootingDirection.dist;
+                    if (radius > 0.0)
+                        BOOST_CHECK_CLOSE_FRACTION(reach, radius * std::sqrt(3.0), 1e-5);
+                    else
+                        BOOST_CHECK_LT(reach, small + 0.01);
+                }
+
+        // A plane that is cut to size is not infinite any more, even if it is still large.
+        World world;
+        ObjectPtr floor = MakeFloor(false);
+        floor->Clip.push_back(MakeSphere(Vector3d(0.0, 0.0, 0.0), 5000.0));
+        floor->Compute_BBox();
+        AddObject(*world.scene, floor);
+        BOOST_CHECK(Test_Flag(floor, INFINITE_FLAG));
+        BOOST_CHECK(!IsInfinitePhotonTarget(*floor));
     }
 
     BOOST_AUTO_TEST_CASE( HalfSphere )
