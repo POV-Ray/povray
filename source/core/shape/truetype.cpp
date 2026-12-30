@@ -1966,6 +1966,10 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
         for (i = 0; i < nc; i++)
         {
             ttglyph->endPoints[i] = READUSHORT(*ffile->file);
+
+            /* They must not fall, and the number of points, which is one more than the last of them, has to fit into 16 bits, too */
+            if ((ttglyph->endPoints[i] == UNSIGNED16_MAX) || ((i > 0) && (ttglyph->endPoints[i] < ttglyph->endPoints[i - 1])))
+                throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph with a damaged outline.");
 #ifdef TTF_DEBUG
             Debug_Info("endPoints[%d]=%d\n", i, ttglyph->endPoints[i]);
 #endif
@@ -2246,6 +2250,10 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
             POV_SHAPE_ASSERT((n == ttglyph->x.size()) && (n == ttglyph->y.size()));
             n2 = sub_ttglyph->flags.size();
             POV_SHAPE_ASSERT((n2 == sub_ttglyph->x.size()) && (n2 == sub_ttglyph->y.size()));
+
+            /* All parts together have to keep to the limits of a single glyph */
+            if ((int(n) + int(n2) > int(UNSIGNED16_MAX)) || (int(nc) + int(nc2) > SIGNED16_MAX))
+                throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph with too many points.");
 
             ttglyph->endPoints.resize(nc + nc2);
             ttglyph->flags.resize(n + n2);
