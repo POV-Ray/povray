@@ -692,6 +692,10 @@ Miscellaneous:
     Pictures of these surfaces change slightly. One that has no area, such as
     a mere line, is no longer visible. It used to look like a thread.
 
+  - A `parametric` with a function that is undefined in a part of the range of
+    `u` and `v`, such as `sqrt(1-u*u-v*v)`, no longer appears as a white box.
+    There is no surface where one of its functions is undefined.
+
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
     source, cast its shadow only when the shadow cache happened to hold that
