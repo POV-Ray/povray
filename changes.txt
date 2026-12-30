@@ -688,6 +688,9 @@ Miscellaneous:
     Bahnschrift and many letters in Cascadia Code, had holes where they do, and
     walls inside, in v3.7 as well. They are now filled, as in other programs.
 
+  - Letters of `text` objects no longer lose their curved sides if they are made
+    very large, about 1000 times or more. They did in v3.7 as well.
+
   - Damaged TrueType fonts could crash the program, in v3.7 as well. A `text`
     object with a character that cannot be read now gives an error.
 

@@ -48,6 +48,7 @@
 #include "base/types.h"
 
 #include "core/coretypes.h"
+#include "core/math/matrix.h"
 #include "core/render/ray.h"
 #include "core/scene/object.h"
 #include "core/scene/scenedata.h"
@@ -838,6 +839,96 @@ BOOST_AUTO_TEST_SUITE( Fonts )
                         BOOST_CHECK_EQUAL(Draw(file, Text("o")), ".####|######|######|######|######|.####");
                 }
             }
+    }
+
+    BOOST_AUTO_TEST_CASE( JointsOfOutlines )
+    {
+        // Where a line goes through the very point at which two pieces of an outline meet, it must be counted for one of them. So what is found
+        // there must be what is found a little to one side of it, or to the other.
+        unsigned random = 1;
+        const auto number = [&random](int below) { random = random * 1103515245u + 12345u; return int((random >> 16) % unsigned(below)); };
+        int points = 0, rays = 0, wrongPoints = 0, wrongRays = 0;
+        for (int shape = 0; shape < 150; ++shape)
+        {
+            Outline outline = { { 0, 0, true } };
+            while (outline.size() < 9)
+                outline.push_back({ number(80), number(80), number(3) == 0 });
+            Font font;
+            font.glyphs = { Glyph(4), Glyph(8, std::vector<Outline>{ outline }), Glyph(1) };
+            font.encodings = { { 3, 1, 4, { { 'c', 1 } } } };
+            const TextObject text(font.Make(), Text("c"));
+            BOOST_REQUIRE(text.object != nullptr);
+            const auto inside = [&text](double x, double y) { return text.Letters()[0]->Inside(Vector3d(x, y, kDepth / 2), nullptr); };
+
+            for (size_t i = 0; i < outline.size(); ++i)
+            {
+                const Point& p = outline[i], & q = outline[(i + 1) % outline.size()];
+                if (!p.on && q.on)
+                    continue;
+                const bool halfway = !p.on;     // the point in the middle, which the font need not give
+                const double jointX = halfway ? 0.5 * (double(p.x) / kUnitsPerEm + double(q.x) / kUnitsPerEm) : double(p.x) / kUnitsPerEm;
+                const double jointY = halfway ? 0.5 * (double(p.y) / kUnitsPerEm + double(q.y) / kUnitsPerEm) : double(p.y) / kUnitsPerEm;
+                for (int x = -3; x < 20; ++x)
+                {
+                    const double at = 0.0417 * x + 0.00131;
+                    const bool found = inside(at, jointY);
+                    ++points;
+                    wrongPoints += (found != inside(at, jointY - 1e-7)) && (found != inside(at, jointY + 1e-7));
+                }
+                for (int turn = 0; turn < 12; ++turn)
+                {
+                    const Vector3d direction = (turn == 0) ? Vector3d(1.0, 0.0, 0.0) : (turn == 1) ? Vector3d(0.0, 1.0, 0.0) : Vector3d(std::cos(0.5 * turn), std::sin(0.5 * turn), 0.0);
+                    const Vector3d start = Vector3d(jointX, jointY, kDepth / 2) - direction * 2.0, aside(-1e-7 * direction.y(), 1e-7 * direction.x(), 0.0);
+                    // (along the tangent of a curve, a ray can meet it three times at nearly the same place, and once next to it)
+                    const auto among = [](const std::vector<double>& a, const std::vector<double>& b) {
+                        return std::all_of(a.begin(), a.end(), [&b](double x) { return std::any_of(b.begin(), b.end(), [x](double y) { return std::fabs(x - y) < 2e-3; }); }); };
+                    const auto same = [&](const Vector3d& other) {
+                        const std::vector<double> a = Surfaces(text, start, direction), b = Surfaces(text, other, direction);
+                        return (a.size() % 2 == 0) && (b.size() % 2 == 0) && among(a, b) && among(b, a); };
+                    ++rays;
+                    wrongRays += !same(start - aside) && !same(start + aside);
+                }
+            }
+        }
+        BOOST_CHECK_GT(points, 20000);
+        BOOST_CHECK_GT(rays, 10000);
+        BOOST_CHECK_EQUAL(wrongPoints, 0);
+        BOOST_CHECK_EQUAL(wrongRays, 0);
+    }
+
+    BOOST_AUTO_TEST_CASE( LargeAndSmallLetters )
+    {
+        // The size of a letter must not matter for what a ray meets of it.
+        const Outline round = { { 0, 30, true }, { 0, 60, false }, { 30, 60, true }, { 60, 60, true }, { 60, 0, true }, { 30, 0, true }, { 0, 0, false } };
+        Font font;
+        font.glyphs = { Glyph(4), Glyph(8, std::vector<Outline>{ round }), Glyph(1) };
+        font.encodings = { { 3, 1, 4, { { 'c', 1 } } } };
+        const Bytes file = font.Make();
+        const TextObject usual(file, Text("c"));
+        for (double size : { 1e-4, 1e-2, 1e2, 1e3, 1e4, 1e5, 1e6 })
+        {
+            const TextObject scaled(file, Text("c"));
+            TRANSFORM transform;
+            Compute_Scaling_Transform(&transform, Vector3d(size, size, size));
+            Transform_Object(scaled.object.get(), &transform);
+            int seen = 0, wrong = 0;
+            for (int i = 0; i < 200; ++i)
+            {
+                const Vector3d direction(std::cos(0.37 * i), std::sin(0.37 * i), 0.1 * (i % 5)), start = Vector3d(0.31 + 0.001 * i, 0.29, 0.21) - direction * 3.0;
+                // The ray is as long as the letter is large, so that the depths are the same.
+                const std::vector<double> expected = Surfaces(usual, start, direction), found = Surfaces(scaled, start * size, direction * size);
+                bool same = (found.size() == expected.size());
+                for (size_t n = 0; same && (n < found.size()); ++n)
+                    same = std::fabs(found[n] - expected[n]) < 1e-6;
+                wrong += !same;
+                // The same with a ray of the usual kind, which has the length 1.
+                const std::vector<double> usualRay = Surfaces(scaled, start * size, direction);
+                wrong += (usualRay.size() != expected.size());
+                seen += int(expected.size());
+            }
+            BOOST_CHECK_GT(seen, 300);
+            BOOST_CHECK_MESSAGE(wrong == 0, wrong << " of 400 rays at the size " << size);
+        }
     }
 
     BOOST_AUTO_TEST_CASE( OverlappingOutlines )
