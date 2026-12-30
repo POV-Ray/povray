@@ -14,7 +14,9 @@ POV-Ray's primary source files are generally organized as follows:
       - base: Code shared between multiple modules.
       - `<module-name>`: Code specific to a given module.
   - `source-doc`: General documentation of the POV-Ray source code.
-  - `tests`: Unit tests.
+  - `tests`: Tests.
+      - `render`: Render tests, run by `make check`; see the `README.md` there.
+      - `source`: Unit tests; see `tests/README.md`.
   - `tools`: Optional development tools.
   - `vfe`: Code specific to the _Virtual Front-End_ module.
   - `<os-name>`: Code specific to a given POV-Ray _incarnation_.

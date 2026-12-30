@@ -2,6 +2,8 @@
 
 The unit tests check single pieces of POV-Ray's code (classes and functions) in isolation, without rendering a scene. They use [Boost.Test](https://www.boost.org/doc/libs/release/libs/test/) in its header-only form, so they need nothing beyond the Boost headers the build already requires.
 
+Tests that render scenes and compare the pictures are in `tests/render`; see the [README](render/README.md) there.
+
 All test sources are in `tests/source`; they build into one program, `povtests` (on Windows `povtests64.exe` or `povtests32.exe`), which runs every test and exits with a non-zero code if any fails. The program is never installed.
 
 | File | Covers |
@@ -54,7 +56,7 @@ After the usual `unix/prebuild.sh` and `configure` steps:
 
     make unit-tests
 
-builds the program in `tests/` and runs it. `make check` runs the unit tests and then renders a test scene. Either target fails if a test fails. To run the tests again directly:
+builds the program in `tests/` and runs it. `make check` runs the unit tests, then renders a test scene and runs the render tests. Either target fails if a test fails. To run the tests again directly:
 
     tests/povtests
 
