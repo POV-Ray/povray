@@ -2303,9 +2303,9 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
                 Debug_Info("y[%d]=%lf\n", i+n, ttglyph->y[i+n]);
 #endif
 
-                /* NB: The header is in font units */
-                const SHORT xUnits = SHORT(floor(ttglyph->x[i + n] * ffile->info->unitsPerEm + 0.5));
-                const SHORT yUnits = SHORT(floor(ttglyph->y[i + n] * ffile->info->unitsPerEm + 0.5));
+                /* NB: The header is in font units. An offset can lead out of their range. */
+                const SHORT xUnits = SHORT(clip(floor(ttglyph->x[i + n] * ffile->info->unitsPerEm + 0.5), DBL(SIGNED16_MIN), DBL(SIGNED16_MAX)));
+                const SHORT yUnits = SHORT(clip(floor(ttglyph->y[i + n] * ffile->info->unitsPerEm + 0.5), DBL(SIGNED16_MIN), DBL(SIGNED16_MAX)));
 
                 if (xUnits < ttglyph->header.xMin)
                     ttglyph->header.xMin = xUnits;

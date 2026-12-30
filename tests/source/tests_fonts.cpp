@@ -1083,6 +1083,28 @@ BOOST_AUTO_TEST_SUITE( Fonts )
         BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "error");
     }
 
+    BOOST_AUTO_TEST_CASE( FarAwayParts )
+    {
+        // An offset, or an offset of an offset, can put a part of a letter where the numbers of a font don't reach. Nothing can be said about
+        // that part, but the others must be in their places.
+        Font font = Letters();
+        font.glyphs[kGrave] = Glyph(4, std::vector<Box>{ { 100, 0, 101, 2 } });
+        const std::vector<double> stem = Surfaces(TextObject(font.Make(), Text("I")), Vector3d(-1.0, 0.11, 0.41), Vector3d(1.0, 0.0, 0.0));
+        BOOST_REQUIRE_EQUAL(stem.size(), 2);
+        for (int far : { 100, 3000, 3150, 3176, 3177, 3200, 3270 })
+        {
+            const Glyph letter(4, std::vector<Part>{ { kStem, 0, 0, kOffsets | kWords, {} }, { kGrave, far, 0, kOffsets | kWords, {} } });
+            font.glyphs[kBar] = letter;
+            const std::vector<double> found = Surfaces(TextObject(font.Make(), Text("_")), Vector3d(-1.0, 0.11, 0.41), Vector3d(1.0, 0.0, 0.0));
+            BOOST_TEST_CONTEXT("a part " << far << " cells away")
+            {
+                BOOST_REQUIRE_GE(found.size(), 2);
+                BOOST_CHECK_SMALL(found[0] - stem[0], 1e-9);
+                BOOST_CHECK_SMALL(found[1] - stem[1], 1e-9);
+            }
+        }
+    }
+
     BOOST_AUTO_TEST_CASE( CutShort )
     {
         // Cut anywhere, a font is either refused, or what is needed of it is there and gives the right picture.
