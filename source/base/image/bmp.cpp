@@ -42,6 +42,7 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <memory>
 #include <vector>
 
 // POV-Ray header files (base module)
@@ -541,7 +542,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     unsigned data_location, planes, compression;
     unsigned info;
     bool top_down = false;
-    Image *image = nullptr;
+    std::unique_ptr<Image> image; // (freed when the file turns out to be damaged)
 
     // BMP files used to have no clearly defined gamma by default, but a Microsoft recommendation exists to assume sRGB.
     // Since ~1995, a header extension (BITMAPV4HEADER) with gamma metadata exists, which could be used if present.
@@ -641,22 +642,22 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         if (file->eof ())
             throw POV_EXCEPTION(kFileDataErr, "Unexpected EOF while reading BMP file");
 
-        image = Image::Create (file_width, file_height, ImageDataType::Colour_Map, colormap) ;
+        image.reset(Image::Create (file_width, file_height, ImageDataType::Colour_Map, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
 
         switch (file_depth)
         {
             case 1:
-                Read_BMP_1b(image, *file, file_width, file_height, top_down);
+                Read_BMP_1b(image.get(), *file, file_width, file_height, top_down);
                 break;
             case 4:
                 switch(compression)
                 {
                     case BI_RGB:
-                        Read_BMP_4b_RGB(image, *file, file_width, file_height, top_down);
+                        Read_BMP_4b_RGB(image.get(), *file, file_width, file_height, top_down);
                         break;
                     case BI_RLE4:
-                        Read_BMP_4b_RLE(image, *file, file_width, file_height);
+                        Read_BMP_4b_RLE(image.get(), *file, file_width, file_height);
                         break;
                     default:
                         throw POV_EXCEPTION(kFileDataErr, "Unknown compression scheme in BMP file");
@@ -666,10 +667,10 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                 switch(compression)
                 {
                     case BI_RGB:
-                        Read_BMP_8b_RGB(image, *file, file_width, file_height, top_down);
+                        Read_BMP_8b_RGB(image.get(), *file, file_width, file_height, top_down);
                         break;
                     case BI_RLE8:
-                        Read_BMP_8b_RLE(image, *file, file_width, file_height);
+                        Read_BMP_8b_RLE(image.get(), *file, file_width, file_height);
                         break;
                     default:
                         throw POV_EXCEPTION(kFileDataErr, "Unknown compression scheme in BMP file");
@@ -685,7 +686,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         ImageDataType imagetype = options.itype ;
         if (imagetype == ImageDataType::Undefined)
             imagetype = Image::GetImageDataType(8, 3, has_alpha, gamma);
-        image = Image::Create (file_width, file_height, imagetype) ;
+        image.reset(Image::Create (file_width, file_height, imagetype)) ;
         image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
 
@@ -702,14 +703,14 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                 unsigned int r = Read_Safe_Char (*file);
                 if (has_alpha)
                     a = Read_Safe_Char (*file);
-                SetEncodedRGBAValue (image, x, y, gamma, 255, r, g, b, a, premul);
+                SetEncodedRGBAValue (image.get(), x, y, gamma, 255, r, g, b, a, premul);
             }
             if (pad && !Skip (file, pad))
                 throw POV_EXCEPTION(kFileDataErr, "Error reading data from BMP image.") ;
         }
     }
 
-    return (image) ;
+    return (image.release()) ;
 
 }
 

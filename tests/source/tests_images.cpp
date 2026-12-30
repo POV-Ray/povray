@@ -1534,6 +1534,7 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                     for (unsigned x = 0; x < 2; ++x)
                         BOOST_CHECK_EQUAL(std::lround(image->GetGrayValue(x, y) * 65535), long(expected[y][x]));
             }
+            BOOST_CHECK_EQUAL(Read(Image::POT, GifFile({ "011", "210" }, ManyColours(256), false)), "error");           // it has no right half
         }
 
         BOOST_AUTO_TEST_CASE( CutShort )
