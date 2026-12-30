@@ -1339,10 +1339,12 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
         BOOST_AUTO_TEST_CASE( FirstByte )
         {
             // the pixels start right behind the line with the size, whatever their first byte is
-            for (unsigned v : { 10u, 12u, 32u, 43u, 45u })
-                BOOST_CHECK_EQUAL(ReadHdr(HdrFile("-Y 1 +X 2", { v, 21 })), "2x1: " + std::to_string(v) + " 21");
-            KNOWN_DEFECT_EQUAL("a first byte of 13 is taken for a part of the line end before it, as IStream::getline() accepts LF CR as one",
-                               ReadHdr(HdrFile("-Y 1 +X 2", { 13, 21 })), "2x1: 13 21");
+            // changes.txt: "Radiance HDR pictures whose pixels begin with a byte of 13 can now be read." The same for other ways to end a line.
+            struct { const char *name; const char *lineEnd; } table[] = { { "LF", "\n" }, { "CR LF", "\r\n" }, { "CR", "\r" }, { "LF CR", "\n\r" } };
+            for (const auto& row : table)
+                for (unsigned v : { 10u, 12u, 13u, 32u, 43u, 45u })
+                    BOOST_TEST_CONTEXT("lines that end with " << row.name << ", a first byte of " << v)
+                        BOOST_CHECK_EQUAL(ReadHdr(HdrFile("-Y 1 +X 2", { v, 21 }, row.lineEnd)), "2x1: " + std::to_string(v) + " 21");
         }
 
         BOOST_AUTO_TEST_CASE( Refused )
