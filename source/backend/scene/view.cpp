@@ -648,13 +648,13 @@ View::View(shared_ptr<BackendSceneData> sd, unsigned int width, unsigned int hei
 
 View::~View()
 {
-    stopRequsted = true; // NOTE: Order is important here, set this before stopping the queue!
+    stopRequsted = true; // NOTE: Order is important here, set this before closing the queue!
 
     // (as in StopRender(): render threads that are held at the frame barrier are not kept waiting)
     if (viewData.rtrData != nullptr)
         viewData.rtrData->Stop();
 
-    renderTasks.Stop();
+    renderTasks.Close();
 
     if (renderControlThread != nullptr)
         renderControlThread->join();
