@@ -138,8 +138,8 @@ struct Font
 
     Font() : longLocations(false), lastLocation(true), widths(0) {}
 
-    /// The rectangle that a glyph fills.
-    Box Extent(int n) const
+    /// The rectangle that a glyph fills. Parts of parts count to a certain depth only, as there may be no end of them.
+    Box Extent(int n, int depth = 0) const
     {
         Box result = { 1000, 1000, -1000, -1000 };
         for (const Box& b : glyphs[n].boxes)
@@ -148,9 +148,9 @@ struct Font
             for (const Point& p : o)
                 Add(result, { p.x / kCell, p.y / kCell, p.x / kCell, p.y / kCell }, 0, 0);
         for (const Part& p : glyphs[n].parts)
-            if (size_t(p.glyph) < glyphs.size())
+            if ((size_t(p.glyph) < glyphs.size()) && (depth < 5))
             {
-                Box b = Extent(p.glyph);
+                Box b = Extent(p.glyph, depth + 1);
                 if (b.x0 <= b.x1)
                     Add(result, (p.flags & (kScale | kTwoScales | kMatrix)) ? Moved(b, p.matrix) : b, p.dx, p.dy);
             }
@@ -1024,6 +1024,56 @@ BOOST_AUTO_TEST_SUITE( Fonts )
         for (int parts : { 11, 21, 22, 30 })
             BOOST_CHECK_EQUAL(Draw(letter(parts, outlines), Text("_I")), "error");
         BOOST_CHECK_EQUAL(Draw(letter(60, points), Text("I")), "#|#");
+    }
+
+    BOOST_AUTO_TEST_CASE( PartsOfParts )
+    {
+        // A part of a letter may have parts itself.
+        const auto with = [](int glyph, int times) { return Glyph(4, std::vector<Part>(times, Part{ glyph, 0, 0, kOffsets, {} })); };
+        for (int depth : { 1, 2, 5, 20 })
+        {
+            Font font = Letters();
+            font.glyphs[kGrave] = Glyph(4, std::vector<Box>{ { 0, 0, 1, 2 } });
+            for (int i = 0; i < depth; ++i)
+                font.glyphs.push_back(with((i == 0) ? int(kGrave) : int(kLast) + i, 1));
+            font.glyphs[kBar] = with(kLast + depth, 1);
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_I")), "#....#|#....#");
+        }
+
+        // It cannot be a part of itself, though, neither directly nor by way of others.
+        for (int length : { 1, 2, 3, 50 })
+            for (int times : { 1, 2 })
+            {
+                Font font = Letters();
+                font.glyphs[kBar] = with((length == 1) ? int(kBar) : int(kLast) + 1, times);
+                for (int i = 1; i < length; ++i)
+                    font.glyphs.push_back(with((i + 1 == length) ? int(kBar) : int(kLast) + i + 1, times));
+                BOOST_TEST_CONTEXT("a ring of " << length << ", each " << times << " times")
+                {
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "error");
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I_")), "error");
+                    BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I")), "#|#");
+                }
+            }
+
+        // Without a ring there is an end, but it can be out of reach: here the last glyph would be read 2 to the power of 40 times.
+        for (int last : { int(kSpace), int(kStem) })
+        {
+            Font font = Letters();
+            for (int i = 0; i < 40; ++i)
+                font.glyphs.push_back(with((i == 0) ? last : int(kLast) + i, 2));
+            font.glyphs[kBar] = with(kLast + 40, 1);
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "error");
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I")), "#|#");
+        }
+
+        // ... or too deep.
+        Font font = Letters();
+        for (int i = 0; i < 30000; ++i)
+            font.glyphs.push_back(with((i == 0) ? int(kStem) : int(kLast) + i, 1));
+        font.glyphs[kBar] = with(kLast + 30000, 1);
+        font.longLocations = true;
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "error");
     }
 
     BOOST_AUTO_TEST_CASE( CutShort )

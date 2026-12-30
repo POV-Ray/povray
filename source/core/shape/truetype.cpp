@@ -67,6 +67,11 @@ namespace pov
 
 const DBL TTF_Tolerance = 1.0e-6;    /* -4 worked, -8 failed */
 
+/* How deep the parts of a glyph can be nested, and how many of them we read for one character, those of parts included. Fonts stay far below
+ * that: among 1.3 million glyphs of 600 fonts, the most were 4 and 35. */
+const int kMaxGlyphDepth = 64;
+const int kMaxGlyphParts = 65535;
+
 const int MAX_ITERATIONS = 50;
 const DBL COEFF_LIMIT = 1.0e-20;
 
@@ -355,7 +360,7 @@ USHORT ProcessFormat0Glyph(TrueTypeFont *ffile, unsigned int search_char);
 USHORT ProcessFormat4Glyph(TrueTypeFont *ffile, unsigned int search_char);
 USHORT ProcessFormat6Glyph(TrueTypeFont *ffile, unsigned int search_char);
 GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, unsigned int glyph_index, unsigned int c);
-GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index, unsigned int c);
+GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index, unsigned int c, int depth, int& parts);
 GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph);
 
 SHORT readSHORT(IStream *infile, int line, const char *file)
@@ -1685,7 +1690,8 @@ GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, unsigned int glyph_index, unsigne
     GlyphOutline *ttglyph;
     GlyphPtr glyph;
 
-    ttglyph = ExtractGlyphOutline(ffile, glyph_index, c);
+    int parts = 0;
+    ttglyph = ExtractGlyphOutline(ffile, glyph_index, c, 0, parts);
     POV_SHAPE_ASSERT(ttglyph != nullptr);
 
     /*
@@ -1804,7 +1810,7 @@ GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, unsigned int glyph_index, unsigne
 *   -
 *
 ******************************************************************************/
-GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index, unsigned int c)
+GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index, unsigned int c, int depth, int& parts)
 {
     int i;
     USHORT n;
@@ -1813,6 +1819,13 @@ GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index,
 
     if (glyph_index >= ffile->info->numGlyphs)
         throw POV_EXCEPTION(kFileDataErr, "TrueType font file refers to a glyph that it does not contain.");
+
+    /*
+     * In a damaged font a glyph can be a part of itself, directly or by way of others, or have parts of parts in such numbers that we
+     * would never come to the end of them.
+     */
+    if ((depth > kMaxGlyphDepth) || (++parts > kMaxGlyphParts))
+        throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph that has too many parts, or is a part of itself.");
 
     ttglyph = new GlyphOutline;
     ttglyph->myMetrics = glyph_index;
@@ -2131,7 +2144,7 @@ GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, unsigned int glyph_index,
             }
 
             current_pos = ffile->fp->tellg ();
-            sub_ttglyph = ExtractGlyphOutline(ffile, sub_glyph_index, c);
+            sub_ttglyph = ExtractGlyphOutline(ffile, sub_glyph_index, c, depth + 1, parts);
             ffile->fp->seekg (current_pos);
 
             if ((nc2 = sub_ttglyph->header.numContours) == 0)
