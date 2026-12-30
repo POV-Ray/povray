@@ -684,6 +684,10 @@ Miscellaneous:
     cut short beside it, for example "0" in the font Dubai Light, in v3.7 as
     well.
 
+  - Letters of `text` objects whose strokes overlap in the font, such as "E" in
+    Bahnschrift and many letters in Cascadia Code, had holes where they do, and
+    walls inside, in v3.7 as well. They are now filled, as in other programs.
+
   - IFF (ILBM) pictures can be read again; in v3.7, too, every one of them
     ended in "Cannot access data in file". HAM pictures with 7 or 8 planes and
     "extra half-brite" pictures are now supported as well. Damaged IFF files
