@@ -50,6 +50,7 @@
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/types.h"
 #include "base/image/colourspace.h"
 #include "base/image/dither.h"
@@ -241,7 +242,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
         image.reset(Image::Create(width, height, imagetype));
     // NB: HDR files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
-    std::unique_ptr<unsigned char[]> scanline(new unsigned char[4 * width]);
+    std::unique_ptr<unsigned char[]> scanline(new unsigned char[SafeUnsignedProduct<size_t>(4u, width)]);
     for(int row = 0; row < height; row++)
     {
         // determine scanline type
