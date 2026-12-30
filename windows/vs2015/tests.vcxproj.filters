@@ -48,6 +48,9 @@
     <ClCompile Include="..\..\tests\source\tests_images.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\tests\source\tests_includefiles.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\tests\source\tests_lemon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

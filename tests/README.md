@@ -23,6 +23,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_bounding.cpp` | the boxes that bound objects (`core/bounding`): how they are kept in single precision, and that the BSP tree hands over every object whose box a ray passes through |
 | `tests_bounds.cpp` | the bounding boxes of planes and polynomials that are clipped, transformed or part of an intersection: nothing that can be seen lies outside of them |
 | `tests_lemon.cpp` | where rays meet a `lemon` (`core/shape/lemon.cpp`), from near and far, from inside and from its surface |
+| `tests_includefiles.cpp` | macros of the standard include files (`distribution/include`), taken from the copies that are built into the program |
 | `tests_camera.cpp` | the rays of a `mesh_camera` (`core/render/tracepixel.cpp`): which face each of them starts from |
 | `tests_streams.cpp` | the names `stdout`, `stderr` and `stdin` for output files (`base/fileinputoutput.h`); the width at which text is wrapped (`base/textstreambuffer.h`) |
 | `tests_shellout.cpp` | the shell-out commands (`frontend/shelloutprocessing.h`): splitting, `%` substitutions, order of events and return actions |
