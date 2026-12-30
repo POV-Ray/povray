@@ -710,6 +710,9 @@ Miscellaneous:
   - Negative array dimensions, and dimensions for more elements than can be
     counted, are now errors. Some of them could crash the parser.
 
+  - An array subscript of 2^31 or more is now reported as out of range, not as
+    negative.
+
   - A `text` object with a character that the font does not have, or a font
     that refers to a glyph which it does not contain, could make the program
     read past the end of the font's tables, and so crash.

@@ -592,12 +592,16 @@ void Parser::Read_Symbol(const RawToken& rawToken)
                                     LValue_Ok = oldLValueOk;
                                     Inside_Ifdef = oldInsideIfdef;
                                 }
-                                k=(int)(val + EPSILON);
-
-                                if ((k < 0) || (val < -EPSILON))
+                                if (val < -EPSILON)
                                 {
                                     Error("Negative subscript");
                                 }
+                                // NB: This has to be checked before the conversion, as the value may not fit into an `int`.
+                                if (!(val + EPSILON < std::numeric_limits<int>::max()))
+                                {
+                                    Error("Array subscript out of range");
+                                }
+                                k=(int)(val + EPSILON);
 
                                 if (k >= a->Sizes[i])
                                 {
