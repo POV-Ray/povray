@@ -521,6 +521,43 @@ Miscellaneous:
 
   - Negative area light sizes could cause writes outside the light's grid.
 
+  - Light could pass through a `sor`, `lathe`, `superellipsoid`,
+    `height_field`, `julia_fractal` or `isosurface` object, or a mesh without
+    `inside_vector`, where the lit surface was within 0.001 units of the
+    object or belonged to it. An intersection that close is ignored, so that
+    a surface does not shadow itself, but it kept these objects from looking
+    for the next one, and they cast no shadow there at all. A ball resting on
+    a floor could let a small disc of light through where it touched it, and
+    an open `sor` bowl with many points was lit through its far wall. In many
+    pictures the shadow cache hid this by chance (see the entry about shadows
+    that depend on what had been rendered before them, below).
+
+    Reflected and refracted rays could miss such an object in the same way,
+    within 0.0001 units of it. All these rays now find the walls farther
+    away, so shadows close to such an object, or within a rough height field
+    or Julia fractal, can be darker than before.
+
+    A `sor` or `lathe` with many points can still let light through, as it did
+    before, because the fast way to find its intersections is not exact enough
+    for so many. The keyword `sturm` prevents nearly all of that.
+
+  - In CSG, the surfaces of a `julia_fractal` behind the first one met by a
+    ray were taken to be nearer than they are, by up to one step of the search
+    for each surface before them, and so could hide another object that was
+    just in front of them.
+
+  - A `julia_fractal` of the `hypercomplex` type that reaches the sphere of
+    radius 4 around it, as many of those made with `exp`, `ln` or `reciprocal`
+    do, was full of tiny holes where that sphere cuts it off.
+
+  - A `parametric` object let light through in the same way if its `accuracy`
+    was small. With a spherical container (`contained_by { sphere { ... } }`)
+    it did so with any `accuracy`: a ray that started inside the container,
+    such as a shadow ray or a reflected ray from the surface itself, found the
+    parts of the surface behind its start first, and then passed through
+    everything in front of it. Much of the shadow that such a surface casts on
+    itself was missing. It is there now.
+
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
     source, cast its shadow only when the shadow cache happened to hold that

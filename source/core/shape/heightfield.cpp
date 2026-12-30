@@ -1630,11 +1630,9 @@ bool HField::dda_traversal(const BasicRay &ray, const Vector3d& Start, const HFB
 
             if (intersect_pixel(x, z, ray, y1, y2, HField_Stack, RRay, mindist, maxdist, Thread))
             {
-                if (Type & IS_CHILD_OBJECT)
-                {
-                    found = true;
-                }
-                else
+                found = true;
+
+                if (CanStopAt(HField_Stack->top().Depth))
                 {
                     return(true);
                 }
@@ -1652,11 +1650,9 @@ bool HField::dda_traversal(const BasicRay &ray, const Vector3d& Start, const HFB
                 {
                     if (intersect_pixel(x, z, ray, y1, y2, HField_Stack, RRay, mindist, maxdist, Thread))
                     {
-                        if (Type & IS_CHILD_OBJECT)
-                        {
-                            found = true;
-                        }
-                        else
+                        found = true;
+
+                        if (CanStopAt(HField_Stack->top().Depth))
                         {
                             return(true);
                         }
@@ -1761,11 +1757,9 @@ bool HField::dda_traversal(const BasicRay &ray, const Vector3d& Start, const HFB
 
             if (intersect_pixel(x, z, ray, y1, y2, HField_Stack, RRay, mindist, maxdist, Thread))
             {
-                if (Type & IS_CHILD_OBJECT)
-                {
-                    found = true;
-                }
-                else
+                found = true;
+
+                if (CanStopAt(HField_Stack->top().Depth))
                 {
                     return(true);
                 }
@@ -1783,11 +1777,9 @@ bool HField::dda_traversal(const BasicRay &ray, const Vector3d& Start, const HFB
                 {
                     if (intersect_pixel(x, z, ray, y1, y2, HField_Stack, RRay, mindist, maxdist, Thread))
                     {
-                        if (Type & IS_CHILD_OBJECT)
-                        {
-                            found = true;
-                        }
-                        else
+                        found = true;
+
+                        if (CanStopAt(HField_Stack->top().Depth))
                         {
                             return(true);
                         }
@@ -2054,11 +2046,9 @@ bool HField::block_traversal(const BasicRay &ray, const Vector3d& Start, IStack 
 
             if (dda_traversal(ray, nearP, &Data->Block[z][x], HField_Stack, RRay, mindist, maxdist, Thread))
             {
-                if (Type & IS_CHILD_OBJECT)
-                {
-                    found = true;
-                }
-                else
+                found = true;
+
+                if (CanStopAt(HField_Stack->top().Depth))
                 {
                     return(true);
                 }

@@ -1522,7 +1522,10 @@ bool Mesh::intersect_bbox_tree(const BasicRay &ray, const BasicRay &Orig_Ray, DB
                 {
                     found = true;
 
-                    Best = Depth;
+                    /* The caller may ignore an intersection this close to the start of the ray, and then needs the next one. */
+
+                    if (!MayBeIgnored(Depth / len))
+                        Best = Depth;
                 }
             }
         }
