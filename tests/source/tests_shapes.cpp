@@ -1117,6 +1117,46 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceInATightContainer )
     }
 }
 
+BOOST_AUTO_TEST_CASE( ParametricSurfaceOfUndefinedFunctions )
+{
+    // The square root is not a number in the corners of the range of u and v, and there is no surface there. What is left is half a ball.
+    typedef const std::vector<double> Uv;
+    for (int axis : { X, Y, Z })
+    {
+        World world;
+        const int first = (axis + 1) % 3, second = (axis + 2) % 3;
+        NativeFunction::Code functions[3];
+        functions[first] = [](Uv& p) { return p[0]; };
+        functions[second] = [](Uv& p) { return p[1]; };
+        functions[axis] = [](Uv& p) { return std::sqrt(1.0 - p[0] * p[0] - p[1] * p[1]); };
+        Shape half(MakeParametricOf(functions[X], functions[Y], functions[Z],
+                                    Vector2d(-1.0, -1.0), Vector2d(1.0, 1.0), Vector3d(-1.1), Vector3d(1.1), 0.002, 3.0));
+        int missed = 0, nothingThere = 0;
+        for (double a = -0.98; a < 1.0; a += 0.07)
+        {
+            for (double b = -0.97; b < 1.0; b += 0.07)
+            {
+                const double distance = std::sqrt(a * a + b * b);
+                Vector3d origin, direction(0.0);
+                origin[first] = a;
+                origin[second] = b;
+                origin[axis] = 3.0;
+                direction[axis] = -1.0;
+                const double depth = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*half, origin, direction, *world.thread));
+                if (distance < 0.95)
+                    missed += (std::fabs(depth - (3.0 - std::sqrt(1.0 - distance * distance))) > 1e-4);
+                else if (distance > 1.0)
+                    nothingThere += (depth < HUGE_VAL);
+            }
+        }
+        BOOST_TEST_CONTEXT("undefined along " << "xyz"[axis])
+        {
+            BOOST_CHECK_MESSAGE(missed == 0, missed << " rays do not meet the half ball where it is");
+            BOOST_CHECK_MESSAGE(nothingThere == 0, nothingThere << " rays meet a surface where there is none");
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE( ParametricSurfaceOfSteepFunctions )
 {
     // The steeper the functions, the larger the smallest patches of the surface that the search looks at, and the farther away

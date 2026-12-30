@@ -1224,6 +1224,13 @@ void Parametric::Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn
     /* same as above to get a lower bound from the two edge lower bounds */
     Interval( fnvec_hi[U]-fnvec_low[U], f_0_min, f_1_min, max_gradient, &low, &junk);
 
+    // If the function is not a number at one of the corners, nothing is known about its values between them.
+    if (!(low <= hi))
+    {
+        low = -HUGE_VAL;
+        hi = HUGE_VAL;
+    }
+
     /*
     char str[200];
     int its=0;
