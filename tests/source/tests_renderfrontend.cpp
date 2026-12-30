@@ -17,6 +17,9 @@
 /// the request that the back end gets, and at the file. The back end's part is to compare the places
 /// of the finished blocks with its own; that is tested with the real one.
 ///
+/// So is the mosaic preview: whatever squares have been drawn on the way, a render has to end with the
+/// picture that it gives without a preview, and with the same on the display.
+///
 /// @copyright
 /// @parblock
 ///
@@ -46,6 +49,7 @@
 ///
 //******************************************************************************
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -541,11 +545,84 @@ private:
     }
 };
 
-/// Renders a picture of which the given blocks are said to be finished.
-/// @return     What has kept the render from being started; empty if nothing has. The blocks rendered are in `rendered`.
-std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings& settings, Ints finished, Ints& rendered)
+/// A display that keeps the colour of each pixel.
+class Screen : public Display
 {
-    BlockReceiver receiver(context);
+public:
+    std::vector<std::array<unsigned char, 4>> pixels;
+
+    Screen(unsigned int w, unsigned int h) : Display(w, h), pixels(size_t(w) * h) {}
+    virtual void Initialise() override {}
+    virtual void DrawPixel(unsigned int x, unsigned int y, const RGBA8& c) override
+    {
+        if ((x < GetWidth()) && (y < GetHeight())) // (a square may reach over the edge of the picture)
+            pixels[size_t(y) * GetWidth() + x] = {{ c.red, c.green, c.blue, c.alpha }};
+    }
+};
+
+/// An image and a display, with what the front end has drawn there.
+class Picture
+{
+public:
+    long long traced = 0;   ///< How many pixels have been traced for it.
+
+    Picture(int w, int h) : screen(new Screen(w, h))
+    {
+        view.image = ImageProcessing(w, h).GetImage();
+        view.display = screen;
+        view.greyscaleDisplay = false;
+    }
+
+    void Draw(POVMS_Message& msg)
+    {
+        ImageMessageHandler().HandleMessage(scene, view, msg.GetIdentifier(), msg);
+    }
+
+    /// Counts the pixels that are not those of another picture, in the image or on the display.
+    int CountDifferent(const Picture& other) const
+    {
+        int count = 0;
+        for (unsigned int i = 0; i < screen->pixels.size(); ++i)
+        {
+            const unsigned int x = i % screen->GetWidth(), y = i / screen->GetWidth();
+            RGBTColour a, b;
+            view.image->GetRGBTValue(x, y, a, true);
+            other.view.image->GetRGBTValue(x, y, b, true);
+            count += (a.red() != b.red()) || (a.green() != b.green()) || (a.blue() != b.blue()) || (a.transm() != b.transm()) ||
+                     (screen->pixels[i] != other.screen->pixels[i]);
+        }
+        return count;
+    }
+
+private:
+    SceneData scene;
+    ViewData view;
+    std::shared_ptr<Screen> screen;
+};
+
+/// Has the front end draw what a render sends.
+class PictureReceiver : public POVMS_MessageReceiver
+{
+public:
+    PictureReceiver(POVMSContext c, Picture& p) : POVMS_MessageReceiver(c), picture(p)
+    {
+        InstallFront(kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelSet, this, &PictureReceiver::Draw);
+        InstallFront(kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet, this, &PictureReceiver::Draw);
+        InstallFront(kPOVMsgClass_ViewOutput, kPOVMsgIdent_RenderStatistics, this, &PictureReceiver::Count);
+    }
+
+private:
+    Picture& picture;
+
+    void Draw(POVMS_Message& msg, POVMS_Message&, int)  { picture.Draw(msg); }
+    void Count(POVMS_Message& msg, POVMS_Message&, int) { picture.traced += msg.GetLong(kPOVAttrib_Pixels); }
+};
+
+/// Renders a picture. All its messages have been handled then.
+/// @param  more    Sets further options.
+/// @return         What has kept the render from being started; empty if nothing has.
+std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings& settings, const std::function<void(POVMS_Object&)>& more)
+{
     std::string error;
     {
         POVMS_Object options(kPOVObjectClass_RenderOptions);
@@ -556,8 +633,7 @@ std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings&
         options.SetFloat(kPOVAttrib_Top, settings.top);
         options.SetFloat(kPOVAttrib_Right, settings.right);
         options.SetFloat(kPOVAttrib_Bottom, settings.bottom);
-        if (!finished.empty())
-            options.SetIntVector(kPOVAttrib_PixelBlockList, finished);
+        more(options);
         const std::shared_ptr<pov::View> view = scene.NewView(settings.width, settings.height, kViewId);
         try
         {
@@ -568,6 +644,18 @@ std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings&
         catch (pov_base::Exception& e) { error = e.what(); }
     }
     while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
+    return error;
+}
+
+/// Renders a picture of which the given blocks are said to be finished. The blocks that have been rendered are in `rendered` then.
+std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings& settings, Ints finished, Ints& rendered)
+{
+    BlockReceiver receiver(context);
+    const std::string error = Render(scene, context, settings, [&](POVMS_Object& options)
+    {
+        if (!finished.empty())
+            options.SetIntVector(kPOVAttrib_PixelBlockList, finished);
+    });
     rendered = receiver.blocks;
     return error;
 }
@@ -852,6 +940,83 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
         POVMS_Message block = Block(0, 0, 9, 5, 0.6f, 4);
         BOOST_CHECK_NO_THROW(ImageMessageHandler().HandleMessage(scene, view, block.GetIdentifier(), block));
         BOOST_CHECK_EQUAL(Text(*view.image), "6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n");
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE( MosaicPreview )
+
+    BOOST_AUTO_TEST_CASE( SamePictureAsWithout )
+    {
+        // each pixel has a colour of its own
+        const std::string colours = pov_tests::kVersion +
+            "global_settings { assumed_gamma 1 } camera { orthographic location <0.5, 0.5, -1> direction z right x up y }\n"
+            "plane { z, 0 finish { ambient 0 diffuse 0 emission 1 } pigment { average pigment_map {\n"
+            "    [1 gradient x color_map { [0 rgb 0] [1 rgb x] }] [1 gradient y color_map { [0 rgb 0] [1 rgb y] }] } } }\n";
+        const int width = 50, height = 36;
+        const struct
+        {
+            float left, top, right, bottom; // of the part, as columns and rows from 1 or as fractions
+            int size, pattern;              // of the blocks (pattern 3 begins with those at the lower right)
+            int first, last;                // size of the squares
+        } cases[] = {
+            // the whole image, with blocks that the squares fit into, that are smaller, and that are not a multiple of them
+            {  1,     1,     50,    36,     8, 0,  8, 1 },
+            {  1,     1,     50,    36,     4, 3,  8, 1 },
+            {  1,     1,     50,    36,    10, 0,  8, 1 },
+            {  1,     1,     50,    36,    11, 3,  8, 1 },
+            // parts that begin at an odd column and an even row, counted from 0, or at a multiple of 4 that is none of 8
+            {  4,     7,     47,    31,     8, 0,  8, 1 },
+            {  4,     7,     47,    31,    10, 3,  8, 1 },
+            {  5,     5,     50,    36,     8, 0,  8, 1 },
+            { 25,     2,     25,    35,     8, 0,  8, 1 },
+            // the squares are on the display only
+            {  0.2f,  0.25f,  0.8f,  0.75f, 8, 0,  8, 4 },
+            {  4,     7,     47,    31,     4, 3,  8, 4 }
+        };
+
+        // of a render that is continued, every third block is finished
+        Ints finished, unfinished;
+        for (int i = 0; i < width * height; ++i)
+            (i % 3 == 1 ? finished : unfinished).push_back(i);
+
+        bool parsed = false;
+        pov_tests::Parse(colours, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+        {
+            parsed = true;
+            for (const auto& c : cases)
+            {
+                BOOST_TEST_CONTEXT("part " << c.left << "," << c.top << " to " << c.right << "," << c.bottom << ", blocks of " << c.size << ", pattern " << c.pattern <<
+                                   ", squares from " << c.first << " to " << c.last)
+                {
+                    const auto render = [&](Picture& picture, bool preview, Ints skip)
+                    {
+                        PictureReceiver receiver(context, picture);
+                        const BlockSettings settings = { width, height, c.size, c.pattern, 0, c.left, c.top, c.right, c.bottom };
+                        BOOST_CHECK_EQUAL(Render(scene, context, settings, [&](POVMS_Object& options)
+                        {
+                            options.SetInt(kPOVAttrib_PreviewStartSize, preview ? c.first : 1);
+                            options.SetInt(kPOVAttrib_PreviewEndSize, preview ? c.last : 1);
+                            if (!skip.empty())
+                                options.SetIntVector(kPOVAttrib_PixelSkipList, skip);
+                        }), "");
+                    };
+
+                    Picture plain(width, height), whole(width, height), continued(width, height);
+                    render(plain, false, Ints());
+
+                    render(whole, true, Ints());
+                    BOOST_CHECK_EQUAL(whole.CountDifferent(plain), 0);
+                    if (c.last == 1) // (then no pixel has to be traced twice)
+                        BOOST_CHECK_EQUAL(whole.traced, plain.traced);
+
+                    render(continued, false, unfinished);
+                    render(continued, true, finished);
+                    BOOST_CHECK_EQUAL(continued.CountDifferent(plain), 0);
+                }
+            }
+        });
+        BOOST_CHECK(parsed);
     }
 
 BOOST_AUTO_TEST_SUITE_END()
