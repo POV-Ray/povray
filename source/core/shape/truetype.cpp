@@ -1013,6 +1013,12 @@ void ProcessHeadTable(TrueTypeFont *ffile, int head_table_offset)
         throw POV_EXCEPTION(kFileDataErr, "Cannot read TrueType font.");
     }
 
+    /* All lengths in the font are divided by this */
+    if (fontHeader.unitsPerEm == 0)
+    {
+        throw POV_EXCEPTION(kFileDataErr, "TrueType font file does not say how large its glyphs are.");
+    }
+
     ffile->info->indexToLocFormat = fontHeader.indexToLocFormat;
     ffile->info->unitsPerEm = fontHeader.unitsPerEm;
 }

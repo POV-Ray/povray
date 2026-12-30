@@ -136,8 +136,9 @@ struct Font
     bool longLocations;
     bool lastLocation;                                              ///< whether the table of locations says where the last glyph ends
     int widths;                                                     ///< how many glyphs have a width of their own; 0 for all
+    int unitsPerEm;                                                 ///< what the file says about it; the numbers in it stay the same
 
-    Font() : longLocations(false), lastLocation(true), widths(0) {}
+    Font() : longLocations(false), lastLocation(true), widths(0), unitsPerEm(kUnitsPerEm) {}
 
     /// The rectangle that a glyph fills. Parts of parts count to a certain depth only, as there may be no end of them.
     Box Extent(int n, int depth = 0) const
@@ -181,7 +182,7 @@ struct Font
         std::vector<std::pair<Bytes, Bytes>> tables = {
             { "cmap", Characters() },
             { "glyf", outlines },
-            { "head", Be32(0x10000) + Be32(0x10000) + Be32(0) + Be32(0x5F0F3CF5) + Be16(0) + Be16(kUnitsPerEm) + Bytes(16, char(0)) +
+            { "head", Be32(0x10000) + Be32(0x10000) + Be32(0) + Be32(0x5F0F3CF5) + Be16(0) + Be16(unitsPerEm) + Bytes(16, char(0)) +
                       Bytes(8, char(0)) + Be16(0) + Be16(8) + Be16(2) + Be16(longLocations ? 1 : 0) + Be16(0) },
             { "hhea", Be32(0x10000) + Bytes(30, char(0)) + Be16(withWidth) },
             { "hmtx", metrics },
@@ -1193,6 +1194,34 @@ BOOST_AUTO_TEST_SUITE( Fonts )
                 BOOST_CHECK_SMALL(found[0] - stem[0], 1e-9);
                 BOOST_CHECK_SMALL(found[1] - stem[1], 1e-9);
             }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( UnitsPerEm )
+    {
+        // How large the letters are depends on a number in the font. It is 16 to 16384 by the standard, but others work, too. With 0 there is no size.
+        Font font = Letters();
+        font.glyphs[kBar] = Glyph(4, std::vector<Part>{ { kStem, 0, 0, kOffsets, {} } });
+        const Vector3d origin(-1.0, 0.0011, 0.41), direction(1.0, 0.0, 0.0);
+        for (const char *text : { "I", "_" })
+        {
+            font.unitsPerEm = kUnitsPerEm;
+            const std::vector<double> usual = Surfaces(TextObject(font.Make(), Text(text)), origin, direction);
+            BOOST_REQUIRE_EQUAL(usual.size(), 2);
+            for (int units : { 1, 15, 16, 64, 1000, 16384, 16385, 65535 })
+            {
+                font.unitsPerEm = units;
+                const double size = double(kUnitsPerEm) / units;
+                const std::vector<double> found = Surfaces(TextObject(font.Make(), Text(text)), Vector3d(-1.0, 0.0011 * size, 0.41), direction);
+                BOOST_TEST_CONTEXT(units << " units, letter " << text)
+                {
+                    BOOST_REQUIRE_EQUAL(found.size(), 2);
+                    for (int i = 0; i < 2; ++i)
+                        BOOST_CHECK_CLOSE_FRACTION(found[i] - 1.0, (usual[i] - 1.0) * size, 1e-6);
+                }
+            }
+            font.unitsPerEm = 0;
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text(text)), "error");
         }
     }
 
