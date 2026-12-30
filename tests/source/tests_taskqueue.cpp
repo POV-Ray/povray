@@ -74,9 +74,10 @@ bool WaitFor(const std::atomic<bool>& flag)
     return flag;
 }
 
-/// What a test and its @ref SlowToEnd task tell each other. (The queue deletes the task.)
+/// What a test and its tasks tell each other. (The queue deletes the tasks.)
 struct Signals
 {
+    std::atomic<bool> started{ false };
     std::atomic<bool> stopping{ false };
     std::atomic<bool> mayEnd{ false };
 };
@@ -91,6 +92,7 @@ public:
 protected:
     void Run() override
     {
+        signals.started = true;
         for (;;)
         {
             Cooperate();
@@ -108,6 +110,29 @@ protected:
 
 private:
     Signals& signals;
+};
+
+/// A task that ends when the test lets it, and never looks whether it is to pause.
+class DoesNotLook : public pov::Task
+{
+public:
+    DoesNotLook(pov_base::ThreadData& data, Signals& s, bool f = false) : Task(&data, [](pov_base::Exception&) {}), signals(s), fails(f) {}
+
+protected:
+    void Run() override
+    {
+        signals.started = true;
+        WaitFor(signals.mayEnd);
+        if (fails)
+            throw POV_EXCEPTION_STRING("The test wants this task to fail.");
+    }
+
+    void Stopped() override {}
+    void Finish() override {}
+
+private:
+    Signals& signals;
+    const bool fails;
 };
 
 /// A control thread that calls `Process()` once.
@@ -145,6 +170,41 @@ private:
     std::atomic<bool> called{ false };
     std::atomic<bool> returned{ false };
     std::atomic<bool> result{ false };
+    std::thread thread; // the last member: it uses the others
+};
+
+/// A control thread like that of a scene or a view, which goes on for as long as the test lasts.
+class Worker
+{
+public:
+    explicit Worker(TaskQueue& q) : queue(q), thread([this]()
+    {
+        while (!over)
+        {
+            while (queue.Process() && !over) {}
+            Sleep(5);
+        }
+        ended = true;
+    }) {}
+
+    ~Worker()
+    {
+        over = true;
+        while (!ended)
+        {
+            queue.Notify();
+            Sleep(5);
+        }
+        thread.join();
+    }
+
+    /// More than enough time to get everything done that is not held up.
+    void Work() const { Sleep(200); }
+
+private:
+    TaskQueue& queue;
+    std::atomic<bool> over{ false };
+    std::atomic<bool> ended{ false };
     std::thread thread; // the last member: it uses the others
 };
 
@@ -216,6 +276,146 @@ BOOST_AUTO_TEST_CASE( StoppedQueueIsUsedAgain )
     queue.AppendFunction(&Nothing);
     BOOST_CHECK(queue.Process());
     BOOST_CHECK(ran);
+}
+
+// The rule for a pause: nothing that is queued is started or done until the queue is resumed. The tasks
+// that run already are told to pause, too, but one that is nearly done may end without looking.
+BOOST_AUTO_TEST_CASE( PausedBeforeTheFirstTask )
+{
+    pov_base::ThreadData data;
+    Signals signals;
+    TaskQueue queue;
+
+    signals.mayEnd = true;
+    queue.AppendTask(new DoesNotLook(data, signals));
+    queue.Pause();
+    Worker worker(queue);
+    worker.Work();
+    BOOST_CHECK(!signals.started);
+    BOOST_CHECK(queue.IsPaused());
+    BOOST_CHECK(!queue.IsDone());
+
+    queue.Resume();
+    BOOST_CHECK(!queue.IsPaused());
+    BOOST_CHECK(WaitFor(signals.started));
+}
+
+BOOST_AUTO_TEST_CASE( PausedBeforeTheNextTask )
+{
+    pov_base::ThreadData data;
+    Signals first, next;
+    std::atomic<bool> called{ false };
+    TaskQueue queue;
+
+    next.mayEnd = true;
+    queue.AppendTask(new DoesNotLook(data, first));
+    queue.AppendSync();
+    queue.AppendFunction([&called](TaskQueue&) { called = true; });
+    queue.AppendTask(new DoesNotLook(data, next));
+    Worker worker(queue);
+    BOOST_CHECK(WaitFor(first.started));
+    queue.Pause();
+    first.mayEnd = true;
+    worker.Work();
+    BOOST_CHECK(!called);
+    BOOST_CHECK(!next.started);
+    BOOST_CHECK(queue.IsPaused());
+
+    queue.Resume();
+    BOOST_CHECK(WaitFor(next.started));
+    BOOST_CHECK(called);
+}
+
+BOOST_AUTO_TEST_CASE( StoppedWhilePaused )
+{
+    pov_base::ThreadData data;
+    Signals first, next, later;
+    TaskQueue queue;
+
+    first.mayEnd = next.mayEnd = later.mayEnd = true;
+    queue.AppendTask(new SlowToEnd(data, first));
+    queue.AppendSync();
+    queue.AppendTask(new DoesNotLook(data, next));
+    Worker worker(queue);
+    BOOST_CHECK(WaitFor(first.started));
+    queue.Pause();
+    worker.Work();
+    queue.Stop();
+    BOOST_CHECK(first.stopping);
+    BOOST_CHECK(queue.IsDone());
+    BOOST_CHECK(!queue.IsPaused());
+
+    // a view can be rendered again, and that render has not been paused by anybody
+    queue.AppendTask(new DoesNotLook(data, later));
+    BOOST_CHECK(WaitFor(later.started));
+    BOOST_CHECK(!next.started);
+}
+
+BOOST_AUTO_TEST_CASE( ClosedWhilePaused )
+{
+    pov_base::ThreadData data;
+    Signals signals;
+    TaskQueue queue;
+
+    signals.mayEnd = true;
+    queue.AppendTask(new DoesNotLook(data, signals));
+    queue.Pause();
+    queue.Close();
+    ControlThread control(queue);
+    BOOST_CHECK(control.Returns());
+    BOOST_CHECK(!control.Result());
+    BOOST_CHECK(queue.IsDone());
+    BOOST_CHECK(!signals.started);
+}
+
+BOOST_AUTO_TEST_CASE( FailedWhilePaused )
+{
+    pov_base::ThreadData data;
+    Signals first, next;
+    TaskQueue queue;
+
+    next.mayEnd = true;
+    queue.AppendTask(new DoesNotLook(data, first, true));
+    queue.AppendSync();
+    queue.AppendTask(new DoesNotLook(data, next));
+    Worker worker(queue);
+    BOOST_CHECK(WaitFor(first.started));
+    queue.Pause();
+    first.mayEnd = true;
+    worker.Work();
+    BOOST_CHECK(queue.Failed());
+    BOOST_CHECK(queue.IsDone());
+    BOOST_CHECK(!queue.IsPaused());
+    BOOST_CHECK(!next.started);
+}
+
+// Nobody resumes a job that is over, so the pause must not outlive it.
+BOOST_AUTO_TEST_CASE( EndedWhilePaused )
+{
+    pov_base::ThreadData data;
+    Signals last;
+    std::atomic<int> called{ 0 };
+    TaskQueue queue;
+
+    queue.AppendTask(new DoesNotLook(data, last));
+    Worker worker(queue);
+    BOOST_CHECK(WaitFor(last.started));
+    queue.Pause();
+    BOOST_CHECK(queue.IsPaused());
+    last.mayEnd = true;
+    worker.Work();
+    BOOST_CHECK(queue.IsDone());
+    BOOST_CHECK(!queue.IsPaused());
+    queue.AppendFunction([&called](TaskQueue&) { ++called; });
+    worker.Work();
+    BOOST_CHECK_EQUAL(called, 1);
+
+    // and one that comes too late does not hold up the next job, either
+    queue.Pause();
+    BOOST_CHECK(!queue.IsPaused());
+    queue.AppendFunction([&called](TaskQueue&) { ++called; });
+    worker.Work();
+    BOOST_CHECK_EQUAL(called, 2);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
