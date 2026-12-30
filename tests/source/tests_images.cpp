@@ -543,6 +543,236 @@ std::string ManyColours(unsigned count)
     return result;
 }
 
+//******************************************************************************
+// PNG
+//******************************************************************************
+
+/// The W3C's "Portable Network Graphics (PNG) Specification", and RFC 1950 and 1951 for the packed data in it.
+namespace PngFile
+{
+
+enum ColourType { kGrey = 0, kColour = 2, kPalette = 3, kGreyAlpha = 4, kColourAlpha = 6 };
+
+unsigned Crc(const Bytes& data)
+{
+    unsigned crc = 0xFFFFFFFFu;
+    for (char c : data)
+    {
+        crc ^= (unsigned char)(c);
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0u);
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+Bytes Chunk(const std::string& name, const Bytes& data)
+{
+    return Be32(unsigned(data.size())) + name + data + Be32(Crc(name + data));
+}
+
+/// Data in the form of zlib, but not really compressed.
+Bytes Zlib(const Bytes& data)
+{
+    Bytes result = Hex("7801");
+    size_t position = 0;
+    do
+    {
+        const unsigned size = unsigned(std::min(data.size() - position, size_t(65535)));
+        result += Byte((position + size == data.size()) ? 1 : 0) + Le16(size) + Le16(~size & 0xFFFF) + data.substr(position, size);
+        position += size;
+    }
+    while (position < data.size());
+
+    unsigned a = 1, b = 0;
+    for (char c : data)
+    {
+        a = (a + (unsigned char)(c)) % 65521;
+        b = (b + a) % 65521;
+    }
+    return result + Be32((b << 16) | a);
+}
+
+/// A file with the given chunks between its header and its pixels. The rows come without the byte for the filter.
+Bytes File(unsigned width, unsigned height, unsigned depth, ColourType type, const std::vector<Bytes>& rows, const Bytes& chunks = Bytes())
+{
+    Bytes pixels;
+    for (const Bytes& row : rows)
+        pixels += Byte(0) + row;
+    return Hex("89504e470d0a1a0a") +
+           Chunk("IHDR", Be32(width) + Be32(height) + Byte(depth) + Byte(type) + Byte(0) + Byte(0) + Byte(0)) + chunks +
+           Chunk("IDAT", Zlib(pixels)) + Chunk("IEND", Bytes());
+}
+
+}
+
+//******************************************************************************
+// OpenEXR
+//******************************************************************************
+
+#ifndef OPENEXR_MISSING
+
+/// The OpenEXR project's "OpenEXR File Layout", without compression.
+class ExrFile
+{
+public:
+
+    /// @param rows     The picture; its colours are `rrggbb`, where each part is 00, 80 or ff.
+    ExrFile(const Indices& rows, const std::string& palette) :
+        mRows(rows), mPalette(palette), mLeft(0), mTop(0), mTileWidth(0), mTileHeight(0), mBlockLength(0), mHasBlockLength(false),
+        mWidth(unsigned(rows[0].size())), mHeight(unsigned(rows.size()))
+    {}
+
+    /// Where the picture's upper left corner is; it need not be 0, 0.
+    ExrFile& At(int left, int top) { mLeft = left; mTop = top; return *this; }
+    /// Stores the picture in tiles instead of scanlines.
+    ExrFile& Tiles(unsigned width, unsigned height) { mTileWidth = width; mTileHeight = height; return *this; }
+    /// Makes the first block claim another length than it has.
+    ExrFile& FirstBlockLength(int length) { mBlockLength = length; mHasBlockLength = true; return *this; }
+    /// Makes the header claim another size than the picture has.
+    ExrFile& ClaimSize(unsigned width, unsigned height) { mWidth = width; mHeight = height; return *this; }
+    /// Adds an attribute behind all others.
+    ExrFile& Add(const Bytes& attribute) { mMore += attribute; return *this; }
+
+    static Bytes Attribute(const std::string& name, const std::string& type, const Bytes& data)
+    {
+        return name + Byte(0) + type + Byte(0) + Le32(unsigned(data.size())) + data;
+    }
+
+    static Bytes Box(int left, int top, int right, int bottom)
+    {
+        return Le32(unsigned(left)) + Le32(unsigned(top)) + Le32(unsigned(right)) + Le32(unsigned(bottom));
+    }
+
+    /// A list of channels, each named by one character, with 16-bit (type 1) or 32-bit values (type 2).
+    static Bytes Channels(const std::string& names, unsigned type = 1)
+    {
+        Bytes result;
+        for (char c : names)
+            result += Bytes(1, c) + Byte(0) + Channel(type);
+        return result + Byte(0);
+    }
+    static Bytes Channel(unsigned type) { return Le32(type) + Le32(0) + Le32(1) + Le32(1); }
+
+    Bytes Make() const
+    {
+        const Bytes start = Hex("762f3101") + Le32(2 | ((mTileWidth > 0) ? 0x200 : 0)) + Attributes() + Byte(0);
+        const std::vector<Bytes> blocks = Blocks();
+        return start + Table(blocks, start.size() + 8 * blocks.size()) + Join(blocks);
+    }
+
+    /// A file with two images, of which POV-Ray reads the first one.
+    static Bytes TwoImages(const ExrFile& first, const ExrFile& second)
+    {
+        const Bytes start = Hex("762f3101") + Le32(2 | 0x1000) + first.PartAttributes("first") + Byte(0) +
+                            second.PartAttributes("second") + Byte(0) + Byte(0);
+        std::vector<Bytes> blocks1 = first.Blocks(), blocks2 = second.Blocks();
+        for (Bytes& block : blocks1)
+            block = Le32(0) + block;
+        for (Bytes& block : blocks2)
+            block = Le32(1) + block;
+        const size_t position = start.size() + 8 * (blocks1.size() + blocks2.size());
+        const Bytes body1 = Join(blocks1);
+        return start + Table(blocks1, position) + Table(blocks2, position + body1.size()) + body1 + Join(blocks2);
+    }
+
+private:
+
+    Indices mRows;
+    std::string mPalette;
+    int mLeft, mTop;
+    unsigned mTileWidth, mTileHeight;
+    int mBlockLength;
+    bool mHasBlockLength;
+    unsigned mWidth, mHeight;
+    Bytes mMore;
+
+    Bytes Attributes() const
+    {
+        Bytes result = Attribute("channels", "chlist", Channels("BGR")) +
+                       Attribute("compression", "compression", Byte(0)) +
+                       Attribute("dataWindow", "box2i", Box(mLeft, mTop, mLeft + int(mWidth) - 1, mTop + int(mHeight) - 1)) +
+                       Attribute("displayWindow", "box2i", Box(0, 0, 9, 9)) +
+                       Attribute("lineOrder", "lineOrder", Byte(0)) +
+                       Attribute("pixelAspectRatio", "float", Hex("0000803f")) +
+                       Attribute("screenWindowCenter", "v2f", Hex("00000000 00000000")) +
+                       Attribute("screenWindowWidth", "float", Hex("0000803f"));
+        if (mTileWidth > 0)
+            result += Attribute("tiles", "tiledesc", Le32(mTileWidth) + Le32(mTileHeight) + Byte(0));
+        return result + mMore;
+    }
+
+    /// The attributes of one image in a file with several of them, which are not in tiles.
+    Bytes PartAttributes(const std::string& name) const
+    {
+        return Attributes() + Attribute("name", "string", name) + Attribute("type", "string", "scanlineimage") +
+               Attribute("chunkCount", "int", Le32(mHeight));
+    }
+
+    std::vector<Bytes> Blocks() const
+    {
+        const unsigned width = unsigned(mRows[0].size()), height = unsigned(mRows.size());
+        std::vector<Bytes> blocks;
+        if (mTileWidth == 0)
+        {
+            for (unsigned y = 0; y < height; ++y)
+            {
+                const Bytes pixels = Halves(mRows[y]);
+                blocks.push_back(Le32(unsigned(mTop + int(y))) + Length(pixels, blocks.empty()) + pixels);
+            }
+            return blocks;
+        }
+        for (unsigned y = 0; y < height; y += mTileHeight)
+            for (unsigned x = 0; x < width; x += mTileWidth)
+            {
+                Bytes pixels;
+                for (unsigned row = y; row < std::min(height, y + mTileHeight); ++row)
+                    pixels += Halves(mRows[row].substr(x, mTileWidth));
+                blocks.push_back(Le32(x / mTileWidth) + Le32(y / mTileHeight) + Le32(0) + Le32(0) + Length(pixels, blocks.empty()) + pixels);
+            }
+        return blocks;
+    }
+
+    /// Where in the file each block is, if the first one is at `position`.
+    static Bytes Table(const std::vector<Bytes>& blocks, size_t position)
+    {
+        Bytes result;
+        for (const Bytes& block : blocks)
+        {
+            result += Le32(unsigned(position)) + Le32(0);
+            position += block.size();
+        }
+        return result;
+    }
+
+    static Bytes Join(const std::vector<Bytes>& blocks)
+    {
+        Bytes result;
+        for (const Bytes& block : blocks)
+            result += block;
+        return result;
+    }
+
+    Bytes Length(const Bytes& pixels, bool first) const
+    {
+        return Le32((first && mHasBlockLength) ? unsigned(mBlockLength) : unsigned(pixels.size()));
+    }
+
+    /// The pixels of one row, first all their blue parts, then green, then red.
+    Bytes Halves(const std::string& row) const
+    {
+        Bytes result;
+        for (int part = 2; part >= 0; --part)
+            for (char c : row)
+            {
+                const std::string value = mPalette.substr(Index(c) * 7 + part * 2, 2);
+                result += Le16((value == "ff") ? 0x3C00 : (value == "80") ? 0x3800 : 0);
+            }
+        return result;
+    }
+};
+
+#endif // OPENEXR_MISSING
+
 const std::string kFour = "000000 ff0000 00ff00 ffffff";    ///< a palette of four colours
 
 }
@@ -1163,5 +1393,102 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
         }
 
     BOOST_AUTO_TEST_SUITE_END()
+
+#ifndef LIBPNG_MISSING
+
+    BOOST_AUTO_TEST_SUITE( Png )
+
+        using namespace PngFile;
+
+        BOOST_AUTO_TEST_CASE( KindsOfPixels )
+        {
+            // these worked before
+            const Bytes palette = Chunk("PLTE", Hex(kFour));
+            const std::string levels = "4x1: 000000 555555 aaaaaa ffffff";
+            CheckAll(Image::PNG, {
+                { "grey, 1 bit",            File(4, 1, 1, kGrey, { PackRow("0110", 1, 1) }), "4x1: 000000 ffffff ffffff 000000" },
+                { "grey, 2 bits",           File(4, 1, 2, kGrey, { PackRow("0123", 2, 1) }), levels },
+                { "grey, 4 bits",           File(4, 1, 4, kGrey, { PackRow("05af", 4, 1) }), levels },
+                { "grey, 8 bits",           File(4, 1, 8, kGrey, { Hex("0055aaff") }), levels },
+                { "grey, 16 bits",          File(4, 1, 16, kGrey, { Hex("0000 5555 aaaa ffff") }), levels },
+                { "grey and alpha, 8 bits", File(2, 1, 8, kGreyAlpha, { Hex("3380 ffff") }), "2x1: 333333:80 ffffff" },
+                { "grey and alpha, 16 bits", File(2, 1, 16, kGreyAlpha, { Hex("33338080 ffffffff") }), "2x1: 333333:80 ffffff" },
+                { "colour, 8 bits",         File(2, 2, 8, kColour, { Hex("ff0000 102030"), Hex("00ff00 0000ff") }), "2x2: ff0000 102030 / 00ff00 0000ff" },
+                { "colour, 16 bits",        File(2, 1, 16, kColour, { Hex("ffff00000000 101020203030") }), "2x1: ff0000 102030" },
+                { "colour and alpha, 8 bits", File(2, 1, 8, kColourAlpha, { Hex("ff000080 102030ff") }), "2x1: ff0000:80 102030" },
+                { "colour and alpha, 16 bits", File(2, 1, 16, kColourAlpha, { Hex("ffff000000008080 101020203030ffff") }), "2x1: ff0000:80 102030" },
+                { "palette, 2 bits",        File(4, 2, 2, kPalette, { PackRow("0123", 2, 1), PackRow("3210", 2, 1) }, palette), Expected({ "0123", "3210" }, kFour) },
+                { "palette, 8 bits",        File(4, 1, 8, kPalette, { Hex("00010203") }, palette), Expected({ "0123" }, kFour) },
+                { "palette with alpha",     File(4, 1, 8, kPalette, { Hex("00010203") }, palette + Chunk("tRNS", Hex("ff80"))),
+                                            "4x1: 000000 ff0000:80 00ff00 ffffff" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            struct { const char *name; Bytes file; } table[] = {
+                { "grey",       File(3, 2, 8, kGrey, { Hex("00aaff"), Hex("ff00aa") }) },
+                { "colour",     File(2, 2, 16, kColour, { Hex("ffff00000000 101020203030"), Hex("0000ffff0000 00000000ffff") }) },
+                { "palette",    File(4, 2, 2, kPalette, { PackRow("0123", 2, 1), PackRow("3210", 2, 1) }, Chunk("PLTE", Hex(kFour))) },
+            };
+            for (const auto& row : table)
+            {
+                BOOST_REQUIRE_NE(Read(Image::PNG, row.file), "error");
+                // the pixels end 16 bytes before the end of the file; the versions of the library differ in what they want to see behind them
+                for (size_t length = 0; length < row.file.size() - 16; ++length)
+                    BOOST_TEST_CONTEXT(row.name << ", cut after " << length << " of " << row.file.size() << " bytes")
+                        BOOST_CHECK_EQUAL(Read(Image::PNG, row.file.substr(0, length)), "error");
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+#endif // LIBPNG_MISSING
+
+#ifndef OPENEXR_MISSING
+
+    BOOST_AUTO_TEST_SUITE( Exr )
+
+        const Indices kRows = { "012", "321", "102" };
+        const std::string kColours = "000000 ff0000 00ff80 ffffff";
+
+        BOOST_AUTO_TEST_CASE( LinesAndTiles )
+        {
+            // these worked before
+            const std::string expected = Expected(kRows, kColours);
+            CheckAll(Image::EXR, {
+                { "scanlines",                      ExrFile(kRows, kColours).Make(), expected },
+                { "tiles",                          ExrFile(kRows, kColours).Tiles(2, 2).Make(), expected },
+                { "one tile",                       ExrFile(kRows, kColours).Tiles(3, 3).Make(), expected },
+                { "a tile larger than the picture", ExrFile(kRows, kColours).Tiles(64, 32).Make(), expected },
+                { "a picture that begins further right and further down", ExrFile(kRows, kColours).At(5, 7).Make(), expected },
+                { "the first of two images", ExrFile::TwoImages(ExrFile(kRows, kColours), ExrFile({ "33" }, kColours)), expected },
+                { "a picture that begins further left", ExrFile(kRows, kColours).At(-5, 0).Make(), expected },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            // If only the last block of pixels is cut short and it is not compressed, newer versions of the OpenEXR library (such as 3.4) fill
+            // it up with zeros; older ones refuse the file. What is in front of that block must be right in any case.
+            struct { const char *name; Bytes file; size_t lastBlock; std::string before; } table[] = {
+                { "scanlines", ExrFile(kRows, kColours).Make(),             3 * 6, "3x3: 000000 ff0000 00ff80 / ffffff 00ff80 ff0000 / " },
+                { "tiles",     ExrFile(kRows, kColours).Tiles(2, 2).Make(), 6,     "3x3: 000000 ff0000 00ff80 / ffffff 00ff80 ff0000 / ff0000 000000 " },
+            };
+            for (const auto& row : table)
+                for (size_t length = 0; length < row.file.size(); ++length)
+                    BOOST_TEST_CONTEXT(row.name << ", cut after " << length << " of " << row.file.size() << " bytes")
+                    {
+                        const std::string read = Read(Image::EXR, row.file.substr(0, length));
+                        if ((length < row.file.size() - row.lastBlock) || (read == "error"))
+                            BOOST_CHECK_EQUAL(read, "error");
+                        else
+                            BOOST_CHECK_EQUAL(read.substr(0, row.before.size()), row.before);
+                    }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+#endif // OPENEXR_MISSING
 
 BOOST_AUTO_TEST_SUITE_END()
