@@ -268,11 +268,9 @@ bool Superellipsoid::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceTh
     {
         if (insert_hit(ray, dists[0] / len, Depth_Stack, Thread))
         {
-            if (Type & IS_CHILD_OBJECT)
-            {
-                Found = true;
-            }
-            else
+            Found = true;
+
+            if (CanStopAt(dists[0] / len))
             {
                 return(true);
             }
@@ -285,15 +283,15 @@ bool Superellipsoid::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceTh
 
         v1 = evaluate_superellipsoid(P1);
 
+        t = dists[i];
+
         if (fabs(v1) < ZERO_TOLERANCE)
         {
             if (insert_hit(ray, dists[i] / len, Depth_Stack, Thread))
             {
-                if (Type & IS_CHILD_OBJECT)
-                {
-                    Found = true;
-                }
-                else
+                Found = true;
+
+                if (CanStopAt(dists[i] / len))
                 {
                     return(true);
                 }
@@ -313,11 +311,9 @@ bool Superellipsoid::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceTh
 
                 if (insert_hit(ray, t / len, Depth_Stack, Thread))
                 {
-                    if (Type & IS_CHILD_OBJECT)
-                    {
-                        Found = true;
-                    }
-                    else
+                    Found = true;
+
+                    if (CanStopAt(t / len))
                     {
                         return(true);
                     }
@@ -335,21 +331,33 @@ bool Superellipsoid::Intersect(const BasicRay& ray, IStack& Depth_Stack, TraceTh
                 {
                     if (insert_hit(ray, t / len, Depth_Stack, Thread))
                     {
-                        if (Type & IS_CHILD_OBJECT)
-                        {
-                            Found = true;
-                        }
-                        else
+                        Found = true;
+
+                        if (CanStopAt(t / len))
                         {
                             return(true);
                         }
                     }
-                    else
-                    {
-                        break;
-                    }
                 }
             }
+        }
+
+        /*
+         * Behind an intersection too close to count there may be more, also within the
+         * same piece. Then the next one starts there, not at the end of this one.
+         */
+
+        if ((t + DEPTH_TOLERANCE < dists[i]) && MayBeIgnored(t / len))
+        {
+            dists[i-1] = t + DEPTH_TOLERANCE;
+
+            P0 = P + dists[i-1] * D;
+
+            v0 = evaluate_superellipsoid(P0);
+
+            i--;
+
+            continue;
         }
 
         v0 = v1;
