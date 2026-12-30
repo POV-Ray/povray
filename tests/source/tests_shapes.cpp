@@ -58,6 +58,7 @@
 // configbase.h must always be the first POV file included; tests.h must follow suite.
 #include "base/configbase.h"
 #include "tests.h"
+#include "parsing.h"
 
 #include "base/image/image.h"
 
@@ -77,6 +78,7 @@
 #include "core/shape/parametric.h"
 #include "core/shape/plane.h"
 #include "core/shape/sor.h"
+#include "core/shape/sphere.h"
 #include "core/shape/superellipsoid.h"
 #include "core/support/imageutil.h"
 
@@ -1560,6 +1562,37 @@ BOOST_AUTO_TEST_CASE( MeshInAClippedUnion )
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+//******************************************************************************
+// Shapes far away
+//******************************************************************************
+
+/// A limit for the distance must not depend on how a shape was made: large and then scaled down, or small and scaled up.
+BOOST_AUTO_TEST_SUITE( FarAway )
+
+/// How many surfaces a scene's `trace` finds in front of and behind the middle of a shape that is 2 units large, seen from the given distance.
+/// The shape is written as `shape { ... }` in units of `S`, scaled by `1/S` and then by `Size`.
+std::string SeenFrom(const std::string& shape, double made, double size, double distance)
+{
+    std::ostringstream scene;
+    scene << "#declare S = " << made << "; #declare Size = " << size << "; #declare From = " << distance << " * Size;\n"
+          << "#declare O = object { " << shape << " scale Size / S }\n"
+          << "#declare N = <0, 0, 0>; #declare A = trace(O, <0.1, 0.2, 0> * Size - From * z, z, N);\n"
+          << "#debug #if (vlength(N) = 0) \"nothing\" #else str(A.z / Size + 0.0001, 0, 2) #end";
+    return pov_tests::Debug(scene.str());
+}
+
+BOOST_AUTO_TEST_CASE( LargeEllipsoid )
+{
+    const std::string ellipsoid = "sphere { 0, S scale <1, 0.99, 1> }";
+    for (double made : { 1.0, 100000.0 })
+        for (double size : { 1.0, 1000.0, 1000000.0 })
+            for (double distance : { 5.0, 25.0, 2000.0 })
+                BOOST_TEST_CONTEXT("made " << made << " units large, scaled to " << size << ", seen from " << distance << " times its size")
+                    BOOST_CHECK_EQUAL(SeenFrom(ellipsoid, made, size, distance), "-0.97");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
