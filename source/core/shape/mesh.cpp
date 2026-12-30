@@ -1459,7 +1459,12 @@ bool Mesh::intersect_bbox_tree(const BasicRay &ray, const BasicRay &Orig_Ray, DB
     MeshIndex i;
     DBL Best, Depth;
     const BBOX_TREE *Node, *Root;
-    bool OldStyle = has_inside_vector;
+
+    /*
+     * In a CSG object all intersections are needed, since the nearest one may be cut away (see CanStopAt()). A mesh with an inside
+     * vector always gives them all.
+     */
+    const bool findAll = has_inside_vector || (Type & IS_CHILD_OBJECT);
 
     /* Create the direction vectors for this ray. */
     Rayinfo rayinfo(ray);
@@ -1494,13 +1499,7 @@ bool Mesh::intersect_bbox_tree(const BasicRay &ray, const BasicRay &Orig_Ray, DB
          * the priority queue are further away.
          */
 
-        /* NK 1999 - had to comment this out for use with CSG
-        if (Depth > Best)
-        {
-            break;
-        }
-        */
-        if ( !OldStyle && Depth > Best)
+        if (!findAll && (Depth > Best))
             break;
 
         /* Check current node. */

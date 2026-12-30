@@ -68,6 +68,7 @@
 #include "core/scene/object.h"
 #include "core/scene/scenedata.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/csg.h"
 #include "core/shape/fractal.h"
 #include "core/shape/heightfield.h"
 #include "core/shape/isosurface.h"
@@ -745,12 +746,11 @@ BOOST_AUTO_TEST_CASE( HeightField )
 
 BOOST_AUTO_TEST_CASE( TriangleMesh )
 {
-    // A mesh does not go by whether it is part of a CSG object, but by whether it has an inside.
     for (bool insideVector : { false, true })
     {
         BOOST_TEST_CONTEXT((insideVector ? "with" : "without") << " an inside vector")
         {
-            CheckWalls([insideVector](World&) { return MakeMesh(insideVector); },
+            CheckWallsAloneAndInCSG([insideVector](World&) { return MakeMesh(insideVector); },
             {
                 { "straight through both walls", Vector3d(0.0, 0.37, 0.61), Vector3d(2.0, 0.37, 0.61) },
                 { "at a slant",                  Vector3d(0.0, 0.13, 0.27), Vector3d(2.0, 0.83, 0.71) }
@@ -1521,6 +1521,42 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceLeftByRays )
                 }
                 BOOST_TEST_CONTEXT("contained by a sphere of radius " << ballRadius << " (0 for a box), scaled by " << scale << ", steepness " << steepness)
                     BOOST_CHECK_MESSAGE(metAgain <= 4, metAgain << " of 400 rays that leave the surface meet it again");
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+//******************************************************************************
+// Shapes in a CSG object
+//******************************************************************************
+
+BOOST_AUTO_TEST_SUITE( InCSG )
+
+BOOST_AUTO_TEST_CASE( MeshInAClippedUnion )
+{
+    // The union keeps what is beyond x = 1, so the first wall of the mesh is cut away and the second is what the ray meets.
+    for (bool insideVector : { false, true })
+    {
+        World world;
+        Shape mesh(MakeMesh(insideVector));
+        CSGUnion *csg = new CSGUnion();
+        Shape shape(csg);
+        Plane *clip = new Plane();
+        clip->Normal_Vector = Vector3d(-1.0, 0.0, 0.0);
+        clip->Distance = 1.0;
+        csg->Clip.push_back(clip);
+        mesh->Type |= IS_CHILD_OBJECT;
+        csg->children.push_back(mesh.release());
+
+        BOOST_TEST_CONTEXT((insideVector ? "with" : "without") << " an inside vector")
+        {
+            for (const Vector3d& direction : { Vector3d(1.0, 0.0, 0.0), Vector3d(1.0, 0.1, -0.1).normalized() })
+            {
+                const std::vector<double> depths = ReportedDepths(*shape, Vector3d(-1.0, 0.37, 0.61), direction, *world.thread);
+                BOOST_REQUIRE_MESSAGE(depths.size() == 1, "reported:" << List(depths));
+                BOOST_CHECK_SMALL(depths[0] - 3.0 / direction.x(), 1e-6);
             }
         }
     }
