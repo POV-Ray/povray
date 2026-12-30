@@ -115,7 +115,7 @@ static inline unsigned char Read_Safe_Char (IStream& in)
 // skip forward without using seekg
 static bool Skip (IStream *file, int bytes)
 {
-    while (*file && (bytes-- > 0))
+    for ( ; *file && (bytes > 0) ; bytes--)
     {
         if (file->Read_Byte () == EOF)
             break ;
