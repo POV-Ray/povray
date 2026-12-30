@@ -459,10 +459,15 @@ void TraceTask::SimpleSamplingM0()
 
 void TraceTask::SimpleSamplingM0P()
 {
+    struct Squares
+    {
+        vector<Vector2d> positions;
+        vector<RGBTColour> colors;
+    };
+
     DBL stepsize(previewSize);
     POVRect rect;
-    vector<Vector2d> pixelpositions;
-    vector<RGBTColour> pixelcolors;
+    vector<Squares> squares(previewSize + 1); // by their size
     unsigned int serial;
 
     while(GetViewData()->GetNextRectangle(rect, serial) == true)
@@ -472,16 +477,20 @@ void TraceTask::SimpleSamplingM0P()
         unsigned int px = (rect.GetWidth() + previewSize - 1) / previewSize;
         unsigned int py = (rect.GetHeight() + previewSize - 1) / previewSize;
 
-        pixelpositions.clear();
-        pixelpositions.reserve(px * py);
-        pixelcolors.clear();
-        pixelcolors.reserve(px * py);
+        for(unsigned int size = 1; size <= previewSize; size++)
+        {
+            squares[size].positions.clear();
+            squares[size].colors.clear();
+        }
+        squares[previewSize].positions.reserve(px * py);
+        squares[previewSize].colors.reserve(px * py);
 
         for(DBL y = DBL(rect.top); y <= DBL(rect.bottom); y += stepsize)
         {
             for(DBL x = DBL(rect.left); x <= DBL(rect.right); x += stepsize)
             {
-                if((previewSkipCorner == true) && (fmod(x, stepsize * 2.0) < EPSILON) && (fmod(y, stepsize * 2.0) < EPSILON))
+                // the pass before has drawn this pixel (each pass starts at the corner of the block, wherever in the image that is)
+                if((previewSkipCorner == true) && (fmod(x - rect.left, stepsize * 2.0) < EPSILON) && (fmod(y - rect.top, stepsize * 2.0) < EPSILON))
                     continue;
 
 #ifdef PROFILE_INTERSECTIONS
@@ -505,8 +514,31 @@ void TraceTask::SimpleSamplingM0P()
                 trace(x+0.5, y+0.5, GetViewData()->GetWidth(), GetViewData()->GetHeight(), col);
                 GetViewDataPtr()->Stats()[Number_Of_Pixels]++;
 
-                pixelpositions.push_back(Vector2d(x, y));
-                pixelcolors.push_back(col);
+                // The pixel stands for a square, but never for anything outside its block: pixels of other blocks may have
+                // been drawn already, some of them for the last time, and beyond the last block is what is not to be rendered.
+                // Where the square would reach over the edge, smaller ones fill what is inside.
+                unsigned int left   = (unsigned int)x;
+                unsigned int top    = (unsigned int)y;
+                unsigned int width  = min(previewSize, rect.right  - left + 1);
+                unsigned int height = min(previewSize, rect.bottom - top  + 1);
+                while((width > 0) && (height > 0))
+                {
+                    unsigned int size = min(width, height);
+
+                    squares[size].positions.push_back(Vector2d(left, top));
+                    squares[size].colors.push_back(col);
+
+                    if(width > height)
+                    {
+                        left += size;
+                        width -= size;
+                    }
+                    else
+                    {
+                        top += size;
+                        height -= size;
+                    }
+                }
 
                 Cooperate();
             }
@@ -515,8 +547,16 @@ void TraceTask::SimpleSamplingM0P()
         radiosity.AfterTile();
 
         GetViewDataPtr()->AfterTile();
-        if(pixelpositions.size() > 0)
-            GetViewData()->CompletedRectangle(rect, serial, pixelpositions, pixelcolors, previewSize, passContributesToImage, passCompletesImage);
+
+        float completion = 1.0f;
+        for(unsigned int size = 1; size <= previewSize; size++)
+        {
+            if(squares[size].positions.size() > 0)
+            {
+                GetViewData()->CompletedRectangle(rect, serial, squares[size].positions, squares[size].colors, size, passContributesToImage, passCompletesImage, completion);
+                completion = 0.0f; // (the block counts only once for the progress)
+            }
+        }
 
         Cooperate();
     }

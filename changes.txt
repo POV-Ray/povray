@@ -1020,6 +1020,14 @@ Miscellaneous:
     refused in the same way. (If only the height is larger, this is noticed
     only if the render had reached its last row of blocks.)
 
+  - With a mosaic preview down to single pixels and no anti-aliasing (for
+    example `-A +SP8 +EP1`), some pixels of the image could keep the colour of
+    a larger preview square. This happened when only a part of the image was
+    rendered (`+SC`, `+EC`, `+SR`, `+ER`), which also got squares outside its
+    right and lower edge, or when the squares did not fit into the blocks
+    (`+BS`), and it could happen when such a render was continued (`+C`). The
+    image is now the same as without a preview. v3.7 has the same fault.
+
   - A `mesh2` face with exactly two texture indices (one or three are allowed)
     is now refused with an error; it used to crash POV-Ray when rendered.
 
