@@ -546,11 +546,8 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                     continue;
 
                 /*
-                 * If we were keen, we could do a binary search for this
-                 * character combination, since the pairs are sorted in
-                 * order as if the left and right index values were a 32 bit
-                 * unsigned int (mostly - at least they are sorted on the
-                 * left glyph).  Something to do when everything else works...
+                 * NB: The pairs should be sorted by their glyphs, but in some
+                 * fonts they are not, so we have to look at all of them.
                  */
                 for (k = 0; k < table[j].nPairs; k++)
                 {
@@ -606,11 +603,6 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                                     kern_value_x += table[j].kern_pairs[k].value;
                             }
                         }
-                        break;
-                    }
-                    /* Abort now if we have passed all potential matches */
-                    else if (table[j].kern_pairs[k].left > last_index)
-                    {
                         break;
                     }
                 }
