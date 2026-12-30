@@ -566,11 +566,14 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                 if(err == kNoErr)
                 {
                     int i = 0;
+                    const bool negate = ((*param == '-') || (*param == '!'));
+                    const char letter = (negate ? *(param + 1) : *param);
 
-                    if((*param == '-') || (*param == '!'))
-                        i = toupper(static_cast<unsigned char>(*(param + 1))); // use upper-case to indicate negation of process result
-                    else
-                        i = tolower(static_cast<unsigned char>(*param)); // lower-case for normal interpretation of process result
+                    if((letter != '\0') && (strchr("ISAQUFisaquf", letter) != nullptr))
+                        i = (negate ? toupper(letter) : tolower(letter)); // upper-case indicates negation of the process result
+                    else if(*param != '\0')
+                        ParseError("Unknown action '%s' for option '%s'; expected I, S, A, Q, U or F, with or without a `-` before it."
+                                   " The default, I (ignore), is used instead.", param, option->keyword);
                     err = POVMSUtil_SetInt(&cmdobj, kPOVAttrib_ReturnAction, i);
                 }
             }

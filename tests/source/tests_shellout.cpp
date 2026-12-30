@@ -124,7 +124,7 @@ class IniOptions : public ProcessRenderOptions
 };
 
 /// Parse INI text into a render options object, as a user's INI file would be.
-std::shared_ptr<POVMS_Object> ParseIni(const std::string& content, bool expectOk = true)
+std::shared_ptr<POVMS_Object> ParseIni(const std::string& content, bool expectOk = true, std::vector<std::string> *messages = nullptr)
 {
     IniOptions options;
     options.content = content;
@@ -137,6 +137,8 @@ std::shared_ptr<POVMS_Object> ParseIni(const std::string& content, bool expectOk
         BOOST_CHECK_EQUAL(err, kNoErr);
         BOOST_CHECK(options.errors.empty());
     }
+    if (messages != nullptr)
+        *messages = options.errors;
     return result;
 }
 
@@ -688,13 +690,30 @@ BOOST_AUTO_TEST_SUITE( Shellout )
             StandIn d(*none);
             BOOST_CHECK(d.ReturnAction(SP::preScene) == ShelloutAction::ignore);
 
-            // pins current behaviour, no documented rule: a letter that is not an action drops
-            // the command itself, which then never runs
-            std::shared_ptr<POVMS_Object> unknown = ParseIni("Pre_Scene_Command=pre\nPre_Scene_Return=X\n");
-            StandIn x(*unknown);
-            BOOST_CHECK(!x.IsSet(SP::preScene));
-            BOOST_CHECK(!x.ProcessEvent(SP::preScene));
-            BOOST_CHECK(x.ran.empty());
+            // which also holds if no action is given, or one that does not exist: the command runs, and nothing
+            // depends on its result; only the latter draws a message
+            for (const std::string action : { "", "X", "-", "-x", "!" })
+            {
+                BOOST_TEST_CONTEXT("Pre_Scene_Return=" << action)
+                {
+                    std::vector<std::string> messages;
+                    std::shared_ptr<POVMS_Object> opts = ParseIni("Pre_Scene_Command=pre\nPre_Scene_Return=" + action + "\n", action.empty(), &messages);
+                    BOOST_CHECK_EQUAL(messages.size(), action.empty() ? 0u : 1u);
+                    if (!messages.empty())
+                        BOOST_CHECK(messages[0].find("'" + action + "' for option 'Pre_Scene_Return'") != std::string::npos);
+                    for (int code : { 0, 1 })
+                    {
+                        StandIn x(*opts);
+                        x.defaultCode["pre"] = code;
+                        BOOST_CHECK(x.IsSet(SP::preScene));
+                        BOOST_CHECK(x.ReturnAction(SP::preScene) == ShelloutAction::ignore);
+                        BOOST_CHECK(!x.ProcessEvent(SP::preScene));
+                        BOOST_CHECK_EQUAL(x.ran.size(), 1u);
+                        BOOST_CHECK(!x.ShelloutRunning());
+                        BOOST_CHECK(!x.RenderCancelled());
+                    }
+                }
+            }
         }
 
     BOOST_AUTO_TEST_SUITE_END()

@@ -604,6 +604,12 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - A shell-out did not run, and there was no message, if its return action
+    was given without a value (`Post_Frame_Return=`, as in `pngflc.ini` and
+    others of the INI files that come with POV-Ray) or with a letter that is
+    none of the actions. The command now runs, with the default action `I`
+    (ignore), and an unknown letter draws a message.
+
   - `Create_Ini` wrote a negated return action of a shell-out, such as
     `Pre_Scene_Return=-q`, without its sign, so that a render with the file
     did the opposite. A return action without a value (`Pre_Frame_Return=`)
