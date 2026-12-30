@@ -820,7 +820,7 @@ static POVRect GetPixelArea(POVMS_Message& msg)
     return area;
 }
 
-void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, const Path& outputpath)
+void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, vector<POVMSInt>& finished, const Path& outputpath)
 {
     bool outputToFile = ropts.TryGetBool(kPOVAttrib_OutputToFile, true);
     const unsigned int width = ropts.TryGetInt(kPOVAttrib_Width, 160);
@@ -891,6 +891,9 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                             skip.push_back(pid);
                         else
                             serial++;
+
+                        for(unsigned int number : { (unsigned int)pid, area.left, area.top, area.right, area.bottom })
+                            finished.push_back(number);
                     }
                 }
                 catch(pov_base::Exception&)

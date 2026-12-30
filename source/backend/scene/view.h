@@ -393,6 +393,15 @@ class ViewData
         /// functions to compute the X & Y block
         void getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &y);
 
+        /// The pixels of the block with the given serial number.
+        POVRect GetRectangle(unsigned int serial);
+
+        /// Makes sure that the blocks of an unfinished render that is to be continued are where this render has the blocks
+        /// with the same serial numbers. If they are not, the render was begun with other settings, and to continue it
+        /// would leave some parts of the image out and render others twice.
+        /// @param  blocks  Serial number, left, top, right and bottom of each finished block.
+        void CheckFinishedBlocks(const vector<POVMSInt>& blocks);
+
         /// pattern number to use for rendering
         unsigned int renderPattern;
 

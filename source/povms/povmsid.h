@@ -630,6 +630,7 @@ enum
     kPOVAttrib_PixelColors           = 'PCol',
     kPOVAttrib_PixelPositions        = 'PPos',
     kPOVAttrib_PixelSkipList         = 'PSLi',
+    kPOVAttrib_PixelBlockList        = 'PBLi',  ///< (IntVector) Finished blocks of a render to be continued: ID, left, top, right, bottom of each.
     kPOVAttrib_PixelFinal            = 'PFin',  ///< (Void) Set if pixel data is relevant for final image.
 
     // scene/view error reporting and TBD

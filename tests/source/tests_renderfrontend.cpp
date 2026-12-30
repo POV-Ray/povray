@@ -14,7 +14,8 @@
 ///
 /// The file of an unfinished render may be damaged, or belong to another picture. A test makes it
 /// block by block, has the front end start a render that continues it, and looks at the picture, at
-/// the request that the back end gets, and at the file.
+/// the request that the back end gets, and at the file. The back end's part is to compare the places
+/// of the finished blocks with its own; that is tested with the real one.
 ///
 /// @copyright
 /// @parblock
@@ -65,11 +66,15 @@
 // tests.h must follow suite.
 #include "base/configbase.h"
 #include "tests.h"
+#include "parsing.h"
 #include "povms_hooks.h"
 
 #include "base/pov_err.h"
 #include "base/stringutilities.h"
+#include "base/timer.h"
 #include "base/image/image.h"
+#include "backend/control/scene.h"
+#include "backend/scene/view.h"
 #include "frontend/console.h"
 #include "frontend/display.h"
 #include "frontend/filemessagehandler.h"
@@ -447,6 +452,20 @@ public:
         std::remove(stateFileName.c_str());
     }
 
+    /// Where the finished blocks are, as the back end is told: number, corner and opposite corner of each.
+    std::string Places() const
+    {
+        std::string text;
+        if ((start != nullptr) && start->Exist(kPOVAttrib_PixelBlockList))
+        {
+            const Ints list = start->GetIntVector(kPOVAttrib_PixelBlockList);
+            for (size_t i = 0; i + 4 < list.size(); i += 5)
+                text += (i == 0 ? "" : "  ") + std::to_string(list[i]) + ": " + std::to_string(list[i + 1]) + "," + std::to_string(list[i + 2]) +
+                        " " + std::to_string(list[i + 3]) + "," + std::to_string(list[i + 4]);
+        }
+        return text;
+    }
+
     /// The blocks that the back end is told not to render again: `n+` for all before block n, and then the others.
     std::string Finished() const
     {
@@ -495,6 +514,63 @@ public:
     virtual void Initialise() override {}
     virtual void DrawPixel(unsigned int x, unsigned int y, const RGBA8&) override { drawn.at(y * kWidth + x) = '#'; }
 };
+
+/// What decides which block of a render is where.
+struct BlockSettings
+{
+    int width, height, size, pattern, step;
+    float left, top, right, bottom; ///< The part of the picture, as columns and rows from 1 or as fractions.
+};
+
+/// Takes the finished blocks of a render from its messages: number, left, top, right and bottom edge of each.
+class BlockReceiver : public POVMS_MessageReceiver
+{
+public:
+    Ints blocks;
+
+    explicit BlockReceiver(POVMSContext c) : POVMS_MessageReceiver(c)
+    {
+        InstallFront(kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet, this, &BlockReceiver::Take);
+    }
+
+private:
+    void Take(POVMS_Message& msg, POVMS_Message&, int)
+    {
+        for (POVMSType key : { kPOVAttrib_PixelId, kPOVAttrib_Left, kPOVAttrib_Top, kPOVAttrib_Right, kPOVAttrib_Bottom })
+            blocks.push_back(msg.GetInt(key));
+    }
+};
+
+/// Renders a picture of which the given blocks are said to be finished.
+/// @return     What has kept the render from being started; empty if nothing has. The blocks rendered are in `rendered`.
+std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings& settings, Ints finished, Ints& rendered)
+{
+    BlockReceiver receiver(context);
+    std::string error;
+    {
+        POVMS_Object options(kPOVObjectClass_RenderOptions);
+        options.SetInt(kPOVAttrib_RenderBlockSize, settings.size);
+        options.SetInt(kPOVAttrib_RenderPattern, settings.pattern);
+        options.SetInt(kPOVAttrib_RenderBlockStep, settings.step);
+        options.SetFloat(kPOVAttrib_Left, settings.left);
+        options.SetFloat(kPOVAttrib_Top, settings.top);
+        options.SetFloat(kPOVAttrib_Right, settings.right);
+        options.SetFloat(kPOVAttrib_Bottom, settings.bottom);
+        if (!finished.empty())
+            options.SetIntVector(kPOVAttrib_PixelBlockList, finished);
+        const std::shared_ptr<pov::View> view = scene.NewView(settings.width, settings.height, kViewId);
+        try
+        {
+            view->StartRender(options);
+            while (view->IsRendering())
+                Delay(1);
+        }
+        catch (pov_base::Exception& e) { error = e.what(); }
+    }
+    while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
+    rendered = receiver.blocks;
+    return error;
+}
 
 }
 
@@ -590,6 +666,7 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
                 const ContinuedRender render(file);
                 BOOST_CHECK_EQUAL(render.error, "");
                 BOOST_CHECK_EQUAL(render.Finished(), "3+ 4");
+                BOOST_CHECK_EQUAL(render.Places(), "0: 0,0 3,3  1: 4,0 7,3  2: 8,0 9,3  4: 4,4 7,5");
                 BOOST_CHECK_EQUAL(render.picture, "1111222233\n1111222233\n1111222233\n1111222233\n....5555..\n....5555..\n");
                 BOOST_CHECK(render.stateFile == file.bytes);
             }
@@ -609,6 +686,7 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
                 const ContinuedRender render(file);
                 BOOST_CHECK_EQUAL(render.error, "");
                 BOOST_CHECK_EQUAL(render.Finished(), "0+ 2");
+                BOOST_CHECK_EQUAL(render.Places(), "2: 8,0 9,3");
                 BOOST_CHECK_EQUAL(render.picture, "7777777773\n7777777733\n7777777733\n7777777733\n7777777777\n7777777777\n");
             }
         }
@@ -665,6 +743,76 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
                 BOOST_CHECK_EQUAL(render.picture, "1111......\n1111......\n1111......\n1111......\n..........\n..........\n");
             }
         }
+    }
+
+    BOOST_AUTO_TEST_CASE( BlocksOfAnotherRender )
+    {
+        const BlockSettings settings[] = {
+            { 40, 24,  8, 0, 0,   1,     1,    40,    24    },
+            { 48, 24,  8, 0, 0,   1,     1,    48,    24    },
+            { 37, 24,  8, 0, 0,   1,     1,    37,    24    },  // as many blocks as the first, but narrower ones at the end of a row
+            { 40, 21,  8, 0, 0,   1,     1,    40,    21    },
+            { 40, 24, 10, 0, 0,   1,     1,    40,    24    },
+            { 40, 24,  8, 1, 0,   1,     1,    40,    24    },
+            { 40, 24,  8, 2, 0,   1,     1,    40,    24    },
+            { 40, 24,  8, 3, 0,   1,     1,    40,    24    },
+            { 40, 24,  8, 4, 0,   1,     1,    40,    24    },
+            { 40, 24,  8, 5, 0,   1,     1,    40,    24    },
+            { 40, 24,  8, 0, 7,   1,     1,    40,    24    },
+            { 40, 24,  8, 2, 7,   1,     1,    40,    24    },
+            { 40, 24,  8, 0, 0,   0.1f,  0.1f,  0.9f,  0.9f },
+            { 40, 24,  8, 0, 0,   1,     1,    33,    24    }   // the last column of blocks is one pixel wide
+        };
+        const size_t count = sizeof(settings) / sizeof(settings[0]);
+        bool parsed = false;
+
+        pov_tests::Parse(pov_tests::kVersion + pov_tests::kObject, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+        {
+            parsed = true;
+            std::vector<Ints> blocks(count);
+            Ints again;
+            for (size_t i = 0; i < count; ++i)
+            {
+                BOOST_CHECK_EQUAL(Render(scene, context, settings[i], Ints(), blocks[i]), "");
+                BOOST_CHECK_GE(blocks[i].size(), 5 * 12);
+            }
+            for (size_t i = 0; i < count; ++i)
+            {
+                for (size_t j = 0; j < count; ++j)
+                {
+                    const std::string error = Render(scene, context, settings[i], blocks[j], again);
+                    BOOST_CHECK_MESSAGE(error.empty() == (i == j), "blocks of render " << j << " in render " << i << ": \"" << error << "\"");
+                }
+            }
+
+            // what a render has finished before it was stopped fits as well: a part of the blocks, in any order
+            Ints part;
+            for (size_t block : { 3, 0, 7 })
+                part.insert(part.end(), blocks[6].begin() + 5 * block, blocks[6].begin() + 5 * block + 5);
+            BOOST_CHECK_EQUAL(Render(scene, context, settings[6], part, again), "");
+
+            // a pixel at the edge of a block may have been drawn by an earlier pass of a preview, and so be missing in the last one:
+            // that changes the rectangle only where a block has a single column or row
+            Ints column(blocks[13].begin() + 5 * 4, blocks[13].begin() + 5 * 5);
+            BOOST_REQUIRE_EQUAL(column[1], column[3]);
+            column[2] += 1;
+            BOOST_CHECK_EQUAL(Render(scene, context, settings[13], column, again), "");
+
+            // a number that no block of the render has
+            for (int number : { -1, 15 })
+            {
+                Ints odd(blocks[0].begin(), blocks[0].begin() + 5);
+                odd[0] = number;
+                BOOST_CHECK_NE(Render(scene, context, settings[0], odd, again), "");
+            }
+
+            // A height that is larger shows only when the last row of blocks has been reached.
+            BlockSettings higher = settings[0];
+            higher.height = 32;
+            higher.bottom = 32;
+            BOOST_CHECK_EQUAL(Render(scene, context, higher, Ints(blocks[0].begin(), blocks[0].begin() + 5 * 10), again), "");
+        });
+        BOOST_CHECK(parsed);
     }
 
     BOOST_AUTO_TEST_CASE( BlocksThatCannotBeDrawn )

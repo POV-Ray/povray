@@ -314,7 +314,11 @@ class RenderFrontendBase : public POVMS_MessageReceiver
 
         void MakeBackupPath(POVMS_Object& ropts, ViewData& vd, const Path& outputpath);
         void NewBackup(POVMS_Object& ropts, ViewData& vd, const Path& outputpath);
-        void ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, const Path& outputpath);
+        /// Draws what a state file holds, and opens the file to add the rest.
+        /// @param[out] serial      All blocks before this one are finished.
+        /// @param[out] skip        The other finished blocks.
+        /// @param[out] finished    Number, left, top, right and bottom of each finished block, for the back end to compare.
+        void ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, vector<POVMSInt>& finished, const Path& outputpath);
 };
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
@@ -728,12 +732,15 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StartRender(ViewId
                     {
                         POVMSInt serial;
                         vector<POVMSInt> skip;
+                        vector<POVMSInt> finished;
 
-                        ContinueBackup(obj, vhi->second.data, vid, serial, skip, outputpath);
+                        ContinueBackup(obj, vhi->second.data, vid, serial, skip, finished, outputpath);
 
                         obj.SetInt(kPOVAttrib_PixelId, serial);
                         if(skip.empty() == false)
                             obj.SetIntVector(kPOVAttrib_PixelSkipList, skip);
+                        if(finished.empty() == false)
+                            obj.SetIntVector(kPOVAttrib_PixelBlockList, finished);
                         continueOK = true;
                     }
                     catch(pov_base::Exception& e)
