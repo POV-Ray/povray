@@ -42,11 +42,15 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <string>
 
 // Other 3rd party header files
 #include <ImfRgbaFile.h>
+#include <ImfChannelList.h>
+#include <ImfCompression.h>
 #include <ImfHeader.h>
 #include <ImfTileDescription.h>
 #include <ImfVersion.h>
@@ -134,8 +138,9 @@ class POV_EXR_IStream final : public Imf::IStream
 
         virtual bool read(char *c, int n) override
         {
-            // (the length can come from the file; the library makes sure that it is not too large, but not that it is not negative)
-            if((n < 0) || (is.read(c, n) == false))
+            // (the length can come from the file; the library makes sure that it is not too large, but not that it is not negative,
+            // nor that it got the memory)
+            if((n < 0) || (c == nullptr) || (is.read(c, n) == false))
                 throw POV_EXCEPTION(kFileDataErr, "Error while reading EXR file");
             return (is.tellg() < fsize);
         }
@@ -162,8 +167,32 @@ class POV_EXR_IStream final : public Imf::IStream
 * Implementation
 ******************************************************************************/
 
+/// The number of rows that the library packs into one block, for a file without tiles.
+static unsigned RowsPerBlock(Compression compression)
+{
+    switch (compression)
+    {
+        case NO_COMPRESSION:
+        case RLE_COMPRESSION:
+        case ZIPS_COMPRESSION:
+            return 1;
+
+        case ZIP_COMPRESSION:
+        case PXR24_COMPRESSION:
+            return 16;
+
+#if (OPENEXR_VERSION_MAJOR > 2) || ((OPENEXR_VERSION_MAJOR == 2) && (OPENEXR_VERSION_MINOR >= 2))
+        case DWAB_COMPRESSION:
+            return 256;
+#endif
+
+        default:
+            return 32;
+    }
+}
+
 /// Tests what the header of a file asks for.
-static void CheckHeader(const Header& header, const ImageReadOptions& options)
+static void CheckHeader(const Header& header, int version, const ImageReadOptions& options)
 {
     const Box2i& dw = header.dataWindow();
     const POV_LONG width  = static_cast<POV_LONG>(dw.max.x) - dw.min.x + 1;
@@ -181,6 +210,26 @@ static void CheckHeader(const Header& header, const ImageReadOptions& options)
         options.CheckSize(tile.xSize, tile.ySize);
         options.CheckSize(width, tile.ySize);
     }
+
+    // The library calculates the size of a block and of a row of tiles with 32 bits in some places, so older versions
+    // of it take too little memory if one of them is larger. A block of that size can't be stored in a file anyway, and
+    // newer versions refuse it.
+    POV_ULONG bytesPerPixel = 0;
+    for (ChannelList::ConstIterator i = header.channels().begin(); i != header.channels().end(); ++i)
+        bytesPerPixel += (i.channel().type == HALF) ? 2 : 4;
+    bytesPerPixel = std::max<POV_ULONG>(bytesPerPixel, 2); // (missing parts of the colour are filled in)
+
+    const POV_ULONG maxSize = std::numeric_limits<int>::max();
+    bool tooLarge = false;
+    if (header.hasTileDescription())
+    {
+        const TileDescription& tile = header.tileDescription();
+        tooLarge = (tile.ySize > maxSize / width) || ((tile.xSize != 0) && (tile.ySize > maxSize / bytesPerPixel / tile.xSize));
+    }
+    if (!isTiled(version))
+        tooLarge = tooLarge || (static_cast<POV_ULONG>(width) > maxSize / bytesPerPixel / RowsPerBlock(header.compression()));
+    if (tooLarge)
+        throw POV_EXCEPTION(kFileDataErr, "Unsupported EXR file (blocks of pixels are too large)");
 }
 
 /// Tests what the headers of a file ask for, before the library opens the file.
@@ -201,7 +250,7 @@ static void CheckHeaders(Imf::IStream& is, const ImageReadOptions& options)
         header.readFrom(is, version);
         if (header.readsNothing())
             break; // the end of the headers of a file with several images
-        CheckHeader(header, options);
+        CheckHeader(header, version, options);
     }
     while (isMultiPart(version));
 
@@ -240,7 +289,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
             CheckHeaders(is, options);
 
         RgbaInputFile rif(is);
-        CheckHeader(rif.header(), options);
+        CheckHeader(rif.header(), rif.version(), options);
 
         Box2i dw = rif.dataWindow();
         ImageDataType imagetype = options.itype;
