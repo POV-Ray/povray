@@ -216,6 +216,8 @@ bool Prism::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
     len = D.length();
     D /= len;
 
+    const DBL farthest = MaxOwnDepth(len);
+
     /* Test overall bounding rectangle. */
 
 #ifdef PRISM_EXTRA_STATS
@@ -255,7 +257,7 @@ bool Prism::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
 
                     k = (Height2 - P[Y]) / D[Y];
 
-                    if ((k > DEPTH_TOLERANCE) && (k < MAX_DISTANCE))
+                    if ((k > DEPTH_TOLERANCE) && (k < farthest))
                     {
                         u = P[X] + k * D[X];
                         v = P[Z] + k * D[Z];
@@ -279,7 +281,7 @@ bool Prism::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
 
                     k = (Height1 - P[Y]) / D[Y];
 
-                    if ((k > DEPTH_TOLERANCE) && (k < MAX_DISTANCE))
+                    if ((k > DEPTH_TOLERANCE) && (k < farthest))
                     {
                         u = P[X] + k * D[X];
                         v = P[Z] + k * D[Z];
@@ -432,7 +434,7 @@ bool Prism::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
                     {
                         k = (Height2 - P[Y]) / D[Y];
 
-                        if ((k > DEPTH_TOLERANCE) && (k < MAX_DISTANCE))
+                        if ((k > DEPTH_TOLERANCE) && (k < farthest))
                         {
                             u = (P[X] + k * D[X]) / Height2;
                             v = (P[Z] + k * D[Z]) / Height2;
@@ -459,7 +461,7 @@ bool Prism::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
                     {
                         k = (Height1 - P[Y]) / D[Y];
 
-                        if ((k > DEPTH_TOLERANCE) && (k < MAX_DISTANCE))
+                        if ((k > DEPTH_TOLERANCE) && (k < farthest))
                         {
                             u = (P[X] + k * D[X]) / Height1;
                             v = (P[Z] + k * D[Z]) / Height1;

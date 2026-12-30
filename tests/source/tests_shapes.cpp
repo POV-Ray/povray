@@ -1616,6 +1616,30 @@ BOOST_AUTO_TEST_CASE( ThinCylindersAndCones )
     }
 }
 
+BOOST_AUTO_TEST_CASE( ShapesMadeLarge )
+{
+    struct Row { const char *shape, *expected; };
+    for (const Row& row : std::vector<Row>{
+            { "mesh { triangle { <-S, -S, 0>, <S, -S, 0>, <0, S, 0> } }",                                               "0.00" },
+            { "polygon { 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> }",                                            "0.00" },
+            { "prism { -S, S, 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> rotate 90 * x }",                         "-1.00" },
+            { "prism { linear_sweep cubic_spline -S, S, 6, <-S, S>, <0, -S>, <S, S>, <-S, S>, <0, -S>, <S, S> rotate 90 * x }", "-1.00" },
+            { "sphere { 0, S scale <1, 0.99, 1> }",                                                                     "-0.97" } })
+    {
+        for (double made : { 1.0, 1000.0, 10000.0, 1000000.0 })
+            for (double distance : { 5.0, 900.0, 2000.0, 20000.0, 1000000.0 })
+            {
+                if (made * distance > 1.0e10)
+                    continue; // a mesh has another limit at twice this distance in its own space
+                BOOST_TEST_CONTEXT(row.shape << ", S = " << made << ", seen from " << distance)
+                    BOOST_CHECK_EQUAL(SeenFrom(row.shape, made, 1.0, distance), row.expected);
+            }
+    }
+    // Large ones have been seen from more than ten million units away before, and still have to. (A prism has not.)
+    BOOST_CHECK_EQUAL(SeenFrom("mesh { triangle { <-S, -S, 0>, <S, -S, 0>, <0, S, 0> } }", 1.0, 1000000.0, 25.0), "0.00");
+    BOOST_CHECK_EQUAL(SeenFrom("polygon { 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> }", 1.0, 1000000.0, 25.0), "0.00");
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

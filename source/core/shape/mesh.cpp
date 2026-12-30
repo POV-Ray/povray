@@ -1070,7 +1070,7 @@ bool Mesh::intersect_mesh_triangle(const BasicRay &ray, const MESH_TRIANGLE *Tri
 
     *Depth = -(Triangle->Distance + NormalDotOrigin) / NormalDotDirection;
 
-    if ((*Depth < DEPTH_TOLERANCE) || (*Depth > MAX_DISTANCE))
+    if (*Depth < DEPTH_TOLERANCE)
     {
         return(false);
     }
@@ -1233,6 +1233,9 @@ bool Mesh::test_hit(const MESH_TRIANGLE *Triangle, const BasicRay &OrigRay, DBL 
 {
     Vector3d IPoint;
     DBL world_dist = Depth / len;
+
+    if (Depth > MaxOwnDepth(len))
+        return(false);
 
     IPoint = OrigRay.Evaluate(world_dist);
 
