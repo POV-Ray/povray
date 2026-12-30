@@ -1252,6 +1252,20 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                               Expected(rows, "ffffff ff0000"));
         }
 
+        BOOST_AUTO_TEST_CASE( SenselessHeaderSize )
+        {
+            // There is no such header, so it doesn't matter whether the file is refused; a checker for undefined behaviour has to be content.
+            const Indices rows = { "012", "321" };
+            for (unsigned size : { 0x80000000u, 0x80000027u, 0x80000028u, 0x80000029u, 0xFFFFFFFFu })
+                BOOST_TEST_CONTEXT("header of " << size << " bytes")
+                {
+                    Bytes file = BmpFile(3, 2, 8, kFour, PackRows(rows, 8, 4, true), 0, 40, 4);
+                    file.replace(14, 4, Le32(size));
+                    const std::string read = Read(Image::BMP, file);
+                    BOOST_CHECK((read == "error") || (read == Expected(rows, kFour)));
+                }
+        }
+
         BOOST_AUTO_TEST_CASE( Packed )
         {
             // Packed pictures worked before. They always start with the bottom row; "from top to bottom" is not allowed for them.
