@@ -628,6 +628,17 @@ Miscellaneous:
     ray before had just missed it. This left wrong pixels in a few pictures,
     most of them close to the edge of the surface.
 
+  - A `parametric` surface is now found where it is. So far it was found too
+    early, by up to several hundred times its `accuracy`, and the more so the
+    higher its `max_gradient`. This made much of what is seen through a
+    transparent one wrong, as a ray met the same wall several times, or passed
+    through a wall. And the front of a surface was missing where it was close
+    to its container, most of all to a spherical one. Now the depth is right
+    to a small part of the `accuracy`, so a larger value may do, and a
+    `max_gradient` that is higher than it needs to be only takes time.
+    Pictures of these surfaces change slightly. One that has no area, such as
+    a mere line, is no longer visible. It used to look like a thread.
+
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
     source, cast its shadow only when the shadow cache happened to hold that

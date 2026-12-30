@@ -111,12 +111,19 @@ class Parametric : public NonsolidObject
 
         void Precompute_Parametric_Values(char flags, int depth, TraceThreadData *Thread);
     protected:
-        DBL Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, Vector2d& uv, TraceThreadData *Thread) const;
+
+        /// The values of a function at the corners of a patch, at the lower (0) or upper (1) end of u and of v.
+        struct PatchValues
+        {
+            DBL f_0_0, f_0_1, f_1_0, f_1_1;
+        };
+
+        DBL Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, DBL Wall, Vector2d& uv, TraceThreadData *Thread) const;
         void Precomp_Par_Int(int depth, DBL umin, DBL vmin, DBL umax, DBL vmax, GenericScalarFunctionInstance aFn[3]);
         PRECOMP_PAR_DATA *Copy_PrecompParVal();
         void Destroy_PrecompParVal();
 
-        static inline void Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn, DBL threshold, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, DBL max_gradient, DBL& low, DBL& hi);
+        static inline void Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, DBL max_gradient, PatchValues& Value, DBL& low, DBL& hi);
         static void Interval(DBL dx, DBL a, DBL b, DBL max_gradient, DBL *Min, DBL *Max);
     private:
         PRECOMP_PAR_DATA *PData;
