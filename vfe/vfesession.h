@@ -1029,7 +1029,8 @@ namespace vfe
       // Returns true if `Create_Ini` names an INI file that has been read for
       // this render. A file that it has written names itself in this way, and has
       // to be usable for another render, so this is no error: the file is left as
-      // it is. False for povray.ini and .conf files, which are always refused.
+      // it is. That includes a povray.ini, which older versions let `Create_Ini`
+      // write. False for the povray.conf files, which are always refused.
       bool CreateIniNamesFileInUse(const UCS2String& file) const;
 
       // Adds a file to those that count as settings files whatever their names.
@@ -1362,7 +1363,10 @@ namespace vfe
         bool permanent;
       };
       std::vector<SettingsFile> m_SettingsFiles;
-      const SettingsFile *FindSettingsFileInUse(const std::string& name) const;
+      // The names are that of a file and all its other ones from GetFileAliases().
+      // One of these may exist where the first does not: on Windows, name.ini:x
+      // is a stream of the file name.ini, and need not be there yet.
+      const SettingsFile *FindSettingsFileInUse(const std::vector<std::string>& names) const;
       std::vector<std::string> m_SettingsFileNames; // the same ones, for display
       bool m_ListSettingsFiles;
       bool m_RecordOptions;

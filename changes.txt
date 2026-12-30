@@ -247,6 +247,10 @@ Changed Behaviour
     without it, it is now refused. A command line or INI file that carried
     such a switch unnoticed now stops with the error.
 
+  - Giving elements of different types to an array that has no type yet, in
+    one `#declare` with several targets, is now an error, as it is in separate
+    statements.
+
   - The Windows console program now exits with code 1 if the render failed,
     for example because of a parse error, a missing scene file or an output
     file that could not be written. Previously it returned 0 for every render
@@ -298,8 +302,9 @@ Changed Behaviour
     stream or an output option cannot write to a file whose name ends in
     `.ini` or `.conf`, in upper or lower case, nor to any file that settings
     have been read from. `Create_Ini` still writes an INI file, but not one
-    named `povray.ini`, and it leaves an INI file that is in use for the
-    render as it is.
+    named `povray.ini`. If it names an INI file that is in use for the render,
+    a `povray.ini` included, that file is left as it is, with a warning. On
+    Windows, the data streams of a file, as in `case.ini:x`, count as the file.
 
     On Unix, the new section `[Settings Files]` in `povray.conf` can lift
     this. A shell-out command, where allowed, is not held back by it.
@@ -503,6 +508,15 @@ Reported via GitHub:
     object."): objects marked `no_image` receive photons again, as in v3.6, so
     that an invisible lens casts its caustic.
 
+  - #266 ("Nesting `#undef` of an array in an access to that array may cause
+    hard crash."): undefining or replacing an array, a dictionary, a macro or
+    what a macro parameter refers to, in the middle of a statement or a macro
+    that uses it, no longer leads to crashes or senseless error messages. A
+    macro that undefines or redefines itself runs to its end. Where a value is
+    needed that is gone, there is now an error which says so; this includes
+    using a macro parameter whose array element has been undefined, even in
+    `#undef`.
+
 Miscellaneous:
 
   - Unix builds made with newer versions of GCC (seen with 11.2 and 15.2)
@@ -565,6 +579,90 @@ Miscellaneous:
     number of threads, or when part of the image was rendered alone. Such an
     object is now never taken as blocking the light, which is how the full
     shadow test has always treated it.
+
+  - Setting several elements of an array without a declared size at once, or
+    appending to such an array in a macro that was given one of its elements,
+    no longer crashes or loses values.
+
+  - If a macro on the right-hand side of a `#declare` gave the same identifier
+    another value, the parser could go on with the old value, which had been
+    freed, and give a wrong result or crash.
+
+  - Giving one element of an array a value of another type by `#read`, or by
+    `#declare` in a macro that has the element as a parameter, no longer makes
+    the other elements unusable. They keep their values.
+
+  - `#read` can now also read into variables that hold a 2D vector, a 4D
+    vector or a colour, and create elements of dictionaries and arrays. A data
+    file whose directives undefine what is being read into no longer causes a
+    crash.
+
+  - `int`, `div` and the bitwise functions now give correct results beyond
+    2^31. `div` and `mod` warn about a division by zero.
+
+  - A spline entry with fewer components than the entry before it no longer
+    keeps the other components of that entry.
+
+  - Negative counts in `mesh2` and `mesh_camera` are now errors. They could
+    crash the parser or start a render that never ended.
+
+  - A `text` object with a character above U+00FF that the font does not have
+    no longer gives a wrong glyph, a misleading error or a crash with some
+    fonts, such as `timrom.ttf`.
+
+  - Accents of letters in `text` objects are now in the right place in many
+    fonts where they were shifted and cut off, and such letters are spaced
+    evenly. A tab, or any other character without an outline, no longer shows
+    as another character or stops the scene with an error.
+
+  - Some characters in `text` objects, such as arrows and hands in the
+    Wingdings fonts, were turned the wrong way and stood in the wrong place,
+    in v3.7 as well. They are now drawn as the font has them; a scene that
+    made up for this has to be changed.
+
+  - IFF (ILBM) pictures can be read again; in v3.7, too, every one of them
+    ended in "Cannot access data in file". HAM pictures with 7 or 8 planes and
+    "extra half-brite" pictures are now supported as well. Damaged IFF files
+    can no longer make POV-Ray write outside its memory.
+
+  - TIFF pictures with a palette of 1, 2 or 4 bits per pixel are now read
+    correctly. A kind of TIFF file that cannot be read, such as 32-bit
+    floating point, now gives an error instead of a garbled picture.
+
+  - BMP pictures stored from top to bottom can now be read, and those with 1
+    bit per pixel no longer come out in one flat colour.
+
+  - Radiance HDR pictures now follow the orientation given in the file.
+
+  - Targa pictures with 16 or 32 bits per pixel that declare no alpha bits and
+    leave the spare bits at zero are now opaque. They used to come out
+    completely transparent.
+
+  - GIF pictures whose colour table is marked as sorted can now be read.
+
+  - A `crackle` pattern with `repeat` no longer changes other crackle patterns
+    in the scene, nor shows a row of wrong cells at the edge of its block.
+    With `solid`, cells are still cut off at that edge.
+
+  - A plane or polynomial that is clipped by an inverted object and then moved
+    no longer disappears in large part.
+
+  - An intersection with a plane that has a rotating or scaling `transform`
+    block is no longer cut off.
+
+  - A `mesh_camera` with distribution method 1 and several rays per pixel now
+    uses all of its rays.
+
+  - A `lemon` is no longer drawn with holes, nor does it disappear when the
+    camera is far away or photons come from a distant light source.
+
+  - Output to "stderr", such as a picture with `+Ostderr` or text with
+    `#fopen`, went to standard output in versions 3.7.1 and 3.8. It goes to
+    standard error again, as in 3.7.0.
+
+  - An INI file name with a `]` before the `[`, such as `file.ini]section[`,
+    crashed the program. It is now refused, and a file that has a `]` in its
+    own name can be given with a section.
 
   - On Unix, a directory named like a file named in a scene (e.g. an include
     file) in the current directory or on a library path was taken for that
@@ -640,7 +738,7 @@ Miscellaneous:
     crashed; it now renders without the cache.
 
   - `#fopen` with `append` on "stdout" or "stderr" discarded the output; it
-    now goes to standard output, as with `write`.
+    now goes there, as with `write`.
 
   - A file named `stdout` or `stderr` given to `#include` or to `#fopen` for
     reading was read as empty; it is now reported as not opened.

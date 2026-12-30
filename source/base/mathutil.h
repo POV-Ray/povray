@@ -169,6 +169,20 @@ inline T1 RoundDownToMultiple(T1 x, T2 base) { return x - (x % base); }
 template<typename T1, typename T2>
 inline T1 RoundUpToMultiple(T1 x, T2 base) { return RoundDownToMultiple (x + base - 1, base); }
 
+/// Cut off the fraction of a number of any size.
+///
+/// This is what a conversion to an integer type and back does, except that the latter is undefined for numbers that the
+/// integer type cannot hold.
+///
+inline double CutFraction(double value)
+{
+    const double limit = 9007199254740992.0; // from 2^53 up, there is no fraction
+    if ((value > -limit) && (value < limit))
+        return double(static_cast<POV_LONG>(value));
+    else
+        return value;
+}
+
 /// Test whether a value is in a given range.
 ///
 /// This function tests whether the specified value is within the specified interval.

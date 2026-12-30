@@ -168,6 +168,8 @@ void Parser::pre_init_tokenizer ()
     Token.Unget_Token   = false;
     Token.End_Of_File   = false;
     Token.Data = nullptr;
+    Token.heldEntry = nullptr;
+    Token.heldArray = nullptr;
     Token.FileHandle = nullptr;
 
     line_count = 10;
@@ -190,6 +192,8 @@ void Parser::pre_init_tokenizer ()
     Parsing_Directive   = false;
     parseRawIdentifiers = false;
     parseOptionalRValue = false;
+    Allow_Identifier_In_Call = false;
+    Identifier_In_Call  = false;
     Cond_Stack          = nullptr;
     Table_Index         = -1;
 
@@ -241,6 +245,7 @@ void Parser::pre_init_tokenizer ()
 void Parser::Terminate_Tokenizer()
 {
     Token.FileHandle = nullptr;
+    Release_Held_Token_Value();
 
     while(Table_Index >= 0)
     {
@@ -272,6 +277,8 @@ void Parser::Terminate_Tokenizer()
         {
             if((Cond_Stack[i].Cond_Type == INVOKING_MACRO_COND) && (Cond_Stack[i].Macro_Same_Flag == false))
                 delete Cond_Stack[i].Macro_File;
+            if((i > 0) && (Cond_Stack[i].Cond_Type != DECLARING_MACRO_COND))
+                Release_Macro(Cond_Stack[i]);
         }
         POV_FREE(Cond_Stack);
 
@@ -336,6 +343,8 @@ void Parser::Get_Token ()
         return;
     }
 
+    if ((Token.heldEntry != nullptr) || (Token.heldArray != nullptr))
+        Release_Held_Token_Value();
     Token.Token_Id = END_OF_FILE_TOKEN;
     Token.is_array_elem = false;
     Token.is_mixed_array_elem = false;
@@ -713,6 +722,43 @@ void Parser::Get_Token ()
 void Parser::Unget_Token ()
 {
     Token.Unget_Token = true;
+}
+
+/// Whether the current token is an identifier, or an element of an array or a dictionary, that has a value.
+bool Parser::CurrentTokenRefersToValue() const
+{
+    // (Token IDs that are set without looking up a token leave the rest as it was.)
+    return (Token.Data != nullptr) && (Token.Token_Id == Conversion_Util_Table[Token.Function_Id]);
+}
+
+/// Keeps what a token refers to that waits to be read again.
+///
+/// It was looked up when it was read. If something is freed before it is used, that must not be what it refers to.
+void Parser::Hold_Waiting_Token_Value()
+{
+    if (!Token.Unget_Token)
+        return;
+    if (CurrentTokenRefersToValue() && (Token.heldEntry == nullptr) && (Token.heldArray == nullptr))
+    {
+        Token.heldEntry = Token.entry;
+        Token.heldArray = Token.array;
+        Acquire_Entry_Reference(Token.heldEntry);
+        if (Token.heldArray != nullptr)
+            ++Token.heldArray->holders;
+    }
+}
+
+/// Gives up what @ref Hold_Waiting_Token_Value has kept from being freed.
+void Parser::Release_Held_Token_Value()
+{
+    SYM_ENTRY *entry = Token.heldEntry;
+    POV_ARRAY *array = Token.heldArray;
+
+    Token.heldEntry = nullptr;
+    Token.heldArray = nullptr;
+    Release_Entry_Reference(entry, true);
+    if ((array != nullptr) && (--array->holders == 0) && array->discarded)
+        Destroy_Ident_Data(array, ARRAY_ID_TOKEN);
 }
 
 
@@ -1433,6 +1479,8 @@ void Parser::Read_Symbol()
             Token.is_dictionary_elem = false;
             Token.NumberPtr = &(Temp_Entry->Token_Number);
             Token.DataPtr   = &(Temp_Entry->Data);
+            Token.entry     = nullptr;
+            Token.array     = nullptr;
             Local_Index     = pseudoDictionary; // the table the pseudo-dictionary stands for
 
             table = nullptr;
@@ -1482,6 +1530,8 @@ void Parser::Read_Symbol()
                     Token.is_dictionary_elem = false;
                     Token.NumberPtr = &(Temp_Entry->Token_Number);
                     Token.DataPtr   = &(Temp_Entry->Data);
+                    Token.entry     = Temp_Entry;
+                    Token.array     = nullptr;
 
                     table = Tables[Local_Index];
 
@@ -1520,6 +1570,8 @@ void Parser::Read_Symbol()
                                 // array of arrays and `Foo[A]` is uninitialized.
                                 Error("Attempt to access uninitialized nested array.");
 
+                            ArrayHold arrayHold(*this, a); // a subscript may contain directives
+
                             for (i=0; i <= a->maxDim; i++)
                             {
                                 Parse_Square_Begin();
@@ -1557,6 +1609,9 @@ void Parser::Read_Symbol()
                                 Parse_Square_End();
                             }
 
+                            if (arrayHold.Lost())
+                                Error("Cannot access an array element: the array was undefined or replaced while the element's subscript was being read.");
+
                             if (!LValue_Ok && !Inside_Ifdef)
                             {
                                 // Note that this does not (and must not) trigger in e.g.
@@ -1568,6 +1623,9 @@ void Parser::Read_Symbol()
                                     Error("Attempt to access uninitialized array element.");
                             }
 
+                            Token.entry = nullptr;
+                            Token.array = a;
+                            Token.arrayIndex = j;
                             Token.DataPtr = &(a->DataPtrs[j]);
                             Token.is_mixed_array_elem = a->mixedType;
                             Token.NumberPtr = &(a->ElementType(j));
@@ -1627,9 +1685,12 @@ void Parser::Read_Symbol()
                                     Error ("Attempt to access uninitialized array element.");
                                 }
 
+                                DictionaryHold dictionaryHold(*this, table);
                                 Parse_Square_Begin();
                                 dictIndex = Parse_C_String();
                                 Parse_Square_End();
+                                if (dictionaryHold.Lost())
+                                    Error("Cannot access a dictionary element: the dictionary was undefined or replaced while the element's index was being read.");
 
                                 Temp_Entry = Find_Symbol (table, dictIndex);
                             }
@@ -1654,6 +1715,8 @@ void Parser::Read_Symbol()
                                 Token.DataPtr   = nullptr;
                                 Token.NumberPtr = nullptr;
                             }
+                            Token.entry = Temp_Entry;
+                            Token.array = nullptr;
                             Token.is_array_elem = false;
                             Token.is_mixed_array_elem = false;
                             Token.is_dictionary_elem = true;
@@ -1666,12 +1729,25 @@ void Parser::Read_Symbol()
                                 POV_FREE(dictIndex);
 
                             Par             = reinterpret_cast<POV_PARAM *>(Temp_Entry->Data);
+                            if (Par->array != nullptr) // it may have become a mixed array since
+                                Par->NumberPtr = &(Par->array->ElementType(Par->arrayIndex));
                             Token.Token_Id  = *(Par->NumberPtr);
                             Token.is_array_elem = false;
                             Token.is_mixed_array_elem = false;
                             Token.is_dictionary_elem = false;
                             Token.NumberPtr = Par->NumberPtr;
                             Token.DataPtr   = Par->DataPtr;
+                            Token.entry     = Par->entry;
+                            Token.array     = Par->array;
+                            Token.arrayIndex = Par->arrayIndex;
+                            if (*(Par->DataPtr) == nullptr)
+                            {
+                                // The parameter refers to an array element that has been undefined since.
+                                if (Inside_Ifdef)
+                                    Token.Token_Id = IDENTIFIER_TOKEN;
+                                else if (!LValue_Ok)
+                                    Error("Attempt to access uninitialized array element.");
+                            }
                         }
                         break;
 
@@ -3184,6 +3260,8 @@ void Parser::init_sym_tables()
 Parser::SYM_TABLE *Parser::Create_Sym_Table (bool copyNames)
 {
     SYM_TABLE *New = reinterpret_cast<SYM_TABLE *>(POV_MALLOC(sizeof(SYM_TABLE),"symbol table"));
+    New->holders        = 0;
+    New->discarded      = false;
     New->namesAreCopies = copyNames;
 
     for (int i = 0; i < SYM_TABLE_SIZE; i++)
@@ -3208,6 +3286,12 @@ void Parser::Add_Sym_Table()
 void Parser::Destroy_Sym_Table (Parser::SYM_TABLE *Table)
 {
     SYM_ENTRY *Entry;
+
+    if (Table->holders > 0)
+    {
+        Table->discarded = true;
+        return;
+    }
 
     for(int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
@@ -3264,6 +3348,7 @@ SYM_ENTRY *Parser::Create_Entry (const char *Name, TOKEN Number, bool copyName)
     New->deprecatedShown     = false;
     New->sinceVersion        = POVRayVersion(0);
     New->legacyUseWarned     = false;
+    New->discarded           = false;
     New->Deprecation_Message = nullptr;
     New->ref_count           = 1;
     if (copyName)
@@ -3285,6 +3370,7 @@ SYM_ENTRY *Parser::Copy_Entry (const SYM_ENTRY *oldEntry)
     newEntry->deprecated          = false;
     newEntry->deprecatedOnce      = false;
     newEntry->deprecatedShown     = false;
+    newEntry->discarded           = false;
     newEntry->sinceVersion        = POVRayVersion(0);
     newEntry->Deprecation_Message = nullptr;
     newEntry->ref_count           = 1;
@@ -3341,6 +3427,7 @@ SYM_ENTRY *Parser::Destroy_Entry (SYM_ENTRY *Entry, bool destroyName)
     // always unhook the entry from hash table (if it is still member of one)
     Next = Entry->next;
     Entry->next = nullptr;
+    Entry->discarded = true;
 
     if (Entry->ref_count <= 0)
         Error("Internal error: Symbol reference counter underflow");
@@ -3606,7 +3693,23 @@ Parser::Macro *Parser::Parse_Macro()
 void Parser::Invoke_Macro()
 {
     Macro *PMac=reinterpret_cast<Macro *>(Token.Data);
-    SYM_ENTRY **Table_Entries = nullptr;
+    // The parameters' entries, as long as they are not in the macro's symbol table. If one of the parameters cannot be parsed,
+    // this frees the ones before it, so that what they refer to is not kept forever.
+    struct ParameterEntries
+    {
+        Parser& parser;
+        vector<SYM_ENTRY*> entries;
+        explicit ParameterEntries(Parser& p) : parser(p) {}
+        ~ParameterEntries()
+        {
+            for (vector<SYM_ENTRY*>::iterator i = entries.begin(); i != entries.end(); ++i)
+            {
+                try { parser.Destroy_Entry(*i, true); }
+                catch (...) {}
+            }
+        }
+    } parameterEntries(*this);
+    vector<SYM_ENTRY*>& Table_Entries = parameterEntries.entries;
     int i,Local_Index;
 
     Inc_CS_Index();
@@ -3619,11 +3722,16 @@ void Parser::Invoke_Macro()
             Error("Error in Invoke_Macro");
     }
 
+    // The macro may be undefined or defined anew before it returns, for example by itself, or by an include file
+    // that is read a second time.
+    ++PMac->holders;
+    Cond_Stack[CS_Index].PMac = PMac;
+
     Parse_Paren_Begin();
 
     if (PMac->parameters.size() > 0)
     {
-        Table_Entries = reinterpret_cast<SYM_ENTRY **>(POV_MALLOC(sizeof(SYM_ENTRY *)*PMac->parameters.size(),"parameters"));
+        Table_Entries.resize(PMac->parameters.size(), nullptr);
 
         /* We must parse all parameters before adding new symbol table
            or adding entries.  Otherwise recursion won't always work.
@@ -3683,7 +3791,6 @@ void Parser::Invoke_Macro()
     Cond_Stack[CS_Index].File_Pos          = Input_File->In_File->tellg();
     Cond_Stack[CS_Index].Macro_Return_Col  = Echo_Indx;
     Cond_Stack[CS_Index].Macro_Return_Name = Input_File->In_File->name();
-    Cond_Stack[CS_Index].PMac              = PMac;
 
     /* Gotta have new symbol table in case #local is used */
     Add_Sym_Table();
@@ -3694,9 +3801,8 @@ void Parser::Invoke_Macro()
         {
             if (Table_Entries[i] != nullptr)
                 Add_Entry(Table_Index,Table_Entries[i]);
+            Table_Entries[i] = nullptr; // now the table's
         }
-
-        POV_FREE(Table_Entries);
     }
 
     // A macro that runs from its cache reads from a memory stream that bears the name of its file but holds
@@ -3771,6 +3877,18 @@ void Parser::Return_From_Macro()
 
     // Always destroy macro locals
     Destroy_Table(Table_Index--);
+
+    Release_Macro(Cond_Stack[CS_Index]);
+}
+
+/// Ends the hold that @ref Invoke_Macro has put on a macro, if there is one.
+void Parser::Release_Macro(CS_ENTRY& entry)
+{
+    Macro *macro = entry.PMac;
+
+    entry.PMac = nullptr;
+    if ((macro != nullptr) && (--macro->holders == 0) && macro->discarded)
+        delete macro;
 }
 
 Parser::Macro::Macro(const char *s) :
@@ -3837,12 +3955,10 @@ Parser::POV_ARRAY *Parser::Parse_Array_Declare (void)
     else
     {
         New->maxDim     = i-1;
-        New->DataPtrs.reserve(j);
-        New->DataPtrs.assign(j, nullptr);
+        New->DataPtrs.append(j, nullptr);
         if (New->mixedType)
         {
-            New->Types.reserve(j);
-            New->Types.assign(j, IDENTIFIER_TOKEN);
+            New->Types.append(j, IDENTIFIER_TOKEN);
         }
     }
     New->Type_ = EMPTY_ARRAY_TOKEN;
@@ -4016,7 +4132,14 @@ void Parser::Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a)
         }
     }
     Parse_End();
-    Parse_Comma();
+
+    // At the end of the whole array, the next word must not be looked up yet: it may be the array's own name, and that still
+    // stands for the array's old value.
+    Skip_Spaces();
+    int c = Echo_getc();
+    Echo_ungetc(c);
+    if ((Sub > 0) || (c == ','))
+        Parse_Comma();
 };
 
 void Parser::Parse_Fopen(void)
@@ -4146,11 +4269,19 @@ void Parser::Parse_Read()
     LValue_Ok = true;
 
     EXPECT
-        CASE (IDENTIFIER_TOKEN)
+        CASE2 (IDENTIFIER_TOKEN, EMPTY_ARRAY_TOKEN)
             if (!End_File)
             {
-                Temp_Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,IDENTIFIER_TOKEN);
-                End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data));
+                if (Token.is_array_elem)
+                    End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
+                else
+                {
+                    if (Token.is_dictionary_elem)
+                        Temp_Entry = Add_Symbol (Token.table,Token.Token_String,IDENTIFIER_TOKEN);
+                    else
+                        Temp_Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,IDENTIFIER_TOKEN);
+                    End_File=Parse_Read_Value (User_File,Token.Token_Id, &(Temp_Entry->Token_Number), &(Temp_Entry->Data), Temp_Entry, nullptr);
+                }
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
@@ -4158,10 +4289,10 @@ void Parser::Parse_Read()
             }
         END_CASE
 
-        CASE (STRING_ID_TOKEN)
+        CASE4 (STRING_ID_TOKEN, UV_ID_TOKEN, VECTOR_4D_ID_TOKEN, COLOUR_ID_TOKEN)
             if (!End_File)
             {
-                End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr);
+                End_File=Parse_Read_Value (User_File,Token.Token_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
                 Token.is_array_elem = false;
                 Token.is_mixed_array_elem = false;
                 Token.is_dictionary_elem = false;
@@ -4176,7 +4307,7 @@ void Parser::Parse_Read()
                 case FLOAT_ID_TOKEN:
                     if (!End_File)
                     {
-                        End_File=Parse_Read_Value (User_File,Token.Function_Id,Token.NumberPtr,Token.DataPtr);
+                        End_File=Parse_Read_Value (User_File,Token.Function_Id,Token.NumberPtr,Token.DataPtr,Token.entry,Token.array);
                         Parse_Comma(); /* Scene file comma between 2 idents */
                     }
                     break;
@@ -4219,7 +4350,7 @@ void Parser::Parse_Read()
     POV_FREE(File_Id);
 }
 
-int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr)
+int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array)
 {
     pov_base::ITextStream *Temp;
     bool Temp_R_Flag;
@@ -4227,6 +4358,13 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
     int End_File=false;
     int i;
     EXPRESS Express;
+    const LValue target = { NumberPtr, DataPtr, Previous, nullptr, array, Token.arrayIndex, true, false };
+    // The data file can contain directives, and these can undefine what is being read into.
+    const bool discardedBefore = (entry != nullptr) && entry->discarded;
+    vector<ArrayHold> arrayHold; // at most one
+    Acquire_Entry_Reference(entry);
+    if (array != nullptr)
+        arrayHold.push_back(ArrayHold(*this, array));
 
     Temp = Input_File->In_File;
     Temp_R_Flag = Input_File->R_Flag;
@@ -4242,10 +4380,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
             CASE3 (PLUS_TOKEN,DASH_TOKEN,FLOAT_FUNCT_TOKEN)
                 UNGET
                 Val=Parse_Signed_Float();
-                *NumberPtr = FLOAT_ID_TOKEN;
-                Test_Redefine(Previous,NumberPtr,*DataPtr);
-                *DataPtr   = reinterpret_cast<void *>(Create_Float());
-                *(reinterpret_cast<DBL *>(*DataPtr)) = Val;
+                Assign_LValue(target, FLOAT_ID_TOKEN, reinterpret_cast<void *>(new DBL(Val)));
                 Parse_Comma(); /* data file comma between 2 data items  */
             END_CASE
 
@@ -4282,28 +4417,20 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
                 switch(i)
                 {
                     case 1:
-                        *NumberPtr = UV_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(new Vector2d(Express));
+                        Assign_LValue(target, UV_ID_TOKEN, reinterpret_cast<void *>(new Vector2d(Express)));
                         break;
 
                     case 2:
-                        *NumberPtr = VECTOR_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(new Vector3d(Express));
+                        Assign_LValue(target, VECTOR_ID_TOKEN, reinterpret_cast<void *>(new Vector3d(Express)));
                         break;
 
                     case 3:
-                        *NumberPtr = VECTOR_4D_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr   = reinterpret_cast<void *>(Create_Vector_4D());
+                        Assign_LValue(target, VECTOR_4D_ID_TOKEN, reinterpret_cast<void *>(Create_Vector_4D()));
                         Assign_Vector_4D(reinterpret_cast<DBL *>(*DataPtr), Express);
                         break;
 
                     case 4:
-                        *NumberPtr    = COLOUR_ID_TOKEN;
-                        Test_Redefine(Previous,NumberPtr,*DataPtr);
-                        *DataPtr      = reinterpret_cast<void *>(Create_Colour());
+                        Assign_LValue(target, COLOUR_ID_TOKEN, reinterpret_cast<void *>(Create_Colour()));
                         (*reinterpret_cast<RGBFTColour *>(*DataPtr)).Set(Express, 5); /* NK fix assign_colour bug */
                         break;
                 }
@@ -4312,9 +4439,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
             END_CASE
 
             CASE(STRING_LITERAL_TOKEN)
-                *NumberPtr = STRING_ID_TOKEN;
-                Test_Redefine(Previous,NumberPtr,*DataPtr);
-                *DataPtr   = String_Literal_To_UCS2(Token.Token_String, false);
+                Assign_LValue(target, STRING_ID_TOKEN, String_Literal_To_UCS2(Token.Token_String, false));
                 Parse_Comma(); // data file comma between 2 data items
             END_CASE
 
@@ -4332,6 +4457,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
         User_File->In_File = Input_File->In_File;
         Input_File->In_File = Temp;
         Input_File->R_Flag = Temp_R_Flag;
+        Release_Entry_Reference(entry, true);
         throw;
     }
 
@@ -4344,6 +4470,11 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
     User_File->In_File = Input_File->In_File; // return control over pointer
     Input_File->In_File = Temp;
     Input_File->R_Flag = Temp_R_Flag;
+
+    bool lost = ((entry != nullptr) && entry->discarded && !discardedBefore) || (!arrayHold.empty() && arrayHold.front().Lost());
+    Release_Entry_Reference(entry, true);
+    if (lost)
+        Error("Cannot read a value into something that the data file undefines.");
 
     return End_File;
 }

@@ -165,14 +165,24 @@ BOOST_AUTO_TEST_SUITE( PreciseDelayClass )
 
         // 5 ms is less than a third of the 15.6 ms between two steps of the Windows clock, at
         // which an ordinary timed wait ends: the middle one of such waits would be about three
-        // times too long.
+        // times too long. Once in a while Windows lets even exact waits end late for a moment
+        // (seen once in some hundred runs), so waits that take too long are tried again for some
+        // seconds. Ordinary waits take too long every time.
         std::vector<double> times;
-        for (int i = 0; i < 21; i++)
-            times.push_back(WaitTime(delay, std::chrono::milliseconds(5)));
-        std::sort(times.begin(), times.end());
-        BOOST_TEST_MESSAGE("21 waits of 5 ms: shortest " << times.front() << " ms, middle " << times[10]
-                           << " ms, longest " << times.back() << " ms");
-        BOOST_CHECK_GE(times.front(), 4.5);
+        const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        do
+        {
+            if (!times.empty())
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            times.clear();
+            for (int i = 0; i < 21; i++)
+                times.push_back(WaitTime(delay, std::chrono::milliseconds(5)));
+            std::sort(times.begin(), times.end());
+            BOOST_TEST_MESSAGE("21 waits of 5 ms: shortest " << times.front() << " ms, middle " << times[10]
+                               << " ms, longest " << times.back() << " ms");
+            BOOST_CHECK_GE(times.front(), 4.5);
+        }
+        while ((times[10] >= 10.0) && (std::chrono::steady_clock::now() < end));
         BOOST_CHECK_LT(times[10], 10.0);
 
         double longer = WaitTime(delay, std::chrono::milliseconds(50));

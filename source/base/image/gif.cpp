@@ -97,7 +97,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options, bool IsPOTFile)
     if (buffer[3] != '8' || (buffer[4] != '7' && buffer[4] != '9') || buffer[5] < 'A' || buffer[5] > 'z')
         throw POV_EXCEPTION(kFileDataErr, "Unsupported GIF version");
 
-    int planes = ((unsigned) buffer [10] & 0x0F) + 1;
+    int planes = ((unsigned) buffer [10] & 0x07) + 1;
     int colourmap_size = (1 << planes);
 
     /* Color map (better be!) */

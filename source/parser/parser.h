@@ -41,7 +41,10 @@
 // Module config header file must be the first file included within POV-Ray unit header files
 #include "parser/configparser.h"
 
+#include <algorithm>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 #include "base/image/image.h"
 #include "base/messenger.h"
@@ -109,6 +112,51 @@ enum {
     SYM_TABLE_GLOBAL,              // identifiers declared using #declare (or #local in top-level file), #function, #macro, etc.
 };
 
+/// A simple list whose elements stay where they are when it grows.
+///
+/// The parser holds pointers to elements of an array while it is reading a new value for one, or while a macro has one as
+/// its parameter, and the array may grow in that time. The elements are kept in blocks; each new block is as large as all
+/// those before it together, so there are never many, and an array that does not grow has only one.
+template<typename T>
+class StableVector
+{
+    public:
+        bool empty() const { return blocks.empty(); }
+        size_t size() const { return (blocks.empty() ? 0 : blocks.back().start + blocks.back().items.size()); }
+        const T& operator[](size_t i) const
+        {
+            size_t b = blocks.size() - 1;
+            while (blocks[b].start > i)
+                --b;
+            return blocks[b].items[i - blocks[b].start];
+        }
+        T& operator[](size_t i) { return const_cast<T&>(static_cast<const StableVector&>(*this)[i]); }
+        T& back() { return blocks.back().items.back(); }
+        void append(size_t count, const T& value)
+        {
+            const size_t oldSize = size();
+            if (count == 0)
+                return;
+            if (blocks.empty() || (blocks.back().items.capacity() - blocks.back().items.size() < count))
+            {
+                blocks.push_back(Block());
+                blocks.back().start = oldSize;
+                blocks.back().items.reserve(std::max(oldSize, count));
+            }
+            blocks.back().items.insert(blocks.back().items.end(), count, value);
+        }
+        void pop_back()
+        {
+            blocks.back().items.pop_back();
+            if (blocks.back().items.empty())
+                blocks.pop_back();
+        }
+    private:
+        struct Block { size_t start; std::vector<T> items; };
+        static_assert(std::is_nothrow_move_constructible<Block>::value, "Elements would move with their block.");
+        std::vector<Block> blocks;
+};
+
 /// Structure holding information about a symbol
 struct Sym_Table_Entry
 {
@@ -122,6 +170,7 @@ struct Sym_Table_Entry
     bool deprecatedOnce  : 1;
     bool deprecatedShown : 1;
     bool legacyUseWarned : 1;
+    bool discarded       : 1;   ///< Set when the entry left its table while there were still references to it
     SymTableEntryRefCount ref_count; ///< normally 1, but may be greater when passing symbols out of macros
 };
 
@@ -256,6 +305,8 @@ class Parser : public SceneTask
 
         // tokenize.h/tokenize.cpp
 
+        struct POV_ARRAY;
+
         /// Structure holding information about the current token
         struct Token_Struct
         {
@@ -272,6 +323,11 @@ class Parser : public SceneTask
             int *NumberPtr;
             void **DataPtr;
             SYM_TABLE *table;                               ///< table or dictionary the token references an element of
+            SYM_ENTRY *entry;                               ///< symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none)
+            POV_ARRAY *array;                               ///< array that DataPtr and NumberPtr lead into (`nullptr` if none)
+            size_t arrayIndex;                              ///< which of the array's elements they lead to
+            SYM_ENTRY *heldEntry;                           ///< kept from being freed while the token waits to be read again, and is in use
+            POV_ARRAY *heldArray;                           ///< likewise
             bool is_array_elem          : 1;                ///< true if token is actually an array element reference
             bool is_mixed_array_elem    : 1;                ///< true if token is actually a mixed-type array element reference
             bool is_dictionary_elem     : 1;                ///< true if token is actually a dictionary element reference
@@ -284,11 +340,47 @@ class Parser : public SceneTask
             void**       dataPtr;
             int          previous;
             SYM_ENTRY*   symEntry;
+            POV_ARRAY*   array;         ///< Array that the two pointers lead into (`nullptr` if none).
+            size_t       arrayIndex;    ///< Which of the array's elements they lead to.
             bool         allowRedefine : 1;
             bool         optional      : 1;
         };
 
         Token_Struct Token;
+
+        /// Something that is only marked, and not freed, when the scene undefines or replaces it while a @ref Hold is on it.
+        struct Holdable
+        {
+            int  holders   = 0;
+            bool discarded = false;
+        };
+
+        /// Keeps an array or a dictionary from being freed while the parser has pointers into it.
+        ///
+        /// A directive may stand almost anywhere, so a scene can undefine or replace an array in the middle of the
+        /// statement that uses one of its elements. The last hold on it then frees it.
+        template<typename T, TOKEN TYPE>
+        class Hold
+        {
+            public:
+                Hold(Parser& p, T* t) : parser(p), target(t), before(t->discarded) { ++target->holders; }
+                Hold(const Hold& o) : parser(o.parser), target(o.target), before(o.before) { ++target->holders; }
+                ~Hold()
+                {
+                    if ((--target->holders == 0) && target->discarded)
+                    {
+                        try { parser.Destroy_Ident_Data(target, TYPE); }
+                        catch (...) {}
+                    }
+                }
+                /// Whether the target was undefined or replaced since this hold began.
+                bool Lost() const { return target->discarded && !before; }
+            private:
+                Parser& parser;
+                T* target;
+                bool before;
+                Hold& operator=(const Hold&) = delete;
+        };
 
         struct MacroParameter
         {
@@ -296,7 +388,7 @@ class Parser : public SceneTask
             bool    optional;
         };
 
-        struct Macro
+        struct Macro : Holdable
         {
             Macro(const char *);
             ~Macro();
@@ -310,15 +402,15 @@ class Parser : public SceneTask
             size_t CacheSize;
         };
 
-        struct POV_ARRAY
+        struct POV_ARRAY : Holdable
         {
             static const int kMaxDimensions = 5;
             int maxDim;                             ///< Index of highest dimension.
             int Type_;
             int Sizes[kMaxDimensions];
             size_t Mags[kMaxDimensions];
-            vector<void*> DataPtrs;
-            vector<int> Types;
+            StableVector<void*> DataPtrs;
+            StableVector<int> Types;
             bool resizable : 1;
             bool mixedType : 1;
             bool IsInitialized() const;
@@ -330,12 +422,18 @@ class Parser : public SceneTask
             void GrowBy(size_t delta);
             void GrowTo(size_t delta);
             void Shrink();
+            void MakeMixed();
         };
+
+        typedef Hold<POV_ARRAY, ARRAY_ID_TOKEN> ArrayHold;
 
         struct POV_PARAM
         {
             int *NumberPtr;
             void **DataPtr;
+            SYM_ENTRY *entry;   ///< Symbol table entry these lead into, if any. The parameter has a reference to it.
+            POV_ARRAY *array;   ///< Array these lead into, if any. The parameter is one of its holders.
+            size_t arrayIndex;  ///< Which of the array's elements they lead to.
         };
 
         struct DATA_FILE
@@ -393,9 +491,11 @@ class Parser : public SceneTask
         void Parse_Matrix (MATRIX Matrix);
         void Destroy_Ident_Data (void *Data, int Type);
         bool PassParameterByReference (int oldTableIndex);
+        POV_PARAM *Create_Parameter ();
         bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
         const char *Get_Token_String (TOKEN Token_Id);
         void Test_Redefine(TOKEN Previous, TOKEN *NumberPtr, void *Data, bool allow_redefine = true);
+        void Assign_LValue(const LValue& lvalue, TOKEN type, void *data);
         void Expectation_Error(const char *);
         void *Copy_Identifier(void *Data, int Type);
         TRANSFORM *Parse_Transform(TRANSFORM *Trans = nullptr);
@@ -434,6 +534,9 @@ class Parser : public SceneTask
         // tokenize.h/tokenize.cpp
         void Get_Token (void);
         void Unget_Token (void);
+        bool CurrentTokenRefersToValue() const;
+        void Hold_Waiting_Token_Value();
+        void Release_Held_Token_Value();
         void Read_String_Literal(void);
         void Where_Error (POVMSObjectPtr msg);
         void Where_Warning (POVMSObjectPtr msg);
@@ -624,11 +727,12 @@ class Parser : public SceneTask
             DECLARING_MACRO_COND    ///< skipping a `#macro` body during its declaration
         } COND_TYPE;
 
-        struct SYM_TABLE
+        struct SYM_TABLE : Holdable
         {
             SYM_ENTRY *Table[SYM_TABLE_SIZE];
             bool namesAreCopies;
         };
+        typedef Hold<SYM_TABLE, DICTIONARY_ID_TOKEN> DictionaryHold;
 
         SYM_TABLE *Tables[MAX_NUMBER_OF_TABLES];
 
@@ -677,7 +781,7 @@ class Parser : public SceneTask
             int Macro_Return_Col;
             bool Macro_Same_Flag;
             bool Switch_Case_Ok_Flag;
-            Macro *PMac;
+            Macro *PMac; ///< The macro that is being declared, or that is running (and then held until it returns).
             pov_base::ITextStream::FilePos File_Pos;
             char* Loop_Identifier;
             DBL For_Loop_End;
@@ -824,6 +928,7 @@ class Parser : public SceneTask
         Macro *Parse_Macro(void);
         void Invoke_Macro(void);
         void Return_From_Macro(void);
+        void Release_Macro(CS_ENTRY& entry);
         void Add_Entry (SYM_TABLE *table, SYM_ENTRY *Table_Entry);
         void Add_Entry (int Index,SYM_ENTRY *Table_Entry);
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
@@ -832,7 +937,7 @@ class Parser : public SceneTask
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
-        int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr);
+        int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array);
         DBL Parse_Cond_Param(void);
         void Parse_Cond_Param2(DBL *V1,DBL *V2);
         void Inc_CS_Index();
