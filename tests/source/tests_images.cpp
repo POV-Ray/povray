@@ -1741,6 +1741,45 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( GreyLevels )
+        {
+            // changes.txt: "Greyscale PNG pictures of up to 8 bits keep all their levels when gamma is corrected."
+            // The specification: a file without other information is taken to be sRGB.
+            for (unsigned bits : { 1u, 2u, 4u, 8u })
+                for (bool transparent : { false, true })
+                    BOOST_TEST_CONTEXT(bits << " bits" << (transparent ? ", with a transparent level" : ""))
+                    {
+                        const unsigned levels = 1u << bits;
+                        Bytes row;
+                        unsigned byte = 0;
+                        for (unsigned level = 0; level < levels; ++level)
+                        {
+                            byte = (byte << bits) | level;
+                            if ((level + 1) * bits % 8 == 0)
+                                row += Byte(byte);
+                        }
+                        if (bits == 1)
+                            row = Byte(0x40); // 0 and 1, then the rest of the byte
+                        const Bytes file = File(levels, 1, bits, kGrey, { row }, transparent ? Chunk("tRNS", Hex("0001")) : Bytes());
+
+                        std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+                        std::copy(file.begin(), file.end(), data.get());
+                        pov_base::IMemStream stream(data.get(), file.size(), "test");
+                        ReadOptions options;
+                        options.gammacorrect = true;
+                        options.workingGamma = pov_base::NeutralGammaCurve::Get();
+                        std::unique_ptr<Image> image(Image::Read(Image::PNG, &stream, options));
+                        BOOST_REQUIRE_EQUAL(image->GetWidth(), levels);
+                        for (unsigned level = 0; level < levels; ++level)
+                        {
+                            float grey, alpha;
+                            image->GetGrayAValue(level, 0, grey, alpha);
+                            BOOST_CHECK_SMALL(255.0 * pov_base::SRGBGammaCurve::Get()->Encode(grey) - level * (255.0 / (levels - 1)), 0.01);
+                            BOOST_CHECK_EQUAL(alpha, (transparent && (level == 1)) ? 0.0f : 1.0f);
+                        }
+                    }
+        }
+
         BOOST_AUTO_TEST_CASE( TransparentGrey )
         {
             // changes.txt: "Greyscale PNG pictures of up to 8 bits that name a transparent grey level can now be read."

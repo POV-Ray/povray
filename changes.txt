@@ -903,6 +903,11 @@ Miscellaneous:
   - Greyscale PNG pictures of up to 8 bits that name a transparent grey level
     can now be read. They used to crash POV-Ray.
 
+  - Greyscale PNG pictures of up to 8 bits keep all their levels when gamma is
+    corrected. Many dark levels used to become the same or black, in v3.7 as
+    well, so the dark parts of such an `image_map` can now look brighter and
+    smoother. Height fields and bump maps are not affected.
+
   - A `crackle` pattern with `repeat` no longer changes other crackle patterns
     in the scene, nor shows a row of wrong cells at the edge of its block.
     With `solid`, cells are still cut off at that edge.
