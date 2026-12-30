@@ -455,6 +455,10 @@
     <ClInclude Include="..\povconfig\syspovconfigbackend.h" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="build_id.vcxproj">
+      <Project>{aafe327e-28b6-4a69-9b7f-ac59a4949d1f}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
     <ProjectReference Include="libpng.vcxproj">
       <Project>{e1ea88af-6b44-4225-b97b-b485fc9db23e}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>

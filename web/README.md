@@ -38,6 +38,10 @@ CMake as options:
 - `-DPOVWEB_SOURCE_URL=...` sets the repository that the page footer links
   to (see Deploying).
 
+Between releases, the version that POV-Ray reports also says which commit it
+was built from. The environment variable `POV_RAY_BUILD_ID` puts another
+identifier in its place.
+
 `build.sh` runs these two commands, which also work on their own once the
 SDK is active:
 

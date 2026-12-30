@@ -329,18 +329,21 @@ void Write(OStream *file, const Image *image, const Image::WriteOptions& options
     GammaCurvePtr gamma = TranscodingGammaCurve::Get(options.workingGamma, NeutralGammaCurve::Get());
     DitherStrategy& dither = *options.ditherStrategy;
 
-    Metadata meta;
     file->printf("#?RADIANCE\n");
-    file->printf("SOFTWARE=%s\n", meta.getSoftware().c_str());
-    file->printf("CREATION_TIME=%s\n" ,meta.getDateTime().c_str());
-    if (!meta.getComment1().empty())
-        file->printf("COMMENT=%s\n", meta.getComment1().c_str());
-    if (!meta.getComment2().empty())
-        file->printf("COMMENT=%s\n", meta.getComment2().c_str());
-    if (!meta.getComment3().empty())
-        file->printf("COMMENT=%s\n", meta.getComment3().c_str());
-    if (!meta.getComment4().empty())
-        file->printf("COMMENT=%s\n", meta.getComment4().c_str());
+    if (options.metadata)
+    {
+        Metadata meta;
+        file->printf("SOFTWARE=%s\n", meta.getSoftware().c_str());
+        file->printf("CREATION_TIME=%s\n" ,meta.getDateTime().c_str());
+        if (!meta.getComment1().empty())
+            file->printf("COMMENT=%s\n", meta.getComment1().c_str());
+        if (!meta.getComment2().empty())
+            file->printf("COMMENT=%s\n", meta.getComment2().c_str());
+        if (!meta.getComment3().empty())
+            file->printf("COMMENT=%s\n", meta.getComment3().c_str());
+        if (!meta.getComment4().empty())
+            file->printf("COMMENT=%s\n", meta.getComment4().c_str());
+    }
 
     file->printf("FORMAT=32-bit_rle_rgbe\n");
     file->printf("\n");

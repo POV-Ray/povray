@@ -316,6 +316,12 @@
     <None Include="..\cmedit\res\cmedit.rc2" />
     <None Include="..\cmedit\res\vsplit.cur" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="build_id.vcxproj">
+      <Project>{aafe327e-28b6-4a69-9b7f-ac59a4949d1f}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

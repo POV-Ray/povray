@@ -194,8 +194,17 @@ void EditorDLLNotFoundPopup(const char* function, long err)
                    "you to its download page.",
                    "Could not load internal editor - download it?",
                    MB_ICONQUESTION | MB_YESNO) == IDYES)
-        ShellExecute(NULL, NULL, "http://www.povray.org/download/wineditdll/" POV_RAY_VERSION,
+    {
+        // The page offers the editor of the beta versions only if it is asked for a version that begins like "3.8.0-beta".
+        // Between two of them the version of the source code does not, but it works with the same editor.
+        std::string version = POV_RAY_SOURCE_VERSION;
+#ifdef POVRAY_IS_BETA
+        if (version.find(POV_RAY_BETA_SUFFIX) == std::string::npos)
+            version = POV_RAY_RELEASE_VERSION POV_RAY_BETA_SUFFIX;
+#endif
+        ShellExecute(NULL, NULL, ("http://www.povray.org/download/wineditdll/" + version).c_str(),
                      NULL, NULL, SW_SHOWNORMAL);
+    }
 #endif
 }
 

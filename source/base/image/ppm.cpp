@@ -132,18 +132,21 @@ void Write (OStream *file, const Image *image, const Image::WriteOptions& option
             file->printf("P6\n");
     }
 
-    // Prepare metadata, as comment in the header
-    Metadata meta;
-    file->printf("# Software: %s\n", meta.getSoftware().c_str());
-    file->printf("# Render Date: %s\n" ,meta.getDateTime().c_str());
-    if (!meta.getComment1().empty())
-        file->printf("# %s\n", meta.getComment1().c_str());
-    if (!meta.getComment2().empty())
-        file->printf("# %s\n", meta.getComment2().c_str());
-    if (!meta.getComment3().empty())
-        file->printf("# %s\n", meta.getComment3().c_str());
-    if (!meta.getComment4().empty())
-        file->printf("# %s\n", meta.getComment4().c_str());
+    if (options.metadata)
+    {
+        // Prepare metadata, as comment in the header
+        Metadata meta;
+        file->printf("# Software: %s\n", meta.getSoftware().c_str());
+        file->printf("# Render Date: %s\n" ,meta.getDateTime().c_str());
+        if (!meta.getComment1().empty())
+            file->printf("# %s\n", meta.getComment1().c_str());
+        if (!meta.getComment2().empty())
+            file->printf("# %s\n", meta.getComment2().c_str());
+        if (!meta.getComment3().empty())
+            file->printf("# %s\n", meta.getComment3().c_str());
+        if (!meta.getComment4().empty())
+            file->printf("# %s\n", meta.getComment4().c_str());
+    }
     file->printf("%d %d\n%d\n", width, height, mask);
 
     for (int y = 0 ; y < height ; y++)

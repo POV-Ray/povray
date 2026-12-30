@@ -617,19 +617,35 @@
 /// @def POV_RAY_BUILD_ID
 /// Unique build identifier.
 ///
-/// An ASCII string containing only alphanumeric and/or hyphen characters (`A`-`Z`, `a`-`z`,
-/// `0`-`9`, `-`), intended to further differentiate different builds created from the same source
-/// code in cases where @ref POV_BUILD_INFO would be the same.
+/// An ASCII string containing only alphanumeric characters, hyphens and/or dots (`A`-`Z`, `a`-`z`,
+/// `0`-`9`, `-`, `.`), intended to say which commit a build was made from, or to further
+/// differentiate different builds created from the same source code in cases where
+/// @ref POV_BUILD_INFO would be the same.
 ///
 /// @note
 ///     This macro is _not_ intended to be set via hard-coded compile-time configuration files,
-///     but rather injected during the actual build via compiler parameters.
+///     but rather injected during the actual build, via compiler parameters or via the header
+///     named by @ref POV_BUILD_ID_H.
 ///
 #ifndef POV_RAY_BUILD_ID
     // leave undefined
     // The following two lines work around doxygen being unable to document undefined macros.
     #define POV_RAY_BUILD_ID (undefined)
     #undef POV_RAY_BUILD_ID
+#endif
+
+/// @def POV_BUILD_ID_H
+/// Generated header that defines @ref POV_RAY_BUILD_ID.
+///
+/// If the build process finds out which commit it is building, and writes that to a header (see
+/// `unix/write-build-id.sh`), then this macro is the name of the header, as used in an `#include`
+/// directive. Otherwise a build has no build identifier, unless one is given via compiler parameters.
+///
+#ifndef POV_BUILD_ID_H
+    // leave undefined
+    // The following two lines work around doxygen being unable to document undefined macros.
+    #define POV_BUILD_ID_H (undefined)
+    #undef POV_BUILD_ID_H
 #endif
 
 /// @def POV_COMPILER_INFO

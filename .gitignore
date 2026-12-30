@@ -155,6 +155,7 @@ $RECYCLE.BIN/
 /libraries/png/pnglibconf.h
 /libraries/tiff/libtiff/tif_config.h
 /libraries/tiff/libtiff/tiffconf.h
+/windows/povconfig/build_id.h
 /windows/vs*/.vs/
 /windows/vs*/bin32/
 /windows/vs*/bin64/
@@ -218,6 +219,7 @@ $RECYCLE.BIN/
 /source/Makefile
 /tests/Makefile
 /unix/Makefile
+/unix/build_id.h
 /unix/config.h
 /unix/stamp-h1
 /vfe/Makefile

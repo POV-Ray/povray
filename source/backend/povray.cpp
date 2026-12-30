@@ -52,6 +52,7 @@
 #include "base/pov_err.h"
 #include "base/timer.h"
 #include "base/types.h"
+#include "base/version_build.h"
 
 // POV-Ray header files (core module)
 #include "core/material/noise.h"
@@ -315,11 +316,16 @@ void BuildInitInfo(POVMSObjectPtr msg)
     int err = kNoErr;
     char buffer[20];
 
+    // Consoles break lines after 80 characters. If that would be in the middle of the version, let it start a line of its
+    // own, so that it can be copied whole.
+    const bool oneLine = (sizeof("Persistence of Vision(tm) Ray Tracer Version " POV_RAY_VERSION) - 1 <= 80);
+
     if(err == kNoErr)
         err = POVMSUtil_SetString(msg, kPOVAttrib_PlatformName, POVRAY_PLATFORM_NAME);
     if(err == kNoErr)
         err = POVMSUtil_SetString(msg, kPOVAttrib_CoreVersion,
-                                        "Persistence of Vision(tm) Ray Tracer Version " POV_RAY_VERSION_INFO);
+                                  oneLine ? "Persistence of Vision(tm) Ray Tracer Version " POV_RAY_VERSION_INFO
+                                          : "Persistence of Vision(tm) Ray Tracer\nVersion " POV_RAY_VERSION_INFO);
     if (err == kNoErr)
         err = POVMSUtil_SetString(msg, kPOVAttrib_CoreGeneration, "POV-Ray v" POV_RAY_GENERATION);
     if(err == kNoErr)

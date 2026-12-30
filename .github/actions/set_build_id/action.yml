@@ -1,0 +1,18 @@
+name: 'Set Build Identifier'
+description: 'Have the version of a pull request build say which pull request it is'
+
+# What is checked out for a pull request is its merge with the target branch, a temporary commit that is in no branch.
+# Any other build finds out by itself which commit it is made from (see unix/write-build-id.sh).
+
+runs:
+  using: composite
+  steps:
+  - shell: bash
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_COMMIT: ${{ github.event.pull_request.head.sha }}
+    run: |
+      if test -n "${PR_NUMBER}" ; then
+        echo "Build identifier: pr${PR_NUMBER}.${PR_COMMIT:0:8}"
+        echo "POV_RAY_BUILD_ID=pr${PR_NUMBER}.${PR_COMMIT:0:8}" >> "${GITHUB_ENV}"
+      fi

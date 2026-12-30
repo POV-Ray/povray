@@ -117,6 +117,7 @@ UCS2String ImageProcessing::WriteImage(POVMS_Object& ropts, POVMSInt frame, int 
         wopts.alphaMode = (ropts.TryGetBool(kPOVAttrib_OutputAlpha, false) ? Image::kAlphaMode_Default : Image::kAlphaMode_None );
         wopts.compression = (ropts.Exist(kPOVAttrib_Compression) ? clip(ropts.GetInt(kPOVAttrib_Compression), 0, 255) : -1);
         wopts.grayscale = ropts.TryGetBool(kPOVAttrib_GrayscaleOutput, false);
+        wopts.metadata = ropts.TryGetBool(kPOVAttrib_OutputMetadata, true);
 
         switch(ropts.TryGetInt(kPOVAttrib_OutputFileType, DEFAULT_OUTPUT_FORMAT))
         {

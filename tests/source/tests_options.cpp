@@ -704,6 +704,22 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(Parsed::IniFile("\"./x.pov\"\n").String(kPOVAttrib_InputFile), "./x.pov");
         }
 
+        BOOST_AUTO_TEST_CASE( OutputMetadata )
+        {
+            // no switch does the same
+            Parsed off = Parsed::IniFile("Output_Metadata=off\n");
+            BOOST_CHECK(off.Ok());
+            BOOST_CHECK(off.Has(kPOVAttrib_OutputMetadata));
+            BOOST_CHECK(!off.Bool(kPOVAttrib_OutputMetadata));
+            BOOST_CHECK(Parsed::IniFile("Output_Metadata=on\n").Bool(kPOVAttrib_OutputMetadata));
+            BOOST_CHECK(!Parsed::IniFile("Width=320\n").Has(kPOVAttrib_OutputMetadata));
+
+            Parsed commandline("+Itest.pov Output_Metadata=off");
+            BOOST_CHECK(commandline.Ok());
+            BOOST_CHECK(commandline.Has(kPOVAttrib_OutputMetadata));
+            BOOST_CHECK(!commandline.Bool(kPOVAttrib_OutputMetadata));
+        }
+
         BOOST_AUTO_TEST_CASE( Sections )
         {
             // the section name ends at the first `]` after the `[`; the file name may have one of its own
