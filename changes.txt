@@ -1008,6 +1008,12 @@ Miscellaneous:
     image in which the part rendered by v3.7 was black. The part already
     rendered is now kept.
 
+  - Continuing (`+C`) a render with a smaller image size than it was begun
+    with crashed POV-Ray, or mixed up the image. This is now refused with an
+    error message, and the state file is kept, so the render can still be
+    continued with its own size. A damaged block in a state file no longer
+    crashes POV-Ray either: what comes before it is used.
+
   - A `mesh2` face with exactly two texture indices (one or three are allowed)
     is now refused with an error; it used to crash POV-Ray when rendered.
 

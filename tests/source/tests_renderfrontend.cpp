@@ -2,14 +2,19 @@
 ///
 /// @file tests/source/tests_renderfrontend.cpp
 ///
-/// POV-Ray unit tests for what a pause or a resume does to the state of a view
-/// (@ref pov_frontend::RenderFrontendBase) when the front end is behind with its messages.
+/// POV-Ray unit tests for the front end's part of a render (@ref pov_frontend::RenderFrontend): what
+/// a pause or a resume does to the state of a view when the front end is behind with its messages,
+/// and what an unfinished render that is to be continued gives to the picture and to the back end.
 ///
-/// The rule is the one stated in `RenderFrontendBase::PauseRender()`: the back end acts on the
-/// request at once, so a reply that comes too late, because it is queued behind finished blocks of
+/// The rule for a pause is the one stated in `RenderFrontendBase::PauseRender()`: the back end acts on
+/// the request at once, so a reply that comes too late, because it is queued behind finished blocks of
 /// the picture, does not make the request a failure; and a "done" that is handled while the reply is
 /// awaited stands. The back end here is a stand-in that knows only whether it renders and whether it
 /// is paused, and the clock is the tests' own (`povms_hooks.h`): no test here waits.
+///
+/// The file of an unfinished render may be damaged, or belong to another picture. A test makes it
+/// block by block, has the front end start a render that continues it, and looks at the picture, at
+/// the request that the back end gets, and at the file.
 ///
 /// @copyright
 /// @parblock
@@ -40,9 +45,20 @@
 ///
 //******************************************************************************
 
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 // configbase.h must always be the first POV file included within base *.cpp files
 // (and as that's what we're testing, we should consider ourselves part of it);
@@ -52,9 +68,16 @@
 #include "povms_hooks.h"
 
 #include "base/pov_err.h"
+#include "base/stringutilities.h"
+#include "base/image/image.h"
 #include "frontend/console.h"
 #include "frontend/display.h"
+#include "frontend/filemessagehandler.h"
+#include "frontend/imagemessagehandler.h"
+#include "frontend/imageprocessing.h"
+#include "frontend/parsermessagehandler.h"
 #include "frontend/renderfrontend.h"
+#include "frontend/rendermessagehandler.h"
 #include "povms/povmscpp.h"
 #include "povms/povmsid.h"
 
@@ -208,6 +231,271 @@ struct FrontendFixture
     int State() const { return frontend->view.state; }
 };
 
+/// The picture of the tests below is 10 x 6 pixels in blocks of 4 x 4: three in a row, of which the
+/// last is 2 pixels wide, and two rows, of which the second is 2 pixels high.
+const unsigned int kWidth = 10, kHeight = 6;
+
+typedef std::vector<POVMSInt> Ints;
+
+/// A message with finished pixels, all of them of the given brightness.
+POVMS_Message PixelMessage(POVMSType ident, POVMSType key, size_t pixels, float brightness, int pixelSize)
+{
+    POVMS_Message msg(kPOVObjectClass_PixelData, kPOVMsgClass_ViewImage, ident);
+    std::vector<POVMSFloat> numbers;
+    for (size_t i = 0; i < pixels; ++i)
+        numbers.insert(numbers.end(), { brightness, brightness, brightness, 0.0f, 0.0f });
+    msg.SetFloatVector(key, numbers);
+    msg.SetInt(kPOVAttrib_PixelSize, pixelSize);
+    msg.SetInt(kPOVAttrib_ViewId, kViewId);
+    msg.SetVoid(kPOVAttrib_PixelFinal);
+    return msg;
+}
+
+/// A block; it lacks the given number of pixels at the end.
+POVMS_Message Block(int left, int top, int right, int bottom, float brightness, int pixelSize = 1, int missing = 0)
+{
+    const int pixels = std::abs(right - left + 1) * std::abs(bottom - top + 1) - missing;
+    POVMS_Message msg = PixelMessage(kPOVMsgIdent_PixelBlockSet, kPOVAttrib_PixelBlock, pixels, brightness, pixelSize);
+    msg.SetInt(kPOVAttrib_Left, left);
+    msg.SetInt(kPOVAttrib_Top, top);
+    msg.SetInt(kPOVAttrib_Right, right);
+    msg.SetInt(kPOVAttrib_Bottom, bottom);
+    return msg;
+}
+
+/// Single pixels, as a render with a preview sends them; the places are x, y, x, y and so on.
+POVMS_Message Pixels(Ints places, float brightness, int pixelSize = 1)
+{
+    POVMS_Message msg = PixelMessage(kPOVMsgIdent_PixelSet, kPOVAttrib_PixelColors, places.size() / 2, brightness, pixelSize);
+    msg.SetIntVector(kPOVAttrib_PixelPositions, places);
+    return msg;
+}
+
+/// The picture as text, a row to a line: a digit is the brightness in tenths, and a dot is a pixel not drawn.
+std::string Text(const Image& image)
+{
+    std::string text;
+    for (unsigned int y = 0; y < image.GetHeight(); ++y)
+    {
+        for (unsigned int x = 0; x < image.GetWidth(); ++x)
+        {
+            RGBTColour colour;
+            image.GetRGBTValue(x, y, colour);
+            const int tenths = int(std::floor(colour.red() * 10.0f + 0.5f));
+            text += (tenths == 0) ? '.' : char('0' + tenths);
+        }
+        text += '\n';
+    }
+    return text;
+}
+
+/// What is in the file of an unfinished render.
+class StateFile
+{
+public:
+    std::string bytes;
+    bool ofVersion37;   ///< Whether it lacks what only later versions write.
+
+    explicit StateFile(bool v37 = false) : ofVersion37(v37)
+    {
+        Backup_File_Header header;
+        std::memset(&header, 0, sizeof(header));
+        std::memcpy(header.sig, RENDER_STATE_SIG, sizeof(header.sig));
+        std::memcpy(header.ver, RENDER_STATE_VER, sizeof(header.ver));
+        write(&header, sizeof(header));
+    }
+
+    /// Adds pixels of an unfinished block, or those that finish the block of the given number.
+    StateFile& Add(POVMS_Message msg, int number = -1)
+    {
+        if (number >= 0)
+            msg.SetInt(kPOVAttrib_PixelId, number);
+        if (ofVersion37)
+        {
+            POVMSObject object(msg());
+            BOOST_REQUIRE_EQUAL(POVMSObject_Remove(&object, kPOVAttrib_PixelFinal), kNoErr);
+            POVMS_Object(object).Write(*this);
+        }
+        else
+            msg.Write(*this);
+        return *this;
+    }
+
+    bool write(const void *data, size_t size)
+    {
+        bytes.append(static_cast<const char *>(data), size);
+        return true;
+    }
+};
+
+class SilentConsole : public Console
+{
+public:
+    virtual void Initialise() override {}
+    virtual void Output(const std::string&) override {}
+};
+
+/// Agrees to whatever a back end is asked for until a render starts, and keeps the request to start it.
+class WillingBackend : public POVMS_MessageReceiver
+{
+public:
+    std::unique_ptr<POVMS_Message> start;
+
+    WillingBackend(POVMSContext c, POVMSAddress front) : POVMS_MessageReceiver(c), context(c), frontAddress(front)
+    {
+        InstallFront(kPOVMsgClass_BackendControl, kPOVMSType_WildCard, this, &WillingBackend::Agree);
+        InstallFront(kPOVMsgClass_SceneControl, kPOVMSType_WildCard, this, &WillingBackend::Agree);
+        InstallFront(kPOVMsgClass_ViewControl, kPOVMsgIdent_StartRender, this, &WillingBackend::Start);
+    }
+
+    void HandleRequests()
+    {
+        while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
+    }
+
+private:
+    POVMSContext context;
+    POVMSAddress frontAddress;
+
+    void Agree(POVMS_Message& msg, POVMS_Message& result, int)
+    {
+        if (msg.GetIdentifier() == kPOVMsgIdent_StartParser)
+        {
+            POVMS_Message done(kPOVObjectClass_ResultData, kPOVMsgClass_SceneOutput, kPOVMsgIdent_Done);
+            done.SetInt(kPOVAttrib_SceneId, 1);
+            done.SetDestinationAddress(frontAddress);
+            POVMS_SendMessage(context, done, nullptr, kPOVMSSendMode_NoReply);
+            return; // (this request is sent without waiting for a reply)
+        }
+        result = POVMS_Message(result, result.GetClass(), kPOVMsgIdent_Done);
+        result.SetInt(kPOVAttrib_SceneId, 1);
+        result.SetInt(kPOVAttrib_ViewId, kViewId);
+    }
+
+    void Start(POVMS_Message& msg, POVMS_Message&, int) { start.reset(new POVMS_Message(msg)); }
+};
+
+/// A render of the picture that is to continue an unfinished one, up to its start.
+class ContinuedRender
+{
+public:
+    std::string stateFileName;
+    std::string error;                      ///< What has kept it from being started; empty if nothing has.
+    std::unique_ptr<POVMS_Message> start;   ///< The request to start it that the back end has got, if it has got one.
+    std::string picture;                    ///< What was in the picture at that time.
+    std::string stateFile;                  ///< What was in the state file at that time.
+
+    explicit ContinuedRender(const StateFile& unfinished)
+    {
+        typedef RenderFrontend<ParserMessageHandler, FileMessageHandler, RenderMessageHandler, ImageMessageHandler> Frontend;
+
+        const std::string name = ScratchName();
+        stateFileName = name + ".pov-state";
+        std::FILE *file = std::fopen(stateFileName.c_str(), "wb");
+        BOOST_REQUIRE(file != nullptr);
+        std::fwrite(unfinished.bytes.data(), 1, unfinished.bytes.size(), file);
+        std::fclose(file);
+
+        POVMSContext frontContext = nullptr;
+        POVMSContext backContext = nullptr;
+        POVMSAddress frontAddress = POVMSInvalidAddress;
+        POVMSAddress backAddress = POVMSInvalidAddress;
+        BOOST_REQUIRE_EQUAL(POVMS_OpenContext(&frontContext), kNoErr);
+        BOOST_REQUIRE_EQUAL(POVMS_OpenContext(&backContext), kNoErr);
+        BOOST_REQUIRE_EQUAL(POVMS_GetContextAddress(frontContext, &frontAddress), kNoErr);
+        BOOST_REQUIRE_EQUAL(POVMS_GetContextAddress(backContext, &backAddress), kNoErr);
+        {
+            WillingBackend backend(backContext, frontAddress);
+            Frontend frontend(frontContext);
+            gPovmsMeanwhile = [&backend] { backend.HandleRequests(); };
+
+            POVMS_Object options(kPOVObjectClass_RenderOptions);
+            options.SetInt(kPOVAttrib_Width, kWidth);
+            options.SetInt(kPOVAttrib_Height, kHeight);
+            options.SetInt(kPOVAttrib_RenderBlockSize, 4);
+            options.SetUCS2String(kPOVAttrib_OutputFile, ASCIItoUCS2String((name + ".png").c_str()).c_str());
+            options.SetBool(kPOVAttrib_ContinueTrace, true);
+            options.SetBool(kPOVAttrib_Display, false);
+            options.SetBool(kPOVAttrib_AllConsole, false);
+
+            std::shared_ptr<Console> noConsole;
+            frontend.ConnectToBackend(backAddress, options, nullptr, noConsole);
+            frontend.StartJob();
+            const Frontend::SceneId scene = frontend.CreateScene(backAddress, options, [] { return new SilentConsole; });
+            frontend.StartParser(scene, options);
+            backend.HandleRequests();
+            while (POVMS_ProcessMessages(frontContext, false, false) == kFalseErr) {}
+            std::shared_ptr<ImageProcessing> processing(new ImageProcessing(options));
+            const Frontend::ViewId view = frontend.CreateView(scene, options, processing, [](unsigned int, unsigned int) -> Display* { return nullptr; });
+            try { frontend.StartRender(view, options); }
+            catch (pov_base::Exception& e) { error = e.what(); }
+            backend.HandleRequests();
+            start = std::move(backend.start);
+            picture = Text(*frontend.GetImage(view));
+            gPovmsMeanwhile = nullptr;
+        }
+        POVMS_CloseContext(frontContext);
+        POVMS_CloseContext(backContext);
+
+        file = std::fopen(stateFileName.c_str(), "rb");
+        if (file != nullptr)
+        {
+            for (int c = std::fgetc(file); c != EOF; c = std::fgetc(file))
+                stateFile += char(c);
+            std::fclose(file);
+        }
+        std::remove(stateFileName.c_str());
+    }
+
+    /// The blocks that the back end is told not to render again: `n+` for all before block n, and then the others.
+    std::string Finished() const
+    {
+        if (start == nullptr)
+            return "not started";
+        std::string text = std::to_string(start->GetInt(kPOVAttrib_PixelId)) + "+";
+        if (start->Exist(kPOVAttrib_PixelSkipList))
+            for (POVMSInt number : start->GetIntVector(kPOVAttrib_PixelSkipList))
+                text += " " + std::to_string(number);
+        return text;
+    }
+
+private:
+    static std::string ScratchName()
+    {
+        static int counter = 0;
+        const char *base = std::getenv("TMPDIR");
+        if ((base == nullptr) || (*base == '\0')) base = std::getenv("TEMP");
+        if ((base == nullptr) || (*base == '\0')) base = std::getenv("TMP");
+#ifdef _WIN32
+        if ((base == nullptr) || (*base == '\0')) base = ".";
+        const int process = _getpid();
+#else
+        if ((base == nullptr) || (*base == '\0')) base = "/tmp";
+        const int process = int(getpid());
+#endif
+        return std::string(base) + POV_PATH_SEPARATOR + "povtests-" + std::to_string(process) + "-unfinished" + std::to_string(++counter);
+    }
+};
+
+/// Messages can be written to a file only once a context has been opened.
+struct OpenContext
+{
+    POVMSContext context = nullptr;
+    OpenContext()  { BOOST_REQUIRE_EQUAL(POVMS_OpenContext(&context), kNoErr); }
+    ~OpenContext() { POVMS_CloseContext(context); }
+};
+
+/// Shows the picture of the tests, and keeps what it has been given.
+class PictureDisplay : public Display
+{
+public:
+    std::string drawn = std::string(kWidth * kHeight, '.');
+
+    PictureDisplay() : Display(kWidth, kHeight) {}
+    virtual void Initialise() override {}
+    virtual void DrawPixel(unsigned int x, unsigned int y, const RGBA8&) override { drawn.at(y * kWidth + x) = '#'; }
+};
+
 }
 
 BOOST_FIXTURE_TEST_SUITE( PauseRender, FrontendFixture )
@@ -284,6 +572,138 @@ BOOST_FIXTURE_TEST_SUITE( PauseRender, FrontendFixture )
         backend->error = kOutOfMemoryErr;
         BOOST_CHECK_THROW(frontend->Pause(), pov_base::Exception);
         BOOST_CHECK_EQUAL(State(), int(ViewData::View_Rendering));
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
+
+    BOOST_AUTO_TEST_CASE( SameSettings )
+    {
+        // block 3 was still being rendered when block 4 was finished
+        for (bool v37 : { false, true })
+        {
+            BOOST_TEST_CONTEXT((v37 ? "file of v3.7" : "file of this version"))
+            {
+                StateFile file(v37);
+                file.Add(Block(0, 0, 3, 3, 0.1f), 0).Add(Block(4, 0, 7, 3, 0.2f), 1).Add(Block(8, 0, 9, 3, 0.3f), 2).Add(Block(4, 4, 7, 5, 0.5f), 4);
+                const ContinuedRender render(file);
+                BOOST_CHECK_EQUAL(render.error, "");
+                BOOST_CHECK_EQUAL(render.Finished(), "3+ 4");
+                BOOST_CHECK_EQUAL(render.picture, "1111222233\n1111222233\n1111222233\n1111222233\n....5555..\n....5555..\n");
+                BOOST_CHECK(render.stateFile == file.bytes);
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( SameSettingsWithPreview )
+    {
+        // a pixel of the preview is as large as a block, so those at the rim reach over it; the last pass leaves out the pixel that is in its place already
+        for (bool v37 : { false, true })
+        {
+            BOOST_TEST_CONTEXT((v37 ? "file of v3.7" : "file of this version"))
+            {
+                StateFile file(v37);
+                file.Add(Pixels({ 0, 0, 4, 0, 8, 0, 0, 4, 4, 4, 8, 4 }, 0.7f, 4));
+                file.Add(Pixels({ 9, 0, 8, 1, 9, 1, 8, 2, 9, 2, 8, 3, 9, 3 }, 0.3f), 2);
+                const ContinuedRender render(file);
+                BOOST_CHECK_EQUAL(render.error, "");
+                BOOST_CHECK_EQUAL(render.Finished(), "0+ 2");
+                BOOST_CHECK_EQUAL(render.picture, "7777777773\n7777777733\n7777777733\n7777777733\n7777777777\n7777777777\n");
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( LargerPicture )
+    {
+        struct { const char *what; POVMS_Message msg; int number; } others[] = {
+            { "a block that reaches over the right edge",  Block(8, 0, 11, 3, 0.3f), 2 },
+            { "a block that reaches over the lower edge",  Block(0, 4, 3, 7, 0.4f), 3 },
+            { "a block to the right of the picture",       Block(12, 0, 15, 3, 0.4f), 3 },
+            { "a block below the picture",                 Block(0, 8, 3, 11, 0.4f), 6 },
+            { "a pixel to the right of the picture",       Pixels({ 9, 0, 10, 0 }, 0.3f), 2 },
+            { "a pixel below the picture",                 Pixels({ 1, 5, 1, 6 }, 0.4f), 3 },
+            { "a pixel of the preview outside the picture", Pixels({ 8, 0, 12, 0 }, 0.7f, 4), -1 }
+        };
+        for (auto& other : others)
+        {
+            BOOST_TEST_CONTEXT(other.what)
+            {
+                StateFile file;
+                file.Add(Block(0, 0, 3, 3, 0.1f), 0).Add(other.msg, other.number).Add(Block(4, 0, 7, 3, 0.2f), 1);
+                const ContinuedRender render(file);
+                BOOST_CHECK_EQUAL(render.Finished(), "not started");
+                BOOST_CHECK_MESSAGE(render.error.find(render.stateFileName) != std::string::npos, "the error names the state file: " << render.error);
+                BOOST_CHECK_MESSAGE(render.error.find("10 x 6") != std::string::npos, "the error names the size of the picture: " << render.error);
+                // it may be the size that is wrong, and the file may hold hours of work
+                BOOST_CHECK(render.stateFile == file.bytes);
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( DamagedFile )
+    {
+        // what stands before the damage is used, and the damaged block is rendered again
+        struct { const char *what; POVMS_Message msg; } damaged[] = {
+            { "a pixel too few",            Block(4, 0, 7, 3, 0.2f, 1, 1) },
+            { "no pixels",                  Block(4, 0, 7, 3, 0.2f, 1, 16) },
+            { "right edge left of the left one", Block(7, 0, 4, 3, 0.2f) },
+            { "lower edge above the upper one",  Block(4, 3, 7, 0, 0.2f) },
+            { "left edge below zero",       Block(-4, 0, 3, 3, 0.2f) },
+            { "pixel size 0",               Block(4, 0, 7, 3, 0.2f, 0) },
+            { "single pixels of size 0",    Pixels({ 4, 0, 5, 0 }, 0.2f, 0) }
+        };
+        for (auto& block : damaged)
+        {
+            BOOST_TEST_CONTEXT(block.what)
+            {
+                StateFile file;
+                file.Add(Block(0, 0, 3, 3, 0.1f), 0).Add(block.msg, 1).Add(Block(8, 0, 9, 3, 0.3f), 2);
+                const ContinuedRender render(file);
+                BOOST_CHECK_EQUAL(render.error, "");
+                BOOST_CHECK_EQUAL(render.Finished(), "1+");
+                BOOST_CHECK_EQUAL(render.picture, "1111......\n1111......\n1111......\n1111......\n..........\n..........\n");
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( BlocksThatCannotBeDrawn )
+    {
+        // the function that draws a block relies on nobody else to have looked at it
+        struct { const char *what; POVMS_Message msg; } blocks[] = {
+            { "reaches over the right edge", Block(8, 0, 11, 3, 0.3f) },
+            { "reaches over the lower edge", Block(0, 4, 3, 7, 0.4f) },
+            { "a pixel too few",             Block(4, 0, 7, 3, 0.2f, 1, 1) },
+            { "pixel size 0",                Block(4, 0, 7, 3, 0.2f, 0) },
+            { "pixel size below 0",          Block(4, 0, 7, 3, 0.2f, -1) }
+        };
+        for (auto& block : blocks)
+        {
+            BOOST_TEST_CONTEXT(block.what)
+            {
+                SceneData scene;
+                ViewData onlyImage, onlyDisplay;
+                onlyImage.image = ImageProcessing(kWidth, kHeight).GetImage();
+                std::shared_ptr<PictureDisplay> display(new PictureDisplay);
+                onlyDisplay.display = display;
+                onlyImage.greyscaleDisplay = onlyDisplay.greyscaleDisplay = false;
+                BOOST_CHECK_THROW(ImageMessageHandler().HandleMessage(scene, onlyImage, block.msg.GetIdentifier(), block.msg), pov_base::Exception);
+                BOOST_CHECK_THROW(ImageMessageHandler().HandleMessage(scene, onlyDisplay, block.msg.GetIdentifier(), block.msg), pov_base::Exception);
+                BOOST_CHECK_EQUAL(Text(*onlyImage.image).find_first_not_of(".\n"), std::string::npos);
+                BOOST_CHECK_EQUAL(display->drawn.find_first_not_of("."), std::string::npos);
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( LargePixelsAtTheEdge )
+    {
+        SceneData scene;
+        ViewData view;
+        view.image = ImageProcessing(kWidth, kHeight).GetImage();
+        view.greyscaleDisplay = false;
+        POVMS_Message block = Block(0, 0, 9, 5, 0.6f, 4);
+        BOOST_CHECK_NO_THROW(ImageMessageHandler().HandleMessage(scene, view, block.GetIdentifier(), block));
+        BOOST_CHECK_EQUAL(Text(*view.image), "6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n");
     }
 
 BOOST_AUTO_TEST_SUITE_END()

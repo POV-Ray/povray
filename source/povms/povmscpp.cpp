@@ -266,7 +266,7 @@ POVMS_Attribute::POVMS_Attribute(std::vector<POVMSInt>& value)
     err = POVMSAttr_New(&data);
     if(err != pov_base::kNoErr)
         throw POV_EXCEPTION_CODE(err);
-    err = POVMSAttr_Set(&data, kPOVMSType_VectorInt, (void *)(&value[0]), sizeof(POVMSInt) * value.size());
+    err = POVMSAttr_Set(&data, kPOVMSType_VectorInt, (void *)(value.data()), sizeof(POVMSInt) * value.size());
     if(err != pov_base::kNoErr)
     {
         (void)POVMSAttr_Delete(&data);
@@ -281,7 +281,7 @@ POVMS_Attribute::POVMS_Attribute(std::vector<POVMSLong>& value)
     err = POVMSAttr_New(&data);
     if(err != pov_base::kNoErr)
         throw POV_EXCEPTION_CODE(err);
-    err = POVMSAttr_Set(&data, kPOVMSType_VectorLong, (void *)(&value[0]), sizeof(POVMSLong) * value.size());
+    err = POVMSAttr_Set(&data, kPOVMSType_VectorLong, (void *)(value.data()), sizeof(POVMSLong) * value.size());
     if(err != pov_base::kNoErr)
     {
         (void)POVMSAttr_Delete(&data);
@@ -296,7 +296,7 @@ POVMS_Attribute::POVMS_Attribute(std::vector<POVMSFloat>& value)
     err = POVMSAttr_New(&data);
     if(err != pov_base::kNoErr)
         throw POV_EXCEPTION_CODE(err);
-    err = POVMSAttr_Set(&data, kPOVMSType_VectorFloat, (void *)(&value[0]), sizeof(POVMSFloat) * value.size());
+    err = POVMSAttr_Set(&data, kPOVMSType_VectorFloat, (void *)(value.data()), sizeof(POVMSFloat) * value.size());
     if(err != pov_base::kNoErr)
     {
         (void)POVMSAttr_Delete(&data);
@@ -311,7 +311,7 @@ POVMS_Attribute::POVMS_Attribute(std::vector<POVMSType>& value)
     err = POVMSAttr_New(&data);
     if(err != pov_base::kNoErr)
         throw POV_EXCEPTION_CODE(err);
-    err = POVMSAttr_Set(&data, kPOVMSType_VectorType, (void *)(&value[0]), sizeof(POVMSType) * value.size());
+    err = POVMSAttr_Set(&data, kPOVMSType_VectorType, (void *)(value.data()), sizeof(POVMSType) * value.size());
     if(err != pov_base::kNoErr)
     {
         (void)POVMSAttr_Delete(&data);
@@ -505,7 +505,7 @@ std::vector<POVMSInt> POVMS_Attribute::GetIntVector()
     result.resize(GetVectorSize());
     int len = result.size() * sizeof(POVMSInt);
 
-    Get(kPOVMSType_VectorInt, (void *)&result[0], &len);
+    Get(kPOVMSType_VectorInt, (void *)result.data(), &len);
 
     return result;
 }
@@ -516,7 +516,7 @@ std::vector<POVMSLong> POVMS_Attribute::GetLongVector()
     result.resize(GetVectorSize());
     int len = result.size() * sizeof(POVMSLong);
 
-    Get(kPOVMSType_VectorLong, (void *)&result[0], &len);
+    Get(kPOVMSType_VectorLong, (void *)result.data(), &len);
 
     return result;
 }
@@ -527,7 +527,7 @@ std::vector<POVMSFloat> POVMS_Attribute::GetFloatVector()
     result.resize(GetVectorSize());
     int len = result.size() * sizeof(POVMSFloat);
 
-    Get(kPOVMSType_VectorFloat, (void *)&result[0], &len);
+    Get(kPOVMSType_VectorFloat, (void *)result.data(), &len);
 
     return result;
 }
@@ -538,7 +538,7 @@ std::vector<POVMSType> POVMS_Attribute::GetTypeVector()
     result.resize(GetVectorSize());
     int len = result.size() * sizeof(POVMSType);
 
-    Get(kPOVMSType_VectorType, (void *)&result[0], &len);
+    Get(kPOVMSType_VectorType, (void *)result.data(), &len);
 
     return result;
 }

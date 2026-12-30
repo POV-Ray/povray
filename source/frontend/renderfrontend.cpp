@@ -806,9 +806,34 @@ void RenderFrontendBase::NewBackup(POVMS_Object& ropts, ViewData& vd, const Path
         throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot create render state output file.");
 }
 
+/// The rectangle that holds all pixels of a message from a state file.
+static POVRect GetPixelArea(POVMS_Message& msg)
+{
+    if(msg.GetIdentifier() != kPOVMsgIdent_PixelSet)
+        return POVRect(msg.GetInt(kPOVAttrib_Left), msg.GetInt(kPOVAttrib_Top), msg.GetInt(kPOVAttrib_Right), msg.GetInt(kPOVAttrib_Bottom));
+
+    // single pixels, as a render with a preview sends them
+    const std::vector<POVMSInt> positions(msg.GetIntVector(kPOVAttrib_PixelPositions));
+    if(positions.size() < 2)
+        throw POV_EXCEPTION_CODE(kFileDataErr);
+    POVRect area(positions[0], positions[1], positions[0], positions[1]);
+    for(size_t i = 2; i + 1 < positions.size(); i += 2)
+    {
+        const unsigned int x = positions[i];
+        const unsigned int y = positions[i + 1];
+        area.left   = std::min(area.left, x);
+        area.right  = std::max(area.right, x);
+        area.top    = std::min(area.top, y);
+        area.bottom = std::max(area.bottom, y);
+    }
+    return area;
+}
+
 void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, std::vector<POVMSInt>& skip, const Path& outputpath)
 {
     bool outputToFile = ropts.TryGetBool(kPOVAttrib_OutputToFile, true);
+    const unsigned int width = ropts.TryGetInt(kPOVAttrib_Width, 160);
+    const unsigned int height = ropts.TryGetInt(kPOVAttrib_Height, 120);
 
     // Note: due to the fact that tellg() only returns a 32-bit int on some platforms,
     // currently this code will only work properly with a state file that is < 4gb in
@@ -850,12 +875,23 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
             while(pos < end && inbuffer->eof() == false)
             {
                 POVMS_Message msg;
+                bool inside = true;
 
                 try
                 {
                     msg.Read(*(inbuffer.get()));
 
-                    // do not render complete blocks again
+                    // Everything in a state file belongs to the image. A file written by v3.7 does not say so (the
+                    // attribute was introduced later), and without it the pixels it holds would be left out of the image.
+                    if(msg.Exist(kPOVAttrib_PixelFinal) == false)
+                        msg.SetVoid(kPOVAttrib_PixelFinal);
+
+                    const POVRect area(GetPixelArea(msg));
+                    inside = (area.right < width) && (area.bottom < height);
+                    if(inside == true)
+                        HandleImageMessage(vid, msg.GetIdentifier(), msg);
+
+                    // do not render complete blocks again (one that could not be drawn does not get here)
                     if(msg.Exist(kPOVAttrib_PixelId) == true)
                     {
                         POVMSInt pid = msg.GetInt(kPOVAttrib_PixelId);
@@ -865,19 +901,18 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                         else
                             serial++;
                     }
-
-                    // Everything in a state file belongs to the image. A file written by v3.7 does not say so (the
-                    // attribute was introduced later), and without it the pixels it holds would be left out of the image.
-                    if(msg.Exist(kPOVAttrib_PixelFinal) == false)
-                        msg.SetVoid(kPOVAttrib_PixelFinal);
-
-                    HandleImageMessage(vid, msg.GetIdentifier(), msg);
                 }
                 catch(pov_base::Exception&)
                 {
                     // ignore all problems, just assume file is broken from last message on
                     break;
                 }
+
+                // (this one is passed on, see StartRender())
+                if(inside == false)
+                    throw POV_EXCEPTION(kCannotHandleRequestErr, "Cannot continue: the state file '" + UCS2toSysString(vd.imageBackupFile()) +
+                                        "' is of a render with a larger width or height than " + std::to_string(width) + " x " + std::to_string(height) +
+                                        ". Render with the size it was begun with, or without Continue_Trace (+C) to start again, which replaces the file.");
                 pos = inbuffer->tellg();
             }
         }
