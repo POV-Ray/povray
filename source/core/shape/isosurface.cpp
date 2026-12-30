@@ -45,6 +45,7 @@
 
 // C++ standard header files
 #include <algorithm>
+#include <atomic>
 
 // POV-Ray header files (base module)
 #include "base/messenger.h"
@@ -66,7 +67,7 @@ using std::max;
 
 struct IsosurfaceCache final
 {
-    const IsoSurface *current;
+    POV_ULONG current; ///< Which isosurface the ray missed (see @ref IsoSurface::id), or 0 for none.
     Vector3d Pglobal;
     Vector3d Dglobal;
     DBL fmax;
@@ -74,7 +75,7 @@ struct IsosurfaceCache final
 };
 
 IsosurfaceCache::IsosurfaceCache() :
-    current(nullptr)
+    current(0)
 {}
 
 struct ISO_ThreadData final
@@ -612,9 +613,16 @@ void IsoSurface::Transform(const TRANSFORM* tr)
 *
 ******************************************************************************/
 
+POV_ULONG IsoSurface::NewId()
+{
+    static std::atomic<POV_ULONG> last(0);
+    return ++last;
+}
+
 IsoSurface::IsoSurface() :
     ObjectBase(ISOSURFACE_OBJECT),
-    positivePolarity(false)
+    positivePolarity(false),
+    id(NewId())
 {
     container = std::shared_ptr<ContainedByShape>(new ContainedByBox());
 
@@ -673,6 +681,7 @@ ObjectPtr IsoSurface::Copy()
     Destroy_Transform(New->Trans);
     *New = *this;
 
+    New->id = NewId();
     New->Function = Function->Clone();
     New->Trans = Copy_Transform(Trans);
 
@@ -884,7 +893,7 @@ bool IsoSurface::Function_Find_Root(ISO_ThreadData& itd, const Vector3d& PP, con
 
     itd.Vlength = DD.length();
 
-    if(itd.cache.current == this)
+    if(itd.cache.current == id)
     {
         pThreadData->Stats()[Ray_IsoSurface_Cache]++;
         VTmp = PP + *Depth1 * DD;
@@ -903,7 +912,7 @@ bool IsoSurface::Function_Find_Root(ISO_ThreadData& itd, const Vector3d& PP, con
     itd.cache.Pglobal = PP;
     itd.cache.Dglobal = DD;
 
-    itd.cache.current = nullptr;
+    itd.cache.current = 0;
     EP1.t = *Depth1;
     EP1.f = Float_Function(itd, *Depth1);
     itd.cache.fmax = EP1.f;
@@ -946,7 +955,7 @@ bool IsoSurface::Function_Find_Root(ISO_ThreadData& itd, const Vector3d& PP, con
     {
         itd.cache.Pglobal = PP + EP1.t * DD;
         itd.cache.Dglobal = PP + EP2.t * DD;
-        itd.cache.current = this;
+        itd.cache.current = id;
 
         return false;
     }
@@ -1002,11 +1011,8 @@ bool IsoSurface::Function_Find_Root_R(ISO_ThreadData& itd, const ISO_Pair* EP1, 
             itd.tl = EP2->t;
             return true;
         }
-        else
-            return false;
     }
-
-    if((EP1->f + EP2->f - dt) < 0)
+    else if((EP1->f + EP2->f - dt) < 0)
     {
         t21 *= 0.5;
         dt *= 0.5;
@@ -1019,8 +1025,11 @@ bool IsoSurface::Function_Find_Root_R(ISO_ThreadData& itd, const ISO_Pair* EP1, 
         else
             return true;
     }
-    else
-        return false;
+
+    // There is no surface in this part of the ray. Remember how close to zero the function may come there: at the given gradient, that
+    // can be closer than at any of the points looked at, and a ray nearby may then meet a surface that this one just misses.
+    itd.cache.fmax = min(0.5 * (EP1->f + EP2->f - dt), itd.cache.fmax);
+    return false;
 }
 
 

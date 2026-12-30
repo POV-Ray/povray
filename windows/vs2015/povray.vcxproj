@@ -553,6 +553,7 @@
     <ClInclude Include="..\pvbitmap.h" />
     <ClInclude Include="..\pvdemo.h" />
     <ClInclude Include="..\pvdialog.h" />
+    <ClInclude Include="..\pvsections.h" />
     <ClInclude Include="..\pvdisplay.h" />
     <ClInclude Include="..\pvedit.h" />
     <ClInclude Include="..\pvengine.h" />
@@ -576,6 +577,7 @@
     <ClCompile Include="..\pvmem.cpp" />
     <ClCompile Include="..\pvmenu.cpp" />
     <ClCompile Include="..\pvmisc.cpp" />
+    <ClCompile Include="..\pvsections.cpp" />
     <ClCompile Include="..\pvtext.cpp" />
     <ClCompile Include="..\pvupdate.cpp" />
     <ClCompile Include="..\winprecomp.cpp">

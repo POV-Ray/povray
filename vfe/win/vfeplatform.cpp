@@ -781,6 +781,34 @@ namespace vfePlatform
     }
   }
 
+  // Windows' own text for an error. Some of the texts have a place for the name of the program, as "%1 is not a valid
+  // Win32 application." for a file that is no program: the name goes there.
+  static std::string SystemErrorText (DWORD error, const std::string& program)
+  {
+    char *buffer = nullptr;
+    std::string text;
+
+    // FORMAT_MESSAGE_IGNORE_INSERTS: otherwise the call fails for a text with such a place, and leaves no buffer
+    if (FormatMessage (FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       nullptr,
+                       error,
+                       MAKELANGID (LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                       reinterpret_cast<char *>(&buffer),
+                       0,
+                       nullptr) != 0 && buffer != nullptr)
+    {
+      text = buffer;
+      LocalFree (buffer);
+    }
+    boost::trim_right (text);
+    if (text.empty())
+      text = "error " + std::to_string (error);
+    if (text.back() != '.')
+      text += '.';
+    boost::replace_all (text, "%1", "'" + program + "'");
+    return text;
+  }
+
   // a program that could not be started is told to the user once, as a warning, whatever
   // the return action does with the failure (the core keeps CollectCommand's text to itself).
   // this runs on the thread that started the program, the session's worker thread.
@@ -794,25 +822,7 @@ namespace vfePlatform
     // one (exit code 1)
     shelloutEvent event = m_InProcessEvent ? m_Event : (exitCode == 2 ? userAbort : fatalError);
 
-    char *buffer = nullptr;
-    std::string reason;
-    if (FormatMessage (FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                       nullptr,
-                       m_LastError,
-                       MAKELANGID (LANG_ENGLISH, SUBLANG_ENGLISH_US),
-                       reinterpret_cast<char *>(&buffer),
-                       0,
-                       nullptr) != 0 && buffer != nullptr)
-    {
-      reason = buffer;
-      LocalFree (buffer);
-    }
-    boost::trim_right (reason);
-    if (reason.empty())
-      reason = "error " + std::to_string (m_LastError);
-    if (reason.back() != '.')
-      reason += '.';
-    m_Session->AppendWarningMessage ("Could not run the " + GetPhaseName (event) + " shell-out '" + m_Command + "': " + reason);
+    m_Session->AppendWarningMessage ("Could not run the " + GetPhaseName (event) + " shell-out '" + m_Command + "': " + SystemErrorText (m_LastError, m_Command));
   }
 
   bool WinShelloutProcessing::CommandRunning(void)
@@ -864,18 +874,7 @@ namespace vfePlatform
   {
     if (m_ProcessRunning == false && m_LastError != 0)
     {
-      char    *buffer ;
-
-      output = "Error: failed to run command '" + m_Command + "' - ";
-      FormatMessage (FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM,
-                     nullptr,
-                     m_LastError,
-                     MAKELANGID (LANG_ENGLISH, SUBLANG_ENGLISH_US),
-                     reinterpret_cast<char *>(&buffer),
-                     0,
-                     nullptr);
-      output += buffer;
-      LocalFree (buffer);
+      output = "Error: failed to run command '" + m_Command + "' - " + SystemErrorText (m_LastError, m_Command);
       return 1;
     }
     return CollectCommand();

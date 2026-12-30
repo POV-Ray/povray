@@ -133,6 +133,9 @@
     <ClInclude Include="..\pvdialog.h">
       <Filter>Headers</Filter>
     </ClInclude>
+    <ClInclude Include="..\pvsections.h">
+      <Filter>Headers</Filter>
+    </ClInclude>
     <ClInclude Include="..\pvdisplay.h">
       <Filter>Headers</Filter>
     </ClInclude>
@@ -197,6 +200,9 @@
       <Filter>Source</Filter>
     </ClCompile>
     <ClCompile Include="..\pvmisc.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\pvsections.cpp">
       <Filter>Source</Filter>
     </ClCompile>
     <ClCompile Include="..\pvtext.cpp">

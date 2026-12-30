@@ -87,6 +87,7 @@
 #include "pvdialog.h"
 #include "pvguiext.h"
 #include "pvedit.h"
+#include "pvsections.h"
 #include "backend/control/benchmark.h"
 #include "pvdisplay.h"
 #include "pvstartupfiles.h"
@@ -226,7 +227,7 @@ char                    lastQueuePath [_MAX_PATH] ;
 char                    lastSecondaryIniFilePath [_MAX_PATH] ;
 char                    DefaultRenderIniFileName [_MAX_PATH] ;
 char                    SecondaryRenderIniFileName [_MAX_PATH] ;
-char                    SecondaryRenderIniFileSection [64] ;
+char                    SecondaryRenderIniFileSection [SectionNameSize] ;
 char                    background_file [_MAX_PATH] ;
 char                    EngineIniFileName[_MAX_PATH] ;
 char                    BinariesPath [_MAX_PATH] ;
@@ -931,7 +932,7 @@ void getvars (ExternalVarStruct *v)
   strcpy (v->lastSecondaryIniFilePath, lastSecondaryIniFilePath) ;
   strcpy (v->DefaultRenderIniFileName, DefaultRenderIniFileName) ;
   strcpy (v->SecondaryRenderIniFileName, SecondaryRenderIniFileName) ;
-  strcpy (v->SecondaryRenderIniFileSection, SecondaryRenderIniFileSection) ;
+  lstrcpyn (v->SecondaryRenderIniFileSection, SecondaryRenderIniFileSection, sizeof (v->SecondaryRenderIniFileSection)) ;      // (a smaller field)
   strcpy (v->ourPath, modulePath) ;
   strcpy (v->engineHelpPath, engineHelpPath) ;
   strcpy (v->rendererHelpPath, "") ;
@@ -971,7 +972,9 @@ void setvars (ExternalVarStruct *v)
   strncpy (lastSecondaryIniFilePath, v->lastSecondaryIniFilePath, sizeof (lastSecondaryIniFilePath) - 1) ;
   strncpy (DefaultRenderIniFileName, v->DefaultRenderIniFileName, sizeof (DefaultRenderIniFileName) - 1) ;
   strncpy (SecondaryRenderIniFileName, v->SecondaryRenderIniFileName, sizeof (SecondaryRenderIniFileName) - 1) ;
-  strncpy (SecondaryRenderIniFileSection, v->SecondaryRenderIniFileSection, sizeof (SecondaryRenderIniFileSection) - 1) ;
+  // the field has less room than a name can need: one that comes back as it was given stays whole
+  if (strncmp (SecondaryRenderIniFileSection, v->SecondaryRenderIniFileSection, sizeof (v->SecondaryRenderIniFileSection) - 1) != 0)
+    lstrcpyn (SecondaryRenderIniFileSection, v->SecondaryRenderIniFileSection, sizeof (v->SecondaryRenderIniFileSection)) ;
 }
 
 bool HaveWin95OrLater (void)
@@ -2147,7 +2150,7 @@ bool start_rendering (bool ignore_source_file)
 
   PVEnableMenuItem (CM_RENDERSHOW, MF_GRAYED) ;
   update_menu_for_render (true) ;
-  SendMessage (toolbar_combobox, CB_GETLBTEXT, SendMessage (toolbar_combobox, CB_GETCURSEL, 0, 0), (LPARAM) SecondaryRenderIniFileSection) ;
+  ChosenText (toolbar_combobox, SecondaryRenderIniFileSection, sizeof (SecondaryRenderIniFileSection)) ;
 
   if (!StartInsertRender)
   {
@@ -3440,10 +3443,7 @@ bool handle_main_command (WPARAM wParam, LPARAM lParam)
            GetModuleFileName (hInstance, filename, sizeof (filename) - 1) ;
            if (save_settings)
            {
-             SendMessage (toolbar_combobox,
-                          CB_GETLBTEXT,
-                          SendMessage (toolbar_combobox, CB_GETCURSEL, 0, 0),
-                          (LPARAM) SecondaryRenderIniFileSection) ;
+             ChosenText (toolbar_combobox, SecondaryRenderIniFileSection, sizeof (SecondaryRenderIniFileSection)) ;
              if (restore_command_line)
              {
                strcpy (command_line, old_command_line) ;
@@ -4195,7 +4195,7 @@ LRESULT CALLBACK PovMainWndProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM 
            setRunOnce () ;
            if (save_settings)
            {
-             SendMessage (toolbar_combobox, CB_GETLBTEXT, SendMessage (toolbar_combobox, CB_GETCURSEL, 0, 0), (LPARAM) SecondaryRenderIniFileSection) ;
+             ChosenText (toolbar_combobox, SecondaryRenderIniFileSection, sizeof (SecondaryRenderIniFileSection)) ;
              if (restore_command_line)
              {
                strcpy (command_line, old_command_line) ;
@@ -4574,7 +4574,7 @@ LRESULT CALLBACK PovMainWndProc (HWND hwnd, UINT message, WPARAM wParam, LPARAM 
          ExternalEvent (EventDestroy, 0) ;
          if (save_settings)
          {
-           SendMessage (toolbar_combobox, CB_GETLBTEXT, SendMessage (toolbar_combobox, CB_GETCURSEL, 0, 0), (LPARAM) SecondaryRenderIniFileSection) ;
+           ChosenText (toolbar_combobox, SecondaryRenderIniFileSection, sizeof (SecondaryRenderIniFileSection)) ;
            if (restore_command_line)
            {
              strcpy (command_line, old_command_line) ;
