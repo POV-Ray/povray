@@ -658,6 +658,19 @@ Miscellaneous:
 
   - Radiance HDR pictures now follow the orientation given in the file.
 
+  - Radiance HDR pictures whose pixels begin with a byte of 13 can now be
+    read. POV-Ray used to take this byte for the end of the line before it.
+
+  - OpenEXR pictures that begin above row 0 can now be read. They crashed the
+    64-bit versions of POV-Ray.
+
+  - Damaged OpenEXR and Radiance HDR pictures can no longer make POV-Ray read
+    or write outside its memory, and a damaged PNG or Radiance HDR picture no
+    longer leaves memory taken.
+
+  - The texts and the colour profile that a PNG file can hold, which POV-Ray
+    does not use, can no longer take any amount of memory.
+
   - Targa pictures with 16 or 32 bits per pixel that declare no alpha bits and
     leave the spare bits at zero are now opaque. They used to come out
     completely transparent.
