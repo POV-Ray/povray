@@ -647,9 +647,9 @@ sphere {
     const picked = [];
     // Prefer handles (so that Save writes back to the original file).
     if (items.length && items[0].getAsFileSystemHandle) {
-      for (const item of items) {
-        if (item.kind !== 'file') continue;
-        const handle = await item.getAsFileSystemHandle();
+      // The items are gone after the first `await`, so ask for all handles at once.
+      const handles = await Promise.all(items.filter((item) => item.kind === 'file').map((item) => item.getAsFileSystemHandle()));
+      for (const handle of handles) {
         if (!handle) continue;
         if (handle.kind === 'directory') await readDirectoryHandle(handle, '', picked);
         else picked.push({ file: await handle.getFile(), handle, name: handle.name });
