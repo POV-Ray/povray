@@ -952,6 +952,13 @@ BOOST_AUTO_TEST_SUITE( Fonts )
             BOOST_CHECK_EQUAL(Draw(font.Make(), { 'I', '_', 0xCC, 9, 'I', 'v' }), Draw(all, { 'I', '_', 0xCC, 9, 'I', 'v' }));
         }
         BOOST_CHECK_EQUAL(Draw(all, Text("I_v")), "#...........#.#|#.....###....#");
+
+        // more widths than there are glyphs: the surplus means nothing
+        for (int widths : { int(kLast) + 1, int(kLast) + 2, int(kLast) + 5, 1000, 65535 })
+        {
+            font.widths = widths;
+            BOOST_CHECK_EQUAL(Draw(font.Make(), { 'I', '_', 0xCC, 9, 'I', 'v' }), Draw(all, { 'I', '_', 0xCC, 9, 'I', 'v' }));
+        }
     }
 
     BOOST_AUTO_TEST_CASE( Kerning )
