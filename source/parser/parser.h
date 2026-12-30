@@ -233,6 +233,8 @@ class Parser final
 
         // tokenize.h/tokenize.cpp
 
+        struct POV_ARRAY;
+
         /// Structure holding information about the current token
         struct Token_Struct final : MessageContext
         {
@@ -244,6 +246,11 @@ class Parser final
             TokenId *NumberPtr;
             void **DataPtr;
             SymbolTable* table;                 ///< Table or dictionary the token references an element of.
+            SYM_ENTRY* entry;                   ///< Symbol table entry that DataPtr and NumberPtr lead into (`nullptr` if none).
+            POV_ARRAY* array;                   ///< Array that DataPtr and NumberPtr lead into (`nullptr` if none).
+            size_t arrayIndex;                  ///< Which of the array's elements they lead to.
+            SYM_ENTRY* heldEntry;               ///< Kept from being freed while the token waits to be read again, and is in use.
+            POV_ARRAY* heldArray;               ///< Likewise.
             bool Unget_Token            : 1;    ///< `true` if @ref Get_Token() must re-issue this token as-is.
             bool ungetRaw               : 1;    ///< `true` if @ref Get_Token() must re-evaluate this token from raw.
             bool End_Of_File            : 1;
@@ -277,6 +284,8 @@ class Parser final
             void**       dataPtr;
             TokenId      previous;
             SYM_ENTRY*   symEntry;
+            POV_ARRAY*   array;         ///< Array that the two pointers lead into (`nullptr` if none).
+            size_t       arrayIndex;    ///< Which of the array's elements they lead to.
             bool         allowRedefine : 1;
             bool         optional      : 1;
         };
@@ -307,8 +316,8 @@ class Parser final
             TokenId Type_;
             int Sizes[kMaxDimensions];
             size_t Mags[kMaxDimensions];
-            std::vector<void*> DataPtrs;
-            std::vector<TokenId> Types;
+            StableVector<void*> DataPtrs;
+            StableVector<TokenId> Types;
             bool resizable : 1;
             bool mixedType : 1;
             bool IsInitialized() const;
@@ -320,16 +329,27 @@ class Parser final
             void GrowBy(size_t delta);
             void GrowTo(size_t delta);
             void Shrink();
+            void MakeMixed();
             POV_ARRAY() = default;
             POV_ARRAY(const POV_ARRAY& obj);
             virtual ~POV_ARRAY() override;
             virtual POV_ARRAY* Clone() const override;
         };
 
-        struct POV_PARAM final
+        /// A macro parameter that refers to a value of the caller's.
+        ///
+        /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
+        struct POV_PARAM final : public Assignable
         {
             TokenId *NumberPtr;
             void **DataPtr;
+            SYM_ENTRY *entry;                           ///< Symbol table entry these lead into, if any.
+            POV_ARRAY *array;                           ///< Array these lead into, if any.
+            size_t arrayIndex;                          ///< Which of the array's elements they lead to.
+            std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
+            explicit POV_PARAM(const Token_Struct& token);
+            virtual ~POV_PARAM() override;
+            virtual POV_PARAM* Clone() const override { POV_PARSER_PANIC(); return nullptr; }
         };
 
         struct DATA_FILE final : public Assignable
@@ -431,6 +451,7 @@ class Parser final
         bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
         const char *Get_Token_String (TokenId Token_Id);
         void Test_Redefine(TokenId Previous, TokenId *NumberPtr, void *Data, bool allow_redefine = true);
+        void Assign_LValue(const LValue& lvalue, TokenId type, void *data);
         void Expectation_Error(const char *);
         TRANSFORM *Parse_Transform(TRANSFORM *Trans = nullptr);
         TRANSFORM *Parse_Transform_Block(TRANSFORM *New = nullptr);
@@ -468,6 +489,9 @@ class Parser final
         // tokenize.h/tokenize.cpp
         void Get_Token (void);
         void Unget_Token (void);
+        bool CurrentTokenRefersToValue() const;
+        void Hold_Waiting_Token_Value();
+        void Release_Held_Token_Value();
 
         TokenId CurrentCategorizedTokenId() const;
         TokenId CurrentTrueTokenId() const;
@@ -709,6 +733,7 @@ class Parser final
             bool Macro_Same_Flag;
             bool Switch_Case_Ok_Flag;
             Macro *PMac;
+            std::shared_ptr<Hold<Macro>> macroHold; ///< Keeps the macro while it is running.
             UTF8String Loop_Identifier;
             DBL For_Loop_End;
             DBL For_Loop_Step;
@@ -844,7 +869,7 @@ class Parser final
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
-        int Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *NumberPtr, void **DataPtr);
+        int Parse_Read_Value(DATA_FILE *User_File, TokenId Previous, TokenId *NumberPtr, void **DataPtr, POV_ARRAY *array);
         bool Parse_Read_Float_Value(DBL& val, DATA_FILE *User_File);
         void Check_Macro_Vers(void);
         DBL Parse_Cond_Param(void);

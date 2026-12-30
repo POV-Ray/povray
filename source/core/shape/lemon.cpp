@@ -40,7 +40,7 @@
 
 // C++ variants of C standard header files
 // C++ standard header files
-//  (none at the moment)
+#include <algorithm>
 
 // POV-Ray header files (base module)
 #include "base/messenger.h"
@@ -73,6 +73,40 @@ const DBL DEPTH_TOLERANCE = 1.0e-6;
 // TODO FIXME - can we use EPSILON or a similar more generic constant instead?
 const DBL ROOT_TOLERANCE = 1.0e-4;
 
+/// How far a point is from the curved surface of a lemon, as a difference of squares; negative inside.
+///
+/// @param  H   Horizontal position of the center of the arc (never positive).
+/// @param  V   Vertical position of the center of the arc.
+/// @param  r   Radius of the arc.
+///
+static inline DBL Lemon_Error(const Vector3d& point, DBL H, DBL V, DBL r)
+{
+    return Sqr(sqrt(Sqr(point[X]) + Sqr(point[Y])) - H) + Sqr(point[Z] - V) - Sqr(r);
+}
+
+/// Move a point along a ray onto the curved surface of a lemon, by Newton's method (as in the ovus).
+///
+/// @ref Lemon_Error is convex along any ray, so this can only end at a true crossing (or, if there is none, at a point
+/// that the caller's test rejects).
+///
+static DBL Refine_Lemon_Depth(const Vector3d& P, const Vector3d& D, DBL depth, DBL H, DBL V, DBL r)
+{
+    for (int i = 0; i < 50; i++)
+    {
+        const Vector3d point = P + depth * D;
+        const DBL horizontal = sqrt(Sqr(point[X]) + Sqr(point[Y]));
+        const DBL error = Lemon_Error(point, H, V, r);
+        if ((fabs(error) < ROOT_TOLERANCE) || (horizontal == 0.0))
+            break;
+        const DBL slope = 2.0 * ((horizontal - H) * (point[X] * D[X] + point[Y] * D[Y]) / horizontal
+                                 + (point[Z] - V) * D[Z]);
+        if (slope == 0.0)
+            break;
+        depth -= error / slope;
+    }
+    return depth;
+}
+
 
 /*****************************************************************************
 *
@@ -104,7 +138,7 @@ bool Lemon::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
     Vector3d Real_Pt,INormal;
     LEMON_INT I[4];
     Vector3d P,D;
-    DBL len;
+    DBL len, maxRadius, closer, Depth;
 
     Thread->Stats()[Ray_Lemon_Tests]++;
     MInvTransPoint(P, ray.Origin, Trans);
@@ -112,13 +146,26 @@ bool Lemon::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
     len = D.length();
     D /= len;
 
+    // The further away a ray starts, the less precise are the intersections found, until they are taken for wrong ones and
+    // dropped. So the start is first moved up to near the lemon, but never into it (as with the torus).
+    if ((VerticalPosition < 0.0) || (VerticalPosition > 1.0))
+        maxRadius = std::max(base_radius, apex_radius);
+    else
+        maxRadius = inner_radius + HorizontalPosition; // HorizontalPosition is negative
+    closer = (P - Vector3d(0.0, 0.0, 0.5)).length() - (sqrt(Sqr(maxRadius) + 0.25) + 1.0);
+    if (closer > 0.0)
+        P += closer * D;
+    else
+        closer = 0.0;
+
     Intersection_Found = false;
 
     if ((cnt = Intersect(P, D, I, Thread->Stats())) != 0)
     {
         for (i = 0; i < cnt; i++)
         {
-            Real_Pt = ray.Origin + I[i].d/len * ray.Direction;
+            Depth = (I[i].d + closer) / len;
+            Real_Pt = ray.Origin + Depth * ray.Direction;
 
             if (Clip.empty() || Point_In_Clip(Real_Pt, Clip, Thread))
             {
@@ -126,7 +173,7 @@ bool Lemon::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDa
                 MTransNormal(Real_Normal, INormal, Trans);
                 Real_Normal.normalize();
 
-                Depth_Stack->push(Intersection(I[i].d/len,Real_Pt,Real_Normal,this));
+                Depth_Stack->push(Intersection(Depth,Real_Pt,Real_Normal,this));
                 Intersection_Found = true;
             }
         }
@@ -196,6 +243,12 @@ int Lemon::Intersect(const Vector3d& P, const Vector3d& D, LEMON_INT *Intersecti
 
         c[4] = k1 * k1 + 4.0 * R2 * (Pz2 - r2);
 
+        // The solver loses digits for some rays, and roots that miss the test below by a little would leave holes in the
+        // surface, so they are refined first. Roots on the 'apple' must be left alone; for them, the value tested is at
+        // least 4 R2.
+        const DBL refinable = std::min(4.0 * R2, 0.01 * r2);
+        int found = 0;
+
         n = Solve_Polynomial(4, c, r, Test_Flag(this, STURM_FLAG), ROOT_TOLERANCE, stats);
         while (n--)
         {
@@ -212,8 +265,19 @@ int Lemon::Intersect(const Vector3d& P, const Vector3d& D, LEMON_INT *Intersecti
             {
                 horizontal = sqrt(Sqr(Ipoint[X]) + Sqr(Ipoint[Y]));
                 OCSquared = Sqr((horizontal - HorizontalPosition)) + Sqr((vertical - VerticalPosition));
+                if ((fabs(OCSquared - r2) >= ROOT_TOLERANCE) && (fabs(OCSquared - r2) < refinable))
+                {
+                    r[n] = Refine_Lemon_Depth(P, D, r[n], HorizontalPosition, VerticalPosition, inner_radius);
+                    Ipoint = P + r[n] * D;
+                    vertical = Ipoint[Z];
+                    if ((vertical < 0.0) || (vertical > 1.0))
+                        continue;
+                    horizontal = sqrt(Sqr(Ipoint[X]) + Sqr(Ipoint[Y]));
+                    OCSquared = Sqr((horizontal - HorizontalPosition)) + Sqr((vertical - VerticalPosition));
+                }
                 if (fabs(OCSquared - r2 ) < ROOT_TOLERANCE)
                 {
+                    ++found;
                     Intersection[i].d = r[n];
                     INormal = Ipoint;
                     INormal[Z] -= VerticalPosition;
@@ -222,6 +286,71 @@ int Lemon::Intersect(const Vector3d& P, const Vector3d& D, LEMON_INT *Intersecti
                     INormal.normalize();
                     Intersection[i].n = INormal;
                     ++i;
+                }
+            }
+        }
+
+        // The solver may also lose roots altogether. The lemon is convex, so a ray that starts outside has an even number of
+        // surfaces ahead of it (sides and ends), and one that starts inside an odd number. (The solver also finds what is
+        // behind the start.)
+        if (found < 2)
+        {
+            const bool startsInside = (P[Z] > 0.0) && (P[Z] < 1.0) &&
+                                      (Lemon_Error(P, HorizontalPosition, VerticalPosition, inner_radius) < -ROOT_TOLERANCE);
+            int crossings = ((found == 1) && (Intersection[0].d > ROOT_TOLERANCE)) ? 1 : 0;
+            for (int end = 0; (end <= 1) && (fabs(D[Z]) > EPSILON); end++)
+            {
+                const DBL depth = (end - P[Z]) / D[Z];
+                Ipoint = P + depth * D;
+                if ((depth > Lemon_Tolerance) && (Sqr(Ipoint[X]) + Sqr(Ipoint[Y]) <= Sqr(end == 0 ? base_radius : apex_radius)))
+                    crossings++;
+            }
+            bool lost = ((crossings % 2) != (startsInside ? 1 : 0));
+
+            // If both crossings of the side are lost, the number is right again. Then the point of the ray that is closest to
+            // the axis tells: if it is inside, so are the crossings on either side of it. (Not if the ray starts outside or on
+            // the surface and leads away, as most rays do that start on the lemon.)
+            const DBL D2 = Sqr(D[X]) + Sqr(D[Y]);
+            if (!lost && (found == 0) && !startsInside && (D2 > 0.0))
+            {
+                const DBL closest = -(P[X] * D[X] + P[Y] * D[Y]) / D2;
+                Ipoint = P + closest * D;
+                lost = (closest > 0.0) && (Ipoint[Z] > 0.0) && (Ipoint[Z] < 1.0) &&
+                       (Lemon_Error(Ipoint, HorizontalPosition, VerticalPosition, inner_radius) < 0.0);
+            }
+
+            if (lost)
+            {
+                // Search for both crossings from outside, on either side. The curved surface lies within a sphere of the arc's
+                // radius around the arc's middle, so that is far enough away.
+                const DBL middle = dot(Second_Center - P, D);
+                const DBL depths[2] = {
+                    Refine_Lemon_Depth(P, D, middle - inner_radius, HorizontalPosition, VerticalPosition, inner_radius),
+                    Refine_Lemon_Depth(P, D, middle + inner_radius, HorizontalPosition, VerticalPosition, inner_radius)
+                };
+                // the one that the solver has found, if any, is the one that is nearer to its result
+                const int known = (found == 0) ? -1 :
+                                  (fabs(depths[0] - Intersection[0].d) < fabs(depths[1] - Intersection[0].d)) ? 0 : 1;
+                for (int side = 0; side <= 1; side++)
+                {
+                    if (side == known)
+                        continue;
+                    Ipoint = P + depths[side] * D;
+                    vertical = Ipoint[Z];
+                    horizontal = sqrt(Sqr(Ipoint[X]) + Sqr(Ipoint[Y]));
+                    // a crossing at the very start of the ray is left out, as the solver does
+                    if ((depths[side] > ROOT_TOLERANCE) && (vertical >= 0.0) && (vertical <= 1.0) && (horizontal > 0.0) &&
+                        (fabs(Lemon_Error(Ipoint, HorizontalPosition, VerticalPosition, inner_radius)) < ROOT_TOLERANCE))
+                    {
+                        Intersection[i].d = depths[side];
+                        INormal = Ipoint;
+                        INormal[Z] -= VerticalPosition;
+                        INormal[X] -= (INormal[X] * HorizontalPosition / horizontal);
+                        INormal[Y] -= (INormal[Y] * HorizontalPosition / horizontal);
+                        INormal.normalize();
+                        Intersection[i].n = INormal;
+                        ++i;
+                    }
                 }
             }
         }

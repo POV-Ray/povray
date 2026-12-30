@@ -1,0 +1,456 @@
+//******************************************************************************
+///
+/// @file tests/source/tests_parser.cpp
+///
+/// Tests for the parser: scenes that are parsed as in POV-Ray, but not rendered.
+///
+/// @copyright
+/// @parblock
+///
+/// Persistence of Vision Ray Tracer ('POV-Ray') version 3.8.
+/// Copyright 1991-2017 Persistence of Vision Raytracer Pty. Ltd.
+///
+/// POV-Ray is free software: you can redistribute it and/or modify
+/// it under the terms of the GNU Affero General Public License as
+/// published by the Free Software Foundation, either version 3 of the
+/// License, or (at your option) any later version.
+///
+/// POV-Ray is distributed in the hope that it will be useful,
+/// but WITHOUT ANY WARRANTY; without even the implied warranty of
+/// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+/// GNU Affero General Public License for more details.
+///
+/// You should have received a copy of the GNU Affero General Public License
+/// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+///
+/// ----------------------------------------------------------------------------
+///
+/// POV-Ray is based on the popular DKB raytracer version 2.12.
+/// DKBTrace was originally written by David K. Buck.
+/// DKBTrace Ver 2.0-2.12 were written by David K. Buck & Aaron A. Collins.
+///
+/// @endparblock
+///
+//******************************************************************************
+
+#include <string>
+#include <utility>
+#include <vector>
+
+// configbase.h must always be the first POV file included; tests.h must follow suite.
+#include "base/configbase.h"
+#include "tests.h"
+#include "parsing.h"
+
+// this must be the last file included
+#include "base/povdebug.h"
+
+using namespace pov_tests;
+
+namespace
+{
+
+struct Case
+{
+    std::string statements, expected;
+};
+
+void CheckAll(const std::vector<Case>& cases)
+{
+    for (const Case& c : cases)
+        BOOST_TEST_CONTEXT(c.statements)
+            BOOST_CHECK_EQUAL(Debug(c.statements), c.expected);
+}
+
+/// `#debug` for a number without its fraction, for one with two digits of it, and for a vector.
+const std::string kPrint =
+    "#macro N(X) #debug concat(str(X, 0, 0), \" \") #end\n"
+    "#macro F(X) #debug concat(str(X, 0, 2), \" \") #end\n"
+    "#macro S(X) #debug concat(X, \" \") #end\n";
+
+/// Reads values from a data file until it ends, and prints them.
+std::string ReadAll(const std::string& data)
+{
+    return Debug(kPrint + "#fopen D \"data.txt\" read #while (defined(D)) #read (D, V) N(V) #end", { { "data.txt", data } });
+}
+
+}
+
+BOOST_AUTO_TEST_SUITE( Parser )
+
+    BOOST_AUTO_TEST_CASE( TheseTestsWork )
+    {
+        BOOST_CHECK_EQUAL(Debug("#debug \"text\\n\""), "text");
+        BOOST_CHECK_EQUAL(Debug(""), "");
+        CheckError("#error \"told so\"", "told so");
+        CheckError("sphere { junk }", "undeclared identifier 'junk'");
+        BOOST_CHECK(Parse(kVersion + "#debug \"never ends", {}).ended);
+        BOOST_CHECK_EQUAL(Debug("#include \"other.inc\"", { { "other.inc", "#debug \"from there\"" } }), "from there");
+        CheckError("#include \"nowhere.inc\"", "");
+    }
+
+    BOOST_AUTO_TEST_SUITE( Expressions )
+
+        // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
+        // `mod` warn about a division by zero."
+
+        BOOST_AUTO_TEST_CASE( LargeIntegers )
+        {
+            struct { const char *expression, *expected; } table[] = {
+                // these worked before
+                { "int(2.7)", "2" }, { "int(-2.7)", "-2" }, { "div(7, 2)", "3" }, { "div(-7, 2)", "-3" }, { "mod(7, 4)", "3" },
+                { "bitwise_and(12, 10)", "8" }, { "bitwise_or(12, 10)", "14" }, { "bitwise_xor(12, 10)", "6" },
+                { "bitwise_and(-1, 255)", "255" }, { "bitwise_or(-2, 1)", "-1" }, { "bitwise_xor(-1, 0)", "-1" },
+                { "bitwise_and(7.9, 3.9)", "3" }, { "bitwise_and(255, 15, 6)", "6" }, { "bitwise_or(1, 2, 4)", "7" }, { "bitwise_xor(1, 3, 7)", "5" },
+                { "bitwise_and(2147483647, 2147483647)", "2147483647" }, { "bitwise_or(-2147483648, 0)", "-2147483648" },
+                // these did not
+                { "int(3000000000)", "3000000000" }, { "int(-3000000000.7)", "-3000000000" }, { "div(10000000000, 3)", "3333333333" },
+                { "bitwise_and(4294967295, 255)", "255" }, { "bitwise_or(2147483648, 1)", "2147483649" }, { "bitwise_xor(4294967296, 1)", "4294967297" },
+                { "bitwise_and(1099511627776, 1099511627777)", "1099511627776" }, { "bitwise_or(4294967296, 1, 2)", "4294967299" },
+                { "bitwise_xor(9007199254740991, 1)", "9007199254740990" }, { "bitwise_and(-4294967296, 8589934592)", "8589934592" },
+            };
+            std::string statements = kPrint, expected;
+            for (const auto& row : table)
+            {
+                statements += "#debug concat(\"" + std::string(row.expression) + "=\", str(" + row.expression + ", 0, 0), \"\\n\")\n";
+                expected += (expected.empty() ? "" : "\n") + std::string(row.expression) + "=" + row.expected;
+            }
+            std::string read = Parse(kVersion + statements + kObject).debug;
+            while (!read.empty() && (read.back() == '\n'))
+                read.pop_back();
+            BOOST_CHECK_EQUAL(read, expected);
+        }
+
+        BOOST_AUTO_TEST_CASE( InFunctions )
+        {
+            CheckAll({
+                { kPrint + "#declare Fn = function(x) { int(x) } N(Fn(2.7)) N(Fn(-2.7)) N(Fn(3000000000.5)) N(Fn(-3000000000.5))", "2 -2 3000000000 -3000000000" },
+                { kPrint + "#declare Fn = function(x, y) { div(x, y) } N(Fn(7, 2)) N(Fn(-7, 2)) N(Fn(10000000000, 3))", "3 -3 3333333333" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( DivisionByZero )
+        {
+            for (const char *expression : { "div(1, 0)", "mod(1, 0)", "1/0" })
+            {
+                const Outcome outcome = Parse(kVersion + "#declare X = " + expression + ";" + kObject);
+                BOOST_TEST_CONTEXT(expression)
+                {
+                    BOOST_CHECK_EQUAL(outcome.error, "");
+                    BOOST_CHECK_MESSAGE(outcome.warnings.find("ivide by zero") != std::string::npos, outcome.warnings);
+                }
+            }
+            BOOST_CHECK_EQUAL(Parse(kVersion + "#declare X = div(1, 2) + mod(1, 2);" + kObject).warnings.find("ivide by zero"), std::string::npos);
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Splines )
+
+        // The manual, "Splines": an entry is a value and a vector. changes.txt: "A spline entry with fewer components than the entry before it no
+        // longer keeps the other components of that entry." As everywhere in the language, a number stands for a vector with that number in every
+        // component.
+
+        BOOST_AUTO_TEST_CASE( Components )
+        {
+            const std::string v = " #macro V(T) F(Sp(T).x) F(Sp(T).y) F(Sp(T).z) #end ";
+            CheckAll({
+                // these worked before
+                { kPrint + "#declare Sp = spline { linear_spline 0, <1,2,3>, 1, <4,5,6> };" + v + "V(0) V(1) V(0.5)", "1.00 2.00 3.00 4.00 5.00 6.00 2.50 3.50 4.50" },
+                { kPrint + "#declare Sp = spline { 0, <1,2,3>, 1, <4,5,6> };" + v + "V(-1) V(2)", "1.00 2.00 3.00 4.00 5.00 6.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 1, <4,5,6>, 0, <1,2,3> };" + v + "V(0) V(1)", "1.00 2.00 3.00 4.00 5.00 6.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 0, <1,2>, 1, <3,4> }; F(Sp(0).u) F(Sp(0).v) F(Sp(1).u) F(Sp(1).v)", "1.00 2.00 3.00 4.00" },
+                // these did not
+                { kPrint + "#declare Sp = spline { linear_spline 0, <1,2,3>, 1, 0 };" + v + "V(0) V(1)", "1.00 2.00 3.00 0.00 0.00 0.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 0, <1,2,3>, 1, 7 };" + v + "V(1)", "7.00 7.00 7.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 0, 5, 1, <1,2,3> };" + v + "V(0) V(1)", "5.00 5.00 5.00 1.00 2.00 3.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 0, <1,2,3>, 1, <4,5> };" + v + "V(1)", "4.00 5.00 0.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 0, <1,2,3,4,5>, 1, <6,7,8> }; F(Sp(0).filter) F(Sp(0).transmit) F(Sp(1).filter) F(Sp(1).transmit) F(Sp(1).z)",
+                  "4.00 5.00 0.00 0.00 8.00" },
+                { kPrint + "#declare Sp = spline { linear_spline 0, 1, 1, 2, 2, <3,4,5> };" + v + "V(0) V(1) V(2)", "1.00 1.00 1.00 2.00 2.00 2.00 3.00 4.00 5.00" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( Copies )
+        {
+            const std::string v = " #macro V(T) F(Sp(T).x) F(Sp(T).y) F(Sp(T).z) #end ";
+            CheckAll({
+                { kPrint + "#declare A = spline { linear_spline 0, <1,2,3>, 1, 0 }; #declare Sp = spline { A 2, 9 };" + v + "V(0) V(1) V(2)",
+                  "1.00 2.00 3.00 0.00 0.00 0.00 9.00 9.00 9.00" },
+            });
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Read )
+
+        // The manual, "The #read Directive": values are separated by commas, and are numbers, vectors or strings; when the file is at its end, its
+        // identifier becomes undefined.
+
+        BOOST_AUTO_TEST_CASE( Separators )
+        {
+            struct { const char *name; std::string data; } table[] = {
+                // these worked before
+                { "commas",                                 "1,2,3,4" },
+                { "commas and blanks",                      "1, 2, 3 , 4" },
+                { "a comma at the end of each line but the last", "1,\n2,\n3,\n4\n" },
+                { "lines that end with CR LF",              "1,\r\n2,\r\n3,\r\n4\r\n" },
+                { "commas at the start of each line",       "1\n,2\n,3\n,4" },
+                { "tabs",                                   "\t1,\t2,\t3,\t4\t" },
+                { "remarks",                                "1, // one\n2, /* two, */ 3, // 5,\n/* 6 */ 4" },
+                { "empty lines",                            "\n\n1,\n\n2, 3,\n\n\n4\n\n" },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                    BOOST_CHECK_EQUAL(ReadAll(row.data), "1 2 3 4");
+        }
+
+        BOOST_AUTO_TEST_CASE( CommaAtTheEnd )
+        {
+            // Pins current behaviour, no documented rule: after a comma another value is expected, so the end of the file is noticed only by the next
+            // `#read`, which leaves the variable as it is.
+            for (const char *data : { "1,2,3,4,", "1,\n2,\n3,\n4,\n", "1 2 3 4," })
+                BOOST_TEST_CONTEXT(data)
+                    BOOST_CHECK_EQUAL(ReadAll(data), "1 2 3 4 4");
+        }
+
+
+        BOOST_AUTO_TEST_CASE( OtherThingsInBetween )
+        {
+            // The manual: "a series of valid string literals, float literals, or vector literals separated by commas"
+            for (const char *data : { "1; 2", "1 cm 2 cm", "junk" })
+                BOOST_TEST_CONTEXT(data)
+                    BOOST_CHECK_EQUAL(ReadAll(data).substr(0, 6), "error:");
+        }
+
+        BOOST_AUTO_TEST_CASE( NoSeparators )
+        {
+            // The values of a data file need no commas between them; on this line they never did.
+            struct { const char *name; std::string data; } table[] = {
+                { "blanks",                                 "1 2 3 4" },
+                { "lines",                                  "1\n2\n3\n4\n" },
+                { "lines that end with CR LF",              "1\r\n2\r\n3\r\n4" },
+                { "tabs",                                   "1\t2\t3\t4" },
+                { "both kinds",                             "1 2, 3 4" },
+                { "remarks",                                "1 /* one */ 2 // two\n3\n4 // end" },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                    BOOST_CHECK_EQUAL(ReadAll(row.data), "1 2 3 4");
+        }
+
+        BOOST_AUTO_TEST_CASE( Signs )
+        {
+            // a sign after a blank belongs to the next value, it does not continue the one before
+            for (const char *data : { "1, -2, +3, -4", "1 -2 +3 -4", "1\n-2\n+3\n-4\n" })
+                BOOST_TEST_CONTEXT(data)
+                    BOOST_CHECK_EQUAL(ReadAll(data), "1 -2 3 -4");
+        }
+
+        BOOST_AUTO_TEST_CASE( Many )
+        {
+            std::string blanks, commas;
+            long sum = 0;
+            for (int i = 1; i <= 1000; ++i)
+            {
+                const int value = (i * 7919) % 10007;
+                sum += value * long(i % 10);
+                blanks += std::to_string(value) + ((i % 9 == 0) ? "\n" : " ");
+                commas += std::to_string(value) + ((i == 1000) ? "\n" : (i % 9 == 0) ? ",\n" : ", ");
+            }
+            for (const std::string& data : { blanks, commas })
+                BOOST_CHECK_EQUAL(Debug(kPrint + "#fopen D \"data.txt\" read #declare I = 0; #declare T = 0; #while (defined(D)) #read (D, V) #declare I = I + 1; #declare T = T + V * mod(I, 10); #end N(I) N(T)",
+                                        { { "data.txt", data } }), "1000 " + std::to_string(sum));
+        }
+
+        BOOST_AUTO_TEST_CASE( Kinds )
+        {
+            const std::string open = kPrint + "#fopen D \"data.txt\" read ";
+            struct { const char *name; std::string data, statements, expected; } table[] = {
+                // these worked before
+                { "several at once",        "1, 2, 3", "#read (D, A, B, C) N(A) N(B) N(C)", "1 2 3" },
+                { "strings",                "\"one\", \"two\"", "#read (D, A, B) S(A) S(B)", "one two" },
+                { "vectors",                "<1,2,3>, <4,5,6>", "#read (D, A, B) N(A.x) N(A.z) N(B.y)", "1 3 5" },
+                { "a mixture",              "1, \"two\", <3,4,5>, 6", "#read (D, A, B, C, E) N(A) S(B) N(C.y) N(E)", "1 two 4 6" },
+                { "an identifier that has a value", "7, 8", "#declare A = 1; #read (D, A) N(A) #read (D, A) N(A)", "7 8" },
+                { "and gets another type",  "\"seven\", <1,2,3>, 8", "#declare A = 1; #read (D, A) S(A) #read (D, A) N(A.z) #read (D, A) N(A)", "seven 3 8" },
+                { "elements of an array",   "7, 8", "#declare A = array[3] { 1, 2, 3 } #read (D, A[0], A[2]) N(A[0]) N(A[1]) N(A[2])", "7 2 8" },
+                { "a string for one",       "\"b\"", "#declare A = array[2] { \"x\", \"y\" } #read (D, A[1]) S(A[0]) S(A[1])", "x b" },
+                { "a vector for one",       "<4,5,6>", "#declare A = array[2] { <1,1,1>, <2,2,2> } #read (D, A[1]) N(A[0].x) N(A[1].y)", "1 5" },
+                { "numbers with a point or an exponent", ".5, 3., 1e1, 2.5E-1, -3e+1", "#read (D, A, B, C, E, G) F(A) F(B) F(C) F(E) F(G)", "0.50 3.00 10.00 0.25 -30.00" },
+                { "a statement in between", "1, 2", "#read (D, A) #declare Z = -A + 5; #read (D, B) N(Z) N(B)", "4 2" },
+                // these did not (changes.txt: "`#read` can now also read into variables that hold a 2D vector, a 4D vector or a colour, and create
+                // elements of dictionaries and arrays.")
+                { "the same without commas", ".5 3. 1e1 2.5E-1 -3e+1", "#read (D, A, B, C, E, G) F(A) F(B) F(C) F(E) F(G)", "0.50 3.00 10.00 0.25 -30.00" },
+                { "without commas",         "1 \"two\" <3,4,5> 6", "#read (D, A, B, C, E) N(A) S(B) N(C.y) N(E)", "1 two 4 6" },
+                { "2D vectors",             "<1,2>, <3,4>", "#read (D, A) N(A.v) #read (D, A) N(A.u) N(A.v)", "2 3 4" },
+                { "4D vectors",             "<1,2,3,4>, <5,6,7,8>", "#read (D, A) N(A.t) #read (D, A) N(A.x) N(A.t)", "4 5 8" },
+                { "colours",                "<1,2,3,4,5>, <6,7,8,9,10>", "#read (D, A) N(A.transmit) #read (D, A) N(A.red) N(A.transmit)", "5 6 10" },
+                { "new elements of a dictionary", "11, 12, 13", "#declare K = dictionary; #read (D, K.A, K[\"b\"], K.A) N(K.A) N(K[\"b\"])", "13 12" },
+                { "new elements of an array", "11, 12", "#declare A = array[2]; #read (D, A[0], A[1]) N(A[0]) N(A[1])", "11 12" },
+                { "of one without a size",  "11, 12", "#declare A = array; #read (D, A[0], A[1]) N(A[0]) N(A[1]) N(dimension_size(A, 1))", "11 12 2" },
+                { "of a mixed one",         "11, \"s\"", "#declare A = array mixed[2]; #read (D, A[0], A[1]) N(A[0]) S(A[1])", "11 s" },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                    BOOST_CHECK_EQUAL(Debug(open + row.statements, { { "data.txt", row.data } }), row.expected);
+        }
+
+        BOOST_AUTO_TEST_CASE( End )
+        {
+            const std::string open = kPrint + "#fopen D \"data.txt\" read ";
+            // the identifier of the file is there as long as there is something to read
+            BOOST_CHECK_EQUAL(Debug(open + "N(defined(D)) #read (D, A) N(defined(D)) #read (D, B) N(defined(D))", { { "data.txt", "1, 2" } }), "1 1 0");
+            BOOST_CHECK_EQUAL(Debug(open + "N(defined(D)) #read (D, A) N(defined(D)) #read (D, B) N(defined(D))", { { "data.txt", "1\n2\n" } }), "1 1 0");
+            BOOST_CHECK_EQUAL(Debug(open + "#read (D, A) #fclose D N(A) N(defined(D))", { { "data.txt", "1, 2" } }), "1 0");
+        }
+
+        BOOST_AUTO_TEST_CASE( OtherTypeForAnElement )
+        {
+            // changes.txt: "Giving one element of an array a value of another type by `#read`, or by `#declare` in a macro that has the element as a
+            // parameter, no longer makes the other elements unusable. They keep their values."
+            const std::string open = kPrint + "#fopen D \"data.txt\" read ";
+            BOOST_CHECK_EQUAL(Debug(open + "#declare A = array[3] { 1, 2, 3 } #read (D, A[0]) N(A[0].y) N(A[1]) N(A[2])", { { "data.txt", "<4,5,6>" } }), "5 2 3");
+            BOOST_CHECK_EQUAL(Debug(open + "#declare A = array[2] { \"a\", \"b\" } #read (D, A[1]) S(A[0]) N(A[1])", { { "data.txt", "7" } }), "a 7");
+            BOOST_CHECK_EQUAL(Debug(open + "#declare A = array[2] { 0, 0 } #read (D, A[0], A[1]) N(A[0].x) N(A[1].z)", { { "data.txt", "<1,2,3>, <4,5,6>" } }), "1 6");
+        }
+
+
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Meshes )
+
+        // changes.txt: "Negative counts in `mesh2` and `mesh_camera` are now errors."
+
+        /// A mesh of a single triangle, with the number of entries in each of its lists.
+        static std::string Mesh2(const char *normals, const char *uvs, const char *textures, const char *faces, const char *uvIndices, const char *normalIndices)
+        {
+            return "#declare M = mesh2 { vertex_vectors { 3, <0,0,0>, <1,0,0>, <0,1,0> } normal_vectors { " + std::string(normals) + " } uv_vectors { " + uvs +
+                   " } texture_list { " + textures + " } face_indices { " + faces + " } uv_indices { " + uvIndices + " } normal_indices { " + normalIndices + " } } object { M }";
+        }
+
+        static const char *const kOneNormal = "1, <0,0,1>", *const kOneUv = "1, <0,0>", *const kOneTexture = "1, texture { pigment { rgb 1 } }",
+                                *const kOneFace = "1, <0,1,2>", *const kOneIndex = "1, <0,0,0>";
+
+        BOOST_AUTO_TEST_CASE( CountsInMesh2 )
+        {
+            // these worked before
+            for (const std::string& mesh : { Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex), Mesh2(kOneNormal, kOneUv, kOneTexture, "1, <0,1,2>, 0", kOneIndex, kOneIndex),
+                                             Mesh2(kOneNormal, kOneUv, "0", kOneFace, kOneIndex, kOneIndex), Mesh2(kOneNormal, "0", kOneTexture, kOneFace, kOneIndex, kOneIndex),
+                                             Mesh2("2, <0,0,1>, <0,1,0>", "2, <0,0>, <1,1>", "0", "2, <0,1,2>, <0,2,1>", "2, <0,1,0>, <1,1,1>", "2, <0,1,0>, <1,1,1>"),
+                                             Mesh2("2, <0,0,1>, <0,1,0>", kOneUv, "0", "2, <0,1,2>, <0,2,1>", "2, <0,0,0>, <0,0,0>", kOneIndex) })
+                BOOST_TEST_CONTEXT(mesh)
+                    BOOST_CHECK_EQUAL(Debug(mesh), "");
+
+            for (const char *count : { "-1", "-3", "-2147483647" })
+                BOOST_TEST_CONTEXT("count " << count)
+                {
+                    const std::string one = count, normal = one + ", <0,0,1>", uv = one + ", <0,0>", texture = one + ", texture { pigment { rgb 1 } }", face = one + ", <0,1,2>", index = one + ", <0,0,0>";
+                    CheckError(Mesh2(normal.c_str(), kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex), "normal vectors in mesh2 may not be negative");
+                    CheckError(Mesh2(kOneNormal, uv.c_str(), kOneTexture, kOneFace, kOneIndex, kOneIndex), "uv vectors in mesh2 may not be negative");
+                    CheckError(Mesh2(kOneNormal, kOneUv, texture.c_str(), kOneFace, kOneIndex, kOneIndex), "textures in mesh2 may not be negative");
+                    CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, face.c_str(), kOneIndex, kOneIndex), "No triangles");
+                    CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, index.c_str(), kOneIndex), "uv indices must equal number of faces");
+                    CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, index.c_str()), "normal indices may not be negative");
+                }
+            // the old errors
+            CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, "0", kOneIndex, kOneIndex), "No triangles");
+            CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, "2, <0,0,0>, <0,0,0>"), "more than the number of faces");
+            CheckError(Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, "1, <0,1,0>"), "out of range");
+        }
+
+        BOOST_AUTO_TEST_CASE( CountsInMeshCamera )
+        {
+            const std::string mesh = Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex);
+            const auto camera = [&](const char *numbers) { return mesh + " camera { mesh_camera { " + numbers + " mesh { M } } location <0,0,-1> }"; };
+            // these worked before
+            for (const char *numbers : { "1 0", "1 1", "3 1", "1 2", "1 3", "1 0 5" })
+                BOOST_TEST_CONTEXT(numbers)
+                    BOOST_CHECK_EQUAL(Debug(camera(numbers)), "");
+            CheckError(camera("0 0"), "Rays per pixel may not be 0");
+            CheckError(camera("2 0"), "number of meshes");
+            CheckError(camera("2 2"), "must be 1");
+            CheckError(camera("1 4"), "Unrecognized distribution method");
+            // these did not
+            CheckError(camera("-1 0"), "Rays per pixel may not be negative");
+            CheckError(camera("-3 1"), "Rays per pixel may not be negative");
+            CheckError(camera("1 (-1)"), "Unrecognized distribution method"); // (`1 -1` would be one number)
+            CheckError(camera("1 (-4294967295)"), "Unrecognized distribution method");
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Arrays )
+
+        // changes.txt, the entries about arrays, dictionaries, macros and their parameters, among them the one for GitHub issue #266
+
+        BOOST_AUTO_TEST_CASE( Growing )
+        {
+            CheckAll({
+                { kPrint + "#declare P = array; #declare (P[0], P[1], P[2]) = (10, 20, 30); N(P[0]) N(P[1]) N(P[2]) N(dimension_size(P, 1))", "10 20 30 3" },
+                { kPrint + "#declare A = array; #declare A[0] = 1; #for (I, 1, 100) #declare A[I] = A[I-1] + 1; #end N(A[0]) N(A[100]) N(dimension_size(A, 1))", "1 101 101" },
+                { kPrint + "#declare L = array; #declare L[0] = 1; #macro Add(E) #declare L[dimension_size(L, 1)] = E * 2; #declare E = E + 1; #end #for (I, 1, 40) Add(L[0]) #end N(L[0]) N(L[1]) N(L[40])",
+                  "41 2 80" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( ReplacedWhileInUse )
+        {
+            CheckAll({
+                { kPrint + "#macro M() #declare A = <1,2,3>; 7 #end #declare A = 1; #declare A = M(); N(A)", "7" },
+                { kPrint + "#macro M() #declare A = \"text\"; 8 #end #declare A = 1; #declare A = M(); N(A)", "8" },
+                { kPrint + "#macro M() #declare A = array[2] { 7, 8 } A[1] #end #declare A = array[2] { 1, 2 } #declare X = M(); N(X)", "8" },
+                { kPrint + "#macro M() #declare K = dictionary { .k: 2 } K.k #end #declare K = dictionary { .k: 1 } #declare X = M(); N(X)", "2" },
+            });
+            CheckError("#declare A = array[2] { 1, 2 } #declare X = A[ #undef A 0];", "");
+            CheckError("#macro M() #undef A 5 #end #declare A = array[2] { 1, 2 } #declare A[0] = M();", "");
+        }
+
+        BOOST_AUTO_TEST_CASE( OtherTypeForAnElement )
+        {
+            const std::string set = kPrint + "#macro Set(P, V) #declare P = V; #end ";
+            CheckAll({
+                // these worked before
+                { set + "#declare A = array[2] { 10, 20 } Set(A[0], 11) N(A[0]) N(A[1])", "11 20" },
+                { set + "#declare A = array mixed[2] { 1, 2 } Set(A[0], <1,2,3>) Set(A[1], \"text\") N(A[0].z) S(A[1])", "3 text" },
+                { set + "#declare X = 5; Set(X, <4,5,6>) N(X.y)", "5" },
+                { set + "#declare A = array[2] { 0, 0 } Set(A[0], <1,2,3>) Set(A[1], <4,5,6>) N(A[0].y) N(A[1].y)", "2 5" },
+                // this did not
+                { set + "#declare A = array[3] { 10, 20, 30 } Set(A[0], <1,2,3>) N(A[0].y) N(A[1]) N(A[2])", "2 20 30" },
+            });
+            CheckError("#declare A = array[2] { 1, 2 } #declare A[0] = <1,2,3>;", ""); // always was an error
+        }
+
+        BOOST_AUTO_TEST_CASE( Macros )
+        {
+            CheckAll({
+                { kPrint + "#macro Once() #undef Once #local R = 0; #for (I, 1, 200) #local R = R + I; #end R #end #declare X = Once(); N(X) N(defined(Once))", "20100 0" },
+                { kPrint + "#macro Two() #macro Two() 2 #end 1 #end #declare X = Two(); N(X) #declare X = Two(); N(X)", "1 2" },
+                { kPrint + "#macro M(P) #undef X N(P) #end #declare X = 5; M(X) N(defined(X))", "5 0" },
+                { kPrint + "#macro M(P) #undef A N(P) #end #declare A = array[2] { 5, 6 } M(A[1]) N(defined(A))", "6 0" },
+                { kPrint + "#macro M(P) #undef A[0] #ifdef (P) N(1) #else N(0) #end #declare P = 7; #end #declare A = array[2] { 1, 2 } M(A[0]) N(A[0])", "0 7" },
+            });
+            CheckError("#macro M(P) #undef A[0] #debug str(P, 0, 0) #end #declare A = array[2] { 1, 2 } M(A[0])", "uninitialized array element");
+        }
+
+        BOOST_AUTO_TEST_CASE( WordsReadAhead )
+        {
+            // in scenes for old versions, a semicolon may be missing; the word behind the value must then not stand for the old one
+            CheckAll({
+                { "#version 3.1; " + kPrint + "#declare X = 1; #macro M() #declare X = X + 1 X #end #declare Y = M() N(Y)", "2" },
+                { "#version 3.1; " + kPrint + "#declare A = array[2] { 1, 2 } #macro M() #declare A[1] = A[1] + 5 A[1] #end #declare Y = M() N(Y)", "7" },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( Dictionaries )
+        {
+            CheckAll({
+                { kPrint + "#declare K = dictionary { .a: 1, .b: \"two\", .c: <3,3,3> } #declare L = K; #declare L.a = 10; N(K.a) S(K.b) N(L.a) N(L.c.x)", "1 two 10 3" },
+                { kPrint + "#declare K = dictionary { .a: 1, .b: 2, .c: 3, .d: 4, .e: 5 } #declare L = K; #undef K N(L.a + L.b + L.c + L.d + L.e)", "15" },
+            });
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE_END()

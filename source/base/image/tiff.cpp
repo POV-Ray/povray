@@ -43,6 +43,7 @@
 
 // C++ standard header files
 #include <memory>
+#include <string>
 #include <vector>
 
 // Other 3rd party header files
@@ -60,6 +61,7 @@ extern "C"
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
 #include "base/povassert.h"
+#include "base/safemath.h"
 #include "base/image/colourspace.h"
 #include "base/image/encoding.h"
 #include "base/image/image.h"
@@ -204,7 +206,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     // Get basic information about the image
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
-    TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
     TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
     TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);
     TIFFGetField(tif, TIFFTAG_ORIENTATION, &Orientation);
@@ -230,8 +232,6 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     }
 
     LineSize = TIFFScanlineSize(tif);
-    POV_IMAGE_ASSERT(SamplePerPixel == (int) (LineSize / width) / BytesPerSample);
-    // SamplePerPixel = (int)(LineSize / width);
 
 #if 0
     // For now we are ignoring the orientation of the image...
@@ -260,9 +260,13 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
     //PhotometricInterpretation = 2 image is RGB
     //PhotometricInterpretation = 3 image have a color palette
-    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0))
+    // NB: We only read the palette indices ourselves if there is exactly one byte per pixel.
+    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) &&
+        (BitsPerSample == 8) && (SamplePerPixel == 1))
     {
         uint16 *red, *green, *blue;
+
+        POV_IMAGE_ASSERT(SamplePerPixel == (int) (LineSize / width) / BytesPerSample);
 
         //load the palette
         int cmap_len = (1 << BitsPerSample);
@@ -304,7 +308,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image = Image::Create (width, height, imagetype, colormap) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
 
-        std::unique_ptr<unsigned char[]> buf (new unsigned char [TIFFStripSize(tif)]);
+        std::unique_ptr<unsigned char[]> buf (new unsigned char [TIFFStripSize(tif)] ());
 
         //read the tiff lines and save them in the image
         //with RGB mode, we have to change the order of the 3 samples RGB <=> BGR
@@ -319,8 +323,15 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     }
     else
     {
+        char message[1024] = "";
+        if (!TIFFRGBAImageOK(tif, message))
+        {
+            TIFFClose(tif);
+            throw POV_EXCEPTION(kFileDataErr, std::string("Unsupported kind of TIFF file: ") + message);
+        }
+
         // Allocate the row buffers for the image
-        std::unique_ptr<uint32[]> buf (new uint32 [width * height]) ;
+        std::unique_ptr<uint32[]> buf (new uint32 [SafeUnsignedProduct<size_t>(width, height)] ()) ;
 
         ImageDataType imagetype = options.itype;
         if (imagetype == ImageDataType::Undefined)
@@ -329,7 +340,12 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
 
-        TIFFReadRGBAImage(tif, width, height, buf.get(), 0);
+        if (!TIFFReadRGBAImage(tif, width, height, buf.get(), 0))
+        {
+            delete image;
+            TIFFClose(tif);
+            throw POV_EXCEPTION(kFileDataErr, "Cannot read data from TIFF file");
+        }
         uint32 abgr, *tbuf = buf.get();
         for (int i=height-1;i>=0;i--)
         {

@@ -190,20 +190,21 @@ static unsigned short Read_Short (IStream *file)
 *
 ******************************************************************************/
 
-static void Read_BMP_1b(Image *image, IStream& in, unsigned width, unsigned height)
+static void Read_BMP_1b(Image *image, IStream& in, unsigned width, unsigned height, bool top_down)
 {
     int c = 0;
     unsigned pwidth = ((width+31)>>5)<<5; /* clear bits to get 4 byte boundary */
 
-    for (int y=height - 1; y >= 0; y--)
+    for (unsigned row=0; row<height; row++)
     {
+        unsigned y = top_down ? row : height-1-row;
         for (int x=0; x<pwidth; x++)
         {
             if ((x&7) == 0)
                 c = Read_Safe_Char (in);
             if (x<width)
             {
-                image->SetBitValue (x, y, (c & 0x80) ? 1 : 0);
+                image->SetIndexedValue (x, y, (c & 0x80) ? 1 : 0);
                 c <<= 1;
             }
         }
@@ -236,13 +237,14 @@ static void Read_BMP_1b(Image *image, IStream& in, unsigned width, unsigned heig
 *
 ******************************************************************************/
 
-static void Read_BMP_4b_RGB(Image *image, IStream& in, unsigned width, unsigned height)
+static void Read_BMP_4b_RGB(Image *image, IStream& in, unsigned width, unsigned height, bool top_down)
 {
     int c = 0;
     unsigned pwidth = ((width+7)>>3)<<3;
 
-    for (int y=height - 1; y >= 0; y--)
+    for (unsigned row=0; row<height; row++)
     {
+        unsigned y = top_down ? row : height-1-row;
         for (int x=0; x<pwidth; x++)
         {
             if ((x&1)==0)
@@ -355,18 +357,21 @@ static void Read_BMP_4b_RLE(Image *image, IStream& in, unsigned width, unsigned 
 *
 ******************************************************************************/
 
-static void Read_BMP_8b_RGB(Image *image, IStream& in, unsigned width, unsigned height)
+static void Read_BMP_8b_RGB(Image *image, IStream& in, unsigned width, unsigned height, bool top_down)
 {
     int c;
     unsigned pwidth = ((width+3)>>2)<<2;
 
-    for (unsigned y=height; (--y)<height;)
+    for (unsigned row=0; row<height; row++)
+    {
+        unsigned y = top_down ? row : height-1-row;
         for (unsigned x=0; x<pwidth; x++)
         {
             c = Read_Safe_Char (in);
             if (x<width)
                 image->SetIndexedValue (x, y, c);
         }
+    }
 }
 
 /*****************************************************************************
@@ -535,6 +540,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     unsigned file_depth, file_colors;
     unsigned data_location, planes, compression;
     unsigned info;
+    bool top_down = false;
     Image *image = nullptr;
 
     // BMP files used to have no clearly defined gamma by default, but a Microsoft recommendation exists to assume sRGB.
@@ -569,6 +575,12 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     {
         file_width = Read_Long (file) ;
         file_height = Read_Long (file) ;
+        if (file_height > 0x7FFFFFFFu)
+        {
+            // a negative height means that the rows are stored from top to bottom
+            top_down = true;
+            file_height = 0u - file_height;
+        }
         planes = Read_Short (file) ;
         file_depth = Read_Short (file) ;
         compression = Read_Long (file) ;
@@ -596,7 +608,8 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         (planes!=1) || (compression>BI_RLE4) ||
         (((file_depth==1) || (file_depth==24) || (file_depth==32)) && (compression!=BI_RGB)) ||
         ((file_depth==4) && (compression==BI_RLE8)) ||
-        ((file_depth==8) && (compression==BI_RLE4)))
+        ((file_depth==8) && (compression==BI_RLE4)) ||
+        (top_down && (compression!=BI_RGB)))
         throw POV_EXCEPTION(kFileDataErr, "Invalid or unsupported BMP file");
 
     /* the fields above were read as those of a header of at least 40 bytes */
@@ -633,13 +646,13 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         switch (file_depth)
         {
             case 1:
-                Read_BMP_1b(image, *file, file_width, file_height);
+                Read_BMP_1b(image, *file, file_width, file_height, top_down);
                 break;
             case 4:
                 switch(compression)
                 {
                     case BI_RGB:
-                        Read_BMP_4b_RGB(image, *file, file_width, file_height);
+                        Read_BMP_4b_RGB(image, *file, file_width, file_height, top_down);
                         break;
                     case BI_RLE4:
                         Read_BMP_4b_RLE(image, *file, file_width, file_height);
@@ -652,7 +665,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                 switch(compression)
                 {
                     case BI_RGB:
-                        Read_BMP_8b_RGB(image, *file, file_width, file_height);
+                        Read_BMP_8b_RGB(image, *file, file_width, file_height, top_down);
                         break;
                     case BI_RLE8:
                         Read_BMP_8b_RLE(image, *file, file_width, file_height);
@@ -678,8 +691,9 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         int pad = has_alpha ? 0 : (4 - ((file_width * 3) % 4)) & 0x03 ;
         unsigned int a = 255 ; // value to use for files that don't have an alpha channel (full opacity)
 
-        for (int y = file_height - 1 ; y >= 0 ; y--)
+        for (unsigned row = 0 ; row < file_height ; row++)
         {
+            unsigned y = top_down ? row : file_height - 1 - row ;
             for (int x = 0 ; x < file_width ; x++)
             {
                 unsigned int b = Read_Safe_Char (*file);

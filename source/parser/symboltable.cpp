@@ -79,15 +79,16 @@ SymbolTable::SymbolTable()
         mapHashTable[i] = nullptr;
 }
 
-SymbolTable::SymbolTable(const SymbolTable& obj)
+SymbolTable::SymbolTable(const SymbolTable& obj) : Holdable()
 {
     for (int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
         SYM_ENTRY* oldEntry = obj.mapHashTable[i];
+        mapHashTable[i] = nullptr;
         while (oldEntry)
         {
             SYM_ENTRY* newEntry = Copy_Entry(oldEntry);
-            newEntry->next = obj.mapHashTable[i];
+            newEntry->next = mapHashTable[i];
             mapHashTable[i] = newEntry;
             oldEntry = oldEntry->next;
         }
@@ -117,6 +118,7 @@ SYM_ENTRY* SymbolTable::Create_Entry(const UTF8String& Name, TokenId Number)
     New->deprecated = false;
     New->deprecatedOnce = false;
     New->deprecatedShown = false;
+    New->discarded = false;
     New->Deprecation_Message = nullptr;
     New->ref_count = 1;
     New->name = Name;
@@ -135,6 +137,7 @@ SYM_ENTRY* SymbolTable::Copy_Entry(const SYM_ENTRY* oldEntry)
     newEntry->deprecated = false;
     newEntry->deprecatedOnce = false;
     newEntry->deprecatedShown = false;
+    newEntry->discarded = false;
     newEntry->Deprecation_Message = nullptr;
     newEntry->ref_count = 1;
     newEntry->name = oldEntry->name;
@@ -152,6 +155,7 @@ SYM_ENTRY* SymbolTable::Destroy_Entry(SYM_ENTRY *Entry)
     // always unhook the entry from hash table (if it is still member of one)
     Next = Entry->next;
     Entry->next = nullptr;
+    Entry->discarded = true;
 
     if (Entry->ref_count <= 0)
         POV_PARSER_PANIC(); // Error("Internal error: Symbol reference counter underflow");
@@ -373,19 +377,19 @@ void SymbolTable::Destroy_Ident_Data(void *Data, int Type)
             break;
         case MACRO_ID_TOKEN:
         case TEMPORARY_MACRO_ID_TOKEN:
-            DeleteData<Assignable>(Data);
+            Discard(reinterpret_cast<Assignable*>(Data)); // it may be running
             break;
         case STRING_ID_TOKEN:
             POV_FREE(Data);
             break;
         case ARRAY_ID_TOKEN:
-            DeleteData<Assignable>(Data);
+            Discard(reinterpret_cast<Assignable*>(Data));
             break;
         case DICTIONARY_ID_TOKEN:
-            DeleteData<SymbolTable>(Data);
+            Discard(reinterpret_cast<SymbolTable*>(Data));
             break;
         case PARAMETER_ID_TOKEN:
-            POV_FREE(Data);
+            DeleteData<Assignable>(Data);
             break;
         case FILE_ID_TOKEN:
             DeleteData<Assignable>(Data);
@@ -651,7 +655,7 @@ void SymbolStack::PushTable()
 
 void SymbolStack::PopTable()
 {
-    delete Tables[Table_Index--];
+    Discard(Tables[Table_Index--]);
 }
 
 /*

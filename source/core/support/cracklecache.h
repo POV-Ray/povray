@@ -68,14 +68,15 @@ public:
     CrackleCellCoord() : mX(0), mY(0), mZ(0), mRepeatX(0), mRepeatY(0), mRepeatZ(0) {}
     CrackleCellCoord(int x, int y, int z, int rx, int ry, int rz) : mX(x), mY(y), mZ(z), mRepeatX(rx), mRepeatY(ry), mRepeatZ(rz)
     {
-        WrapCellCoordinate(mX, mRepeatX);
-        WrapCellCoordinate(mY, mRepeatY);
-        WrapCellCoordinate(mZ, mRepeatZ);
+        IgnoreRepeatIfInside(mX, mRepeatX);
+        IgnoreRepeatIfInside(mY, mRepeatY);
+        IgnoreRepeatIfInside(mZ, mRepeatZ);
     }
 
     bool operator==(CrackleCellCoord const& other) const
     {
-        return mX == other.mX && mY == other.mY && mZ == other.mZ;
+        return mX == other.mX && mY == other.mY && mZ == other.mZ &&
+               mRepeatX == other.mRepeatX && mRepeatY == other.mRepeatY && mRepeatZ == other.mRepeatZ;
     }
 
     /// Function to compute a hash value from the coordinates.
@@ -92,6 +93,9 @@ public:
         boost::hash_combine(seed, coord.mX);
         boost::hash_combine(seed, coord.mY);
         boost::hash_combine(seed, coord.mZ);
+        boost::hash_combine(seed, coord.mRepeatX);
+        boost::hash_combine(seed, coord.mRepeatY);
+        boost::hash_combine(seed, coord.mRepeatZ);
 
         return seed;
     }
@@ -105,11 +109,14 @@ protected:
     int mRepeatY;
     int mRepeatZ;
 
-    static inline void WrapCellCoordinate(int& v, int& repeat)
+    /// Cells far enough from the border of the repeated block have the same content as without repetition,
+    /// and can therefore share a cache entry with any other crackle pattern.
+    ///
+    /// @note       The coordinate is that of the cell relative to the block, or -1 for a point right on the border. The
+    ///             latter must not be wrapped, as the points stored for a cell depend on which side of the block it is.
+    ///
+    static inline void IgnoreRepeatIfInside(int v, int& repeat)
     {
-        if (!repeat)
-            return;
-        v = pov_base::wrapInt(v, repeat);
         if ((v >= 2) && (v < repeat - 2))
             repeat = 0;
     }

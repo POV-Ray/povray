@@ -43,7 +43,10 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <algorithm>
 #include <memory>
+#include <type_traits>
+#include <vector>
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput_fwd.h"
@@ -198,8 +201,93 @@ struct InvalidNumericLiteralException final : TokenizerException
 
 //------------------------------------------------------------------------------
 
+/// A simple list whose elements stay where they are when it grows.
+///
+/// The parser holds pointers to elements of an array while it is reading a new value for one, or while a macro has one as
+/// its parameter, and the array may grow in that time. The elements are kept in blocks; each new block is as large as all
+/// those before it together, so there are never many, and an array that does not grow has only one.
+template<typename T>
+class StableVector
+{
+    public:
+        bool empty() const { return blocks.empty(); }
+        size_t size() const { return (blocks.empty() ? 0 : blocks.back().start + blocks.back().items.size()); }
+        const T& operator[](size_t i) const
+        {
+            size_t b = blocks.size() - 1;
+            while (blocks[b].start > i)
+                --b;
+            return blocks[b].items[i - blocks[b].start];
+        }
+        T& operator[](size_t i) { return const_cast<T&>(static_cast<const StableVector&>(*this)[i]); }
+        T& back() { return blocks.back().items.back(); }
+        void append(size_t count, const T& value)
+        {
+            const size_t oldSize = size();
+            if (count == 0)
+                return;
+            if (blocks.empty() || (blocks.back().items.capacity() - blocks.back().items.size() < count))
+            {
+                blocks.push_back(Block());
+                blocks.back().start = oldSize;
+                blocks.back().items.reserve(std::max(oldSize, count));
+            }
+            blocks.back().items.insert(blocks.back().items.end(), count, value);
+        }
+        void pop_back()
+        {
+            blocks.back().items.pop_back();
+            if (blocks.back().items.empty())
+                blocks.pop_back();
+        }
+    private:
+        struct Block { size_t start; std::vector<T> items; };
+        static_assert(std::is_nothrow_move_constructible<Block>::value, "Elements would move with their block.");
+        std::vector<Block> blocks;
+};
+
+//------------------------------------------------------------------------------
+
+/// Something that is only marked, and not freed, when the scene undefines or replaces it while a @ref Hold is on it.
+struct Holdable
+{
+    int  holders   = 0;
+    bool discarded = false;
+};
+
+/// Frees something that the scene has undefined or replaced, or leaves that to the last @ref Hold on it.
+template<typename T>
+void Discard(T* target)
+{
+    if (target->holders > 0)
+        target->discarded = true;
+    else
+        delete target;
+}
+
+/// Keeps an array or a dictionary from being freed while the parser has pointers into it.
+///
+/// A directive may stand almost anywhere, so a scene can undefine or replace an array in the middle of the
+/// statement that uses one of its elements. The last hold on it then frees it.
+template<typename T>
+class Hold final
+{
+public:
+    explicit Hold(T* t) : target(t), before(t->discarded) { ++target->holders; }
+    Hold(const Hold& o) : target(o.target), before(o.before) { ++target->holders; }
+    ~Hold() { if ((--target->holders == 0) && target->discarded) delete target; }
+    Hold& operator=(const Hold&) = delete;
+    /// Whether the target was undefined or replaced since this hold began.
+    bool Lost() const { return target->discarded && !before; }
+private:
+    T* target;
+    bool before;
+};
+
+//------------------------------------------------------------------------------
+
 /// Base class for miscellaneous things that can be assigned to a symbol.
-struct Assignable
+struct Assignable : Holdable
 {
     virtual ~Assignable() = default;
     virtual Assignable* Clone() const = 0;

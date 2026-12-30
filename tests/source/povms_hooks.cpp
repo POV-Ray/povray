@@ -7,8 +7,8 @@
 /// The POVMS library calls a handful of system functions for its message queues and its
 /// assertions, which the VFE layer normally supplies (see `vfe/vfeconf.h` and
 /// `vfe/vfepovms.cpp`). Linking the VFE library into the test program would pull in the
-/// whole render session, back end and all. The unit tests use POVMS objects, lists and
-/// attributes only, never queues, so the queue functions here simply fail, and a POVMS
+/// whole render session, back end and all. The queues here are plain lists for a program with
+/// a single thread, and the clock is one that the tests set (see `povms_hooks.h`). A POVMS
 /// assertion throws an exception that fails the test case in which it happens.
 ///
 /// @copyright
@@ -40,8 +40,11 @@
 ///
 //******************************************************************************
 
+#include <deque>
+#include <functional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 // configbase.h must always be the first POV file included within base *.cpp files
 // (and as that's what we're testing, we should consider ourselves part of it);
@@ -49,21 +52,74 @@
 #include "base/configbase.h"
 #include "tests.h"
 
-#include "vfeconf.h"
+#include "povms_hooks.h"
+
+#include "povms/povms.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
 
+namespace pov_tests
+{
+
+long long gPovmsClock = 0;
+std::function<void()> gPovmsMeanwhile;
+
+}
+
 namespace vfe
 {
 
-void *vfe_POVMS_Sys_QueueToAddress(SysQNode *)                      { return nullptr; }
-SysQNode *vfe_POVMS_Sys_AddressToQueue(void *)                       { return nullptr; }
-SysQNode *vfe_POVMS_Sys_QueueOpen()                                  { return nullptr; }
-void vfe_POVMS_Sys_QueueClose(SysQNode *)                            { }
-void *vfe_POVMS_Sys_QueueReceive(SysQNode *, int *, bool, bool)      { return nullptr; }
-int vfe_POVMS_Sys_QueueSend(SysQNode *, void *, int)                 { return -1; }
+class SysQNode
+{
+public:
+    /// The messages, each with its length in bytes. A message belongs to the queue until it is received.
+    std::deque<std::pair<void *, int>> messages;
+};
+
+void *vfe_POVMS_Sys_QueueToAddress(SysQNode *queue)                  { return queue; }
+SysQNode *vfe_POVMS_Sys_AddressToQueue(void *address)                { return static_cast<SysQNode *>(address); }
+SysQNode *vfe_POVMS_Sys_QueueOpen()                                  { return new SysQNode; }
+long long vfe_POVMS_Sys_Timer()                                      { return pov_tests::gPovmsClock; }
 POVMS_Sys_Thread_Type POVMS_GetCurrentThread()                       { return 0; }
+
+void vfe_POVMS_Sys_QueueClose(SysQNode *queue)
+{
+    for (auto& message : queue->messages)
+        POVMS_Sys_Free(message.first);
+    delete queue;
+}
+
+int vfe_POVMS_Sys_QueueSend(SysQNode *queue, void *data, int length)
+{
+    if (queue == nullptr)
+        return -1;
+    queue->messages.emplace_back(data, length);
+    return 0;
+}
+
+void *vfe_POVMS_Sys_QueueReceive(SysQNode *queue, int *length, bool, bool)
+{
+    static bool inMeanwhile = false;
+
+    if (!inMeanwhile)
+    {
+        struct Mark { Mark() { inMeanwhile = true; } ~Mark() { inMeanwhile = false; } } mark;
+        if (pov_tests::gPovmsMeanwhile)
+            pov_tests::gPovmsMeanwhile();
+        else if (queue->messages.empty())
+            ++pov_tests::gPovmsClock;
+    }
+
+    *length = 0;
+    if (queue->messages.empty())
+        return nullptr;
+
+    void *data = queue->messages.front().first;
+    *length = queue->messages.front().second;
+    queue->messages.pop_front();
+    return data;
+}
 
 void vfeAssert(const char *message, const char *filename, int line)
 {

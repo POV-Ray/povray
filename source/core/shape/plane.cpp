@@ -620,9 +620,14 @@ void Plane::Compute_BBox()
     Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2,
         BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);
 
-    if (!Clip.empty())
+    // An inverted clip object limits nothing (it cuts a hole), so its bounding box must not be used.
+    for (const ObjectPtr& clip : Clip)
     {
-        BBox = Clip[0]->BBox; // FIXME - only supports one clip object? [trf]
+        if (!Test_Flag(clip, INVERTED_FLAG))
+        {
+            BBox = clip->BBox; // FIXME - only considers one clip object [trf]
+            break;
+        }
     }
 }
 

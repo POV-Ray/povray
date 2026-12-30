@@ -65,6 +65,7 @@
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/types.h"
 #include "base/image/colourspace.h"
 #include "base/image/encoding.h"
@@ -90,6 +91,15 @@ struct pix final
     unsigned int a;
 };
 using Pixel = pix;
+
+/// One byte per channel, for keeping the pixels of a whole image.
+struct PackedPixel final
+{
+    unsigned char b, g, r, a;
+    PackedPixel() : b(0), g(0), r(0), a(0) {}
+    explicit PackedPixel(const Pixel& p) :
+        b((unsigned char)p.b), g((unsigned char)p.g), r((unsigned char)p.r), a((unsigned char)p.a) {}
+};
 
 typedef char Targa_footer[26];
 #define FOO_EXT_OFF 0
@@ -540,6 +550,11 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     psizeB = (psize+7)/8;
 
     bool opaque = (psize <= 24) && (psize != 16);
+
+    // Some files declare no alpha bits but do have alpha in the spare bits of their pixels, others leave these bits at zero.
+    // To tell them apart, we need to know all the pixels first.
+    bool undeclaredAlpha = !opaque && ((tgaheader[17] & 0x0F) == 0);
+    vector<PackedPixel> pixels;
     bool compressed = ftype == 9 || ftype == 10 || ftype == 11;
 
     /* Determine if this is a supported Targa type */
@@ -591,6 +606,11 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
     }
 
+    if (cmlen > 0)
+        undeclaredAlpha = false;
+    if (undeclaredAlpha)
+        pixels.resize(SafeUnsignedProduct<size_t>(width, height));
+
     if (compressed)
     {
         /* RLE compressed images */
@@ -617,7 +637,10 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                     ConvertColor (&pixel, psize, bytes);
                     while (h-- >= 0)
                     {
-                        SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                        if (undeclaredAlpha)
+                            pixels[size_t(line) * width + x] = PackedPixel(pixel);
+                        else
+                            SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                         if (++x == width)
                         {
                             y++;
@@ -657,7 +680,10 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                             bytes[k] = (unsigned char) temp;
                         }
                         ConvertColor (&pixel, psize, bytes);
-                        SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                        if (undeclaredAlpha)
+                            pixels[size_t(line) * width + x] = PackedPixel(pixel);
+                        else
+                            SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                     }
                     else
                     {
@@ -696,7 +722,10 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                         bytes[z] = (unsigned char) temp;
                     }
                     ConvertColor (&pixel, psize, bytes);
-                    SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                    if (undeclaredAlpha)
+                        pixels[size_t(line) * width + x] = PackedPixel(pixel);
+                    else
+                        SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                 }
                 else
                 {
@@ -706,6 +735,23 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                         throw POV_EXCEPTION(kFileDataErr, "Invalid color map index in targa image");
                     image->SetIndexedValue (x, line, (unsigned char) temp) ;
                 }
+            }
+        }
+    }
+
+    if (undeclaredAlpha)
+    {
+        // if alpha is zero everywhere, it is not in use, and the image is opaque
+        bool alphaUsed = false;
+        for (size_t i = 0; i < pixels.size(); i++)
+            alphaUsed = alphaUsed || (pixels[i].a != 0);
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                const PackedPixel& kept = pixels[size_t(y) * width + x];
+                SetEncodedRGBAValue (image, x, y, gamma, 255, kept.r, kept.g, kept.b, alphaUsed ? kept.a : 255, premul);
             }
         }
     }

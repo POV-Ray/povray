@@ -244,7 +244,7 @@ OStream::OStream(const UCS2String& name, unsigned int Flags) : IOBase(name), f(n
     }
     else if(pov_stricmp(UCS2toSysString(name).c_str(), "stderr") == 0)
     {
-        f = stdout;
+        f = stderr;
     }
     else
     {

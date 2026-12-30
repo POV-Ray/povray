@@ -1335,12 +1335,18 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
     Parse_Begin ();
 
     // Get the rays per pixel
-    Cam.Rays_Per_Pixel = (unsigned int) Parse_Float();
+    DBL raysPerPixel = Parse_Float();
+    if (raysPerPixel < 0.0)
+        Error("Rays per pixel may not be negative");
+    Cam.Rays_Per_Pixel = (unsigned int) raysPerPixel;
     if (Cam.Rays_Per_Pixel == 0)
         Error("Rays per pixel may not be 0");
 
     // Now get the distribution type.
-    Cam.Face_Distribution_Method = (unsigned int) Parse_Float();
+    DBL distributionMethod = Parse_Float();
+    if (distributionMethod < 0.0)
+        Error("Unrecognized distribution method");
+    Cam.Face_Distribution_Method = (unsigned int) distributionMethod;
     if (Cam.Face_Distribution_Method > 3)
         Error("Unrecognized distribution method");
     if (Cam.Face_Distribution_Method == 2 || Cam.Face_Distribution_Method == 3)
@@ -4308,6 +4314,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
 
             Parse_Begin();
             number_of_normals = (int)Parse_Float(); Parse_Comma();
+            if (number_of_normals<0)
+                Error("Number of normal vectors in mesh2 may not be negative.");
 
             if (number_of_normals>0)
             {
@@ -4341,6 +4349,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
 
             Parse_Begin();
             number_of_uvcoords = (int)Parse_Float(); Parse_Comma();
+            if (number_of_uvcoords<0)
+                Error("Number of uv vectors in mesh2 may not be negative.");
 
             if (number_of_uvcoords>0)
             {
@@ -4367,6 +4377,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
             Parse_Begin();
 
             number_of_textures = (int)Parse_Float();  Parse_Comma();
+            if (number_of_textures<0)
+                Error("Number of textures in mesh2 may not be negative.");
 
             if (number_of_textures>0)
             {
@@ -4417,7 +4429,7 @@ void Parser::Parse_Mesh2 (Mesh* Object)
     /* number faces is mandatory, so we ask how many there are */
     number_of_triangles = Parse_Float(); Parse_Comma();
 
-    if (number_of_triangles == 0)
+    if (number_of_triangles <= 0)
     {
         Error("No triangles in triangle mesh.");
     }
@@ -4571,6 +4583,8 @@ void Parser::Parse_Mesh2 (Mesh* Object)
                 Error("Number of normal indices must equal number of faces.");
             */
             number_of_normal_indices = Parse_Float();
+            if (number_of_normal_indices < 0)
+                Error("Number of normal indices may not be negative.");
             if (number_of_normal_indices > number_of_triangles)
                 Error("Number of normal indices cannot be more than the number of faces.");
 
@@ -8236,13 +8250,13 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     // pointers into them are held, and a directive met on the way may remove such an entry from its table:
     // `#undef`, or the end of the macro or include file that a local variable lives in. A reference on each
     // keeps the entry itself alive until the assignment is done or given up (the destructor sees to it also
-    // when a parse error ends this function), and shows afterwards whether the table has let go of it.
+    // when a parse error ends this function).
     struct LValueClaims
     {
-        struct Claim { SYM_ENTRY* entry; SymTableEntryRefCount count; };
+        struct Claim { SYM_ENTRY* entry; bool discardedBefore; };
         Claim first;            // nearly every declaration has one lvalue: that one needs no allocation
         vector<Claim> more;
-        LValueClaims() { first.entry = nullptr; first.count = 0; }
+        LValueClaims() { first.entry = nullptr; first.discardedBefore = false; }
         ~LValueClaims()
         {
             Release(first.entry);
@@ -8261,7 +8275,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             SymbolTable::Acquire_Entry_Reference(entry);
             Claim claim;
             claim.entry = entry;
-            claim.count = entry->ref_count;
+            claim.discardedBefore = entry->discarded;
             if (first.entry == nullptr)
                 first = claim;
             else
@@ -8269,17 +8283,18 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         }
         const SYM_ENTRY* Lost() const
         {
-            if ((first.entry != nullptr) && (first.entry->ref_count < first.count))
+            if ((first.entry != nullptr) && first.entry->discarded && !first.discardedBefore)
                 return first.entry;
             for (vector<Claim>::const_iterator i = more.begin(); i != more.end(); ++i)
             {
-                if (i->entry->ref_count < i->count)
+                if (i->entry->discarded && !i->discardedBefore)
                     return i->entry;
             }
             return nullptr;
         }
     };
     LValueClaims claims;
+    vector<Hold<POV_ARRAY>> arrays; // likewise the arrays that elements to be assigned to belong to
     bool deprecated = false;
     bool deprecated_once = false;
     TokenId Previous;
@@ -8462,7 +8477,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
 
             CASE (EMPTY_ARRAY_TOKEN)
                 POV_PARSER_ASSERT(mToken.is_array_elem);
-                allow_redefine = true; // should actually be irrelevant downstream, thanks to Previous==EMPTY_ARRAY_TOKEN
+                allow_redefine = false; // another element may have set the array's type by the time this one gets its value
                 numberPtr = mToken.NumberPtr;
                 dataPtr   = mToken.DataPtr;
                 Previous  = CurrentTrueTokenId();
@@ -8498,6 +8513,8 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         lvalue.numberPtr = numberPtr;
         lvalue.dataPtr = dataPtr;
         lvalue.symEntry = Temp_Entry;
+        lvalue.array = ((Temp_Entry == nullptr) ? mToken.array : nullptr);
+        lvalue.arrayIndex = mToken.arrayIndex;
         lvalue.previous = Previous;
         lvalue.allowRedefine = allow_redefine;
         lvalue.optional = optional;
@@ -8509,14 +8526,10 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             if (Temp_Entry->Token_Number != DUMMY_SYMBOL_TOKEN)
                 claims.Add(Temp_Entry);
         }
-        else if ((dataPtr != nullptr) && !CurrentTokenIsArrayElement() && (mToken.table != nullptr))
-        {
-            // an existing symbol: the token does not say which entry it is, so it is looked up by name, as
-            // Parse_RValue does, and taken only if it is the entry our pointers lead into
-            SYM_ENTRY* entry = mToken.table->Find_Symbol(CurrentTokenText().c_str());
-            if ((entry != nullptr) && (&(entry->Data) == dataPtr))
-                claims.Add(entry);
-        }
+        else if (mToken.array != nullptr)
+            arrays.push_back(Hold<POV_ARRAY>(mToken.array));
+        else if (mToken.entry != nullptr)
+            claims.Add(mToken.entry);
 
         if (lvectorDeclare && (lvalues.size() >= 5))
             more = false;
@@ -8552,16 +8565,9 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         Promote_Express(expr,&terms,lvalues.size());
         for (int i = 0; i < lvalues.size(); ++i)
         {
-            numberPtr = lvalues[i].numberPtr;
-            dataPtr = lvalues[i].dataPtr;
-            Previous = lvalues[i].previous;
-            Temp_Entry = lvalues[i].symEntry;
-            allow_redefine = lvalues[i].allowRedefine;
-
-            *numberPtr = FLOAT_ID_TOKEN;
-            Test_Redefine(Previous, numberPtr, *dataPtr, allow_redefine);
-            *dataPtr = reinterpret_cast<void *>(Create_Float());
-            *(reinterpret_cast<DBL *>(*dataPtr)) = expr[i];
+            DBL *value = Create_Float();
+            *value = expr[i];
+            Assign_LValue(lvalues[i], FLOAT_ID_TOKEN, reinterpret_cast<void *>(value));
         }
     }
     else if (larrayDeclare)
@@ -8583,15 +8589,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
             if (!a->HasElement(i))
                 Error ("cannot assign from partially uninitialized array");
 
-            numberPtr = lvalues[i].numberPtr;
-            dataPtr = lvalues[i].dataPtr;
-            Previous = lvalues[i].previous;
-            Temp_Entry = lvalues[i].symEntry;
-            allow_redefine = lvalues[i].allowRedefine;
-
-            *numberPtr = a->ElementType(i);
-            Test_Redefine(Previous, numberPtr, *dataPtr, allow_redefine);
-            *dataPtr = SymbolTable::Copy_Identifier(a->DataPtrs[i], a->ElementType(i));
+            Assign_LValue(lvalues[i], a->ElementType(i), SymbolTable::Copy_Identifier(a->DataPtrs[i], a->ElementType(i)));
         }
 
         SymbolTable::Destroy_Entry (rvalue);
@@ -8604,19 +8602,23 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         }
         for (int i = 0; i < lvalues.size(); ++i)
         {
-            numberPtr = lvalues[i].numberPtr;
-            dataPtr = lvalues[i].dataPtr;
             Previous = lvalues[i].previous;
             Temp_Entry = lvalues[i].symEntry;
             allow_redefine = lvalues[i].allowRedefine;
             optional = lvalues[i].optional;
+            // The value is read to its end before it is stored, because reading it can run directives that give the
+            // target another value, or another type.
+            TokenId newType = IDENTIFIER_TOKEN;
+            void *newData = nullptr;
 
             if (i > 0)
             {
                 GET (COMMA_TOKEN)
             }
             bool finalParameter = (i == lvalues.size()-1);
-            if (!Parse_RValue (Previous, numberPtr, dataPtr, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES))
+            if (Parse_RValue (Previous, &newType, &newData, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES))
+                Assign_LValue(lvalues[i], newType, newData);
+            else
             {
                 EXPECT_ONE
                     CASE (IDENTIFIER_TOKEN)
@@ -8658,6 +8660,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     // entry that nothing refers to any more. Say so, rather than let the value vanish.
     if (const SYM_ENTRY* lost = claims.Lost())
         Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lost->name.c_str());
+    for (const Hold<POV_ARRAY>& array : arrays)
+    {
+        if (array.Lost())
+            Error("Cannot assign to an array element: the array was undefined or replaced while the element's new value was being read.");
+    }
 
     // discard any dummy symbol entries we may have created as stand-in for omitted identifiers
     // in tuple-style declarations
@@ -8676,6 +8683,41 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     }
 }
 
+/// Gives an lvalue its new value, and frees the old one by the type the lvalue has now (not when it was parsed).
+void Parser::Assign_LValue(const LValue& lvalue, TokenId type, void *data)
+{
+    // To see where the value ends, the parser may have read one token too many, and that may refer to something that is
+    // freed here.
+    Hold_Waiting_Token_Value();
+
+    // (An array may have become a mixed array since; then its elements have types of their own.)
+    TokenId *numberPtr = ((lvalue.array != nullptr) ? &(lvalue.array->ElementType(lvalue.arrayIndex)) : lvalue.numberPtr);
+    TokenId previous = *numberPtr;
+
+    // All elements of an array have the same type, unless it is a mixed array. An element that is reached by `#read`, or
+    // through the parameter of a macro, can still be given a value of another type. The array then becomes a mixed array,
+    // so that the other elements keep their values and are not taken for values of the new type.
+    if ((lvalue.array != nullptr) && !lvalue.array->mixedType && lvalue.allowRedefine && (previous != type) && (previous != EMPTY_ARRAY_TOKEN))
+    {
+        lvalue.array->MakeMixed();
+        numberPtr = &(lvalue.array->ElementType(lvalue.arrayIndex));
+        previous = *numberPtr;
+    }
+
+    *numberPtr = type;
+    Test_Redefine(previous, numberPtr, *lvalue.dataPtr, lvalue.allowRedefine || ((lvalue.array != nullptr) && lvalue.array->mixedType));
+    *lvalue.dataPtr = data;
+
+    // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one.
+    if (mToken.Unget_Token && CurrentTokenRefersToValue() && (mToken.DataPtr == lvalue.dataPtr))
+    {
+        mToken.SetTokenId(type);
+        mToken.NumberPtr = numberPtr;
+        mToken.Data = data;
+        mToken.is_mixed_array_elem = mToken.is_array_elem && lvalue.array->mixedType;
+    }
+}
+
 bool Parser::PassParameterByReference (int callingContext)
 {
     if (mToken.is_dictionary_elem)
@@ -8686,6 +8728,19 @@ bool Parser::PassParameterByReference (int callingContext)
     {
         return (mToken.context <= callingContext);
     }
+}
+
+Parser::POV_PARAM::POV_PARAM(const Token_Struct& token) :
+    NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
+    arrayHold((token.array != nullptr) ? new Hold<POV_ARRAY>(token.array) : nullptr)
+{
+    SymbolTable::Acquire_Entry_Reference(entry);
+}
+
+Parser::POV_PARAM::~POV_PARAM()
+{
+    try { SymbolTable::Release_Entry_Reference(entry); }
+    catch (...) {}
 }
 
 bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index)
@@ -8704,7 +8759,6 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
     InteriorPtr* Local_Interior;
     MATERIAL *Local_Material;
     void *Temp_Data;
-    POV_PARAM *New_Par;
     bool Found=true;
     int Temp_Count=3000000; // TODO FIXME - magic value!
     bool oldOkToDeclare = IsOkToDeclare();
@@ -8713,7 +8767,7 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
     bool callable_identifier;
     bool had_callable_identifier;
     SYM_ENTRY* symbol_entry;
-    SymbolTable* symbol_entry_table;
+    vector<Hold<POV_ARRAY>> symbol_array; // at most one
 
     bool oldParseOptionalRVaue = parseOptionalRValue;
     parseOptionalRValue = allowUndefined;
@@ -8728,11 +8782,8 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
             if ((ParFlag) && PassParameterByReference (old_table_index))
             {
                 // pass by reference
-                New_Par            = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
-                New_Par->NumberPtr = mToken.NumberPtr;
-                New_Par->DataPtr   = mToken.DataPtr;
                 *NumberPtr = PARAMETER_ID_TOKEN;
-                *DataPtr   = reinterpret_cast<void *>(New_Par);
+                *DataPtr   = reinterpret_cast<void *>(new POV_PARAM(mToken));
             }
             else
             {
@@ -8813,19 +8864,16 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
             had_callable_identifier = false;
 
             // [CLi] If we're dealing with a local symbol, Parse_Unknown_Vector may cause it to drop out of scope,
-            // so we claim dibs on it until we're done.
-            // TODO - this is a bit hackish; ideally, if the Token is a symbol we should have it store the SYM_ENTRY pointer,
-            // so we don't need to look it up again via name.
+            // so we claim dibs on it until we're done. The same goes for the array, if it is an array element.
             if ((CurrentTrueTokenId() == FUNCT_ID_TOKEN)     || (CurrentTrueTokenId() == VECTFUNCT_ID_TOKEN) ||
                 (CurrentTrueTokenId() == SPLINE_ID_TOKEN)    || (CurrentTrueTokenId() == UV_ID_TOKEN)        ||
-                (CurrentTrueTokenId() == VECTOR_4D_ID_TOKEN) || (CurrentTrueTokenId() == COLOUR_ID_TOKEN))
+                (CurrentTrueTokenId() == VECTOR_4D_ID_TOKEN) || (CurrentTrueTokenId() == COLOUR_ID_TOKEN)    ||
+                (CurrentTrueTokenId() == FLOAT_ID_TOKEN)     || (CurrentTrueTokenId() == VECTOR_ID_TOKEN))
             {
-                symbol_entry = mToken.table->Find_Symbol (CurrentTokenText().c_str());
-                if (symbol_entry)
-                {
-                    symbol_entry_table = mToken.table;
-                    SymbolTable::Acquire_Entry_Reference(symbol_entry);
-                }
+                symbol_entry = mToken.entry;
+                SymbolTable::Acquire_Entry_Reference(symbol_entry);
+                if (mToken.array != nullptr)
+                    symbol_array.push_back(Hold<POV_ARRAY>(mToken.array));
             }
             else
             {
@@ -8865,12 +8913,8 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
                 else
                 {
                     // pass by reference
-                    New_Par            = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
-                    New_Par->NumberPtr = mToken.NumberPtr;
-                    New_Par->DataPtr   = mToken.DataPtr;
-
                     *NumberPtr = PARAMETER_ID_TOKEN;
-                    *DataPtr   = reinterpret_cast<void *>(New_Par);
+                    *DataPtr   = reinterpret_cast<void *>(new POV_PARAM(mToken));
                 }
             }
             else // an expression has been found, so create a new identifier
@@ -8911,8 +8955,8 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
                         break;
                 }
             }
-            if (symbol_entry)
-                SymbolTable::Release_Entry_Reference (symbol_entry);
+            SymbolTable::Release_Entry_Reference (symbol_entry);
+            symbol_array.clear();
         END_CASE
 
         CASE (PIGMENT_TOKEN)
@@ -9097,9 +9141,12 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
             // anyway. However, allowing such code now would cause problems
             // implementing recursive functions in future versions!
             if (sym != nullptr)
+            {
+                sym->Token_Number = FUNCT_ID_TOKEN; // already now, so that a call of the function in its own body is recognized
                 Temp_Data  = reinterpret_cast<void *>(new AssignableFunction(
                     Parse_DeclareFunction(NumberPtr, sym->name.c_str(), is_local),
                     mpFunctionVM));
+            }
             else
                 Temp_Data  = reinterpret_cast<void *>(new AssignableFunction(
                     Parse_DeclareFunction(NumberPtr, nullptr, is_local),
@@ -10411,11 +10458,11 @@ void Parser::POV_ARRAY::Grow()
 {
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     ++Sizes[0];
-    DataPtrs.push_back(nullptr);
+    DataPtrs.append(1, nullptr);
     POV_PARSER_ASSERT(DataPtrs.size() == Sizes[0]);
     if (mixedType)
     {
-        Types.push_back(IDENTIFIER_TOKEN);
+        Types.append(1, IDENTIFIER_TOKEN);
         POV_PARSER_ASSERT(Types.size() == Sizes[0]);
     }
 }
@@ -10424,10 +10471,10 @@ void Parser::POV_ARRAY::GrowBy(size_t delta)
 {
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     Sizes[0] += delta;
-    DataPtrs.insert(DataPtrs.end(), delta, nullptr);
+    DataPtrs.append(delta, nullptr);
     if (mixedType)
     {
-        Types.insert(Types.end(), delta, IDENTIFIER_TOKEN);
+        Types.append(delta, IDENTIFIER_TOKEN);
         POV_PARSER_ASSERT(Types.size() == Sizes[0]);
     }
 }
@@ -10437,6 +10484,15 @@ void Parser::POV_ARRAY::GrowTo(size_t delta)
     POV_PARSER_ASSERT(resizable && (maxDim == 0));
     POV_PARSER_ASSERT(delta > Sizes[0]);
     GrowBy(delta - Sizes[0]);
+}
+
+/// Gives each element a type of its own, so that they can have different ones from now on.
+void Parser::POV_ARRAY::MakeMixed()
+{
+    POV_PARSER_ASSERT(!mixedType);
+    for (size_t i = 0; i < DataPtrs.size(); ++i)
+        Types.append(1, ((DataPtrs[i] != nullptr) ? Type_ : IDENTIFIER_TOKEN));
+    mixedType = true;
 }
 
 void Parser::POV_ARRAY::Shrink()
@@ -10466,7 +10522,7 @@ Parser::POV_ARRAY::POV_ARRAY(const POV_ARRAY& obj)
         Sizes[i] = obj.Sizes[i];
         Mags[i] = obj.Mags[i];
     }
-    DataPtrs.resize(obj.DataPtrs.size());
+    DataPtrs.append(obj.DataPtrs.size(), nullptr);
     for (int i = 0; i < obj.DataPtrs.size(); i++)
         DataPtrs[i] = SymbolTable::Copy_Identifier(obj.DataPtrs[i], obj.ElementType(i));
     Types = obj.Types;
