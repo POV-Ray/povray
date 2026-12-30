@@ -1254,7 +1254,7 @@ void ProcessHmtxTable (TrueTypeFont *ffile, int hmtx_table_offset)
      * guaranteed to be at least one longHorMetric entry in this table to
      * set the advanceWidth for the subsequent lsb entries.
      */
-    for (i=0, metric=ffile->info->hmtx_table; i < ffile->info->numberOfHMetrics; i++,metric++)
+    for (i=0, metric=ffile->info->hmtx_table; (i < ffile->info->numberOfHMetrics) && (i < ffile->info->numGlyphs); i++,metric++)
     {
         lastAW = metric->advanceWidth = READUFWORD(*ffile->file);
         metric->lsb = READFWORD(*ffile->file);
