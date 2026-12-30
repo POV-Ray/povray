@@ -60,7 +60,7 @@ namespace pov
 using std::list;
 using std::shared_ptr;
 
-TaskQueue::TaskQueue() : failed(kNoError)
+TaskQueue::TaskQueue() : failed(kNoError), closed(false)
 {
 }
 
@@ -89,6 +89,17 @@ void TaskQueue::Stop()
         queuedTasks.pop();
 
     Notify();
+}
+
+void TaskQueue::Close()
+{
+    std::lock_guard<std::recursive_mutex> lock(queueMutex);
+
+    // This has to be set under the lock, and not by the caller: a thread in Process() either sees it
+    // before it waits, or waits already and is woken by Stop().
+    closed = true;
+
+    Stop();
 }
 
 void TaskQueue::Pause()
@@ -274,7 +285,7 @@ bool TaskQueue::Process()
         }
     }
 
-    if(queuedTasks.empty() == true)
+    if((queuedTasks.empty() == true) && (closed == false))
         processCondition.wait(lock);
 
     return (queuedTasks.empty() == false);

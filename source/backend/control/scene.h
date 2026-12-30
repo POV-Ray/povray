@@ -44,6 +44,7 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <atomic>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -186,7 +187,7 @@ class Scene final
         /// scene data
         std::shared_ptr<BackendSceneData> sceneData;
         /// stop request flag
-        bool stopRequsted;
+        std::atomic<bool> stopRequsted;
         /// parser control thread
         std::thread *parserControlThread;
 

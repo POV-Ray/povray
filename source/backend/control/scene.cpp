@@ -86,8 +86,8 @@ Scene::Scene(POVMSAddress backendAddr, POVMSAddress frontendAddr, RenderBackend:
 
 Scene::~Scene()
 {
-    stopRequsted = true; // NOTE: Order is important here, set this before stopping the queue!
-    parserTasks.Stop();
+    stopRequsted = true; // NOTE: Order is important here, set this before closing the queue!
+    parserTasks.Close();
 
     if (parserControlThread != nullptr)
         parserControlThread->join();
