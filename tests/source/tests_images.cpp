@@ -1214,6 +1214,23 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( FourthByte )
+        {
+            // changes.txt: "BMP pictures with 32 bits per pixel that leave the fourth byte of every pixel at zero are now opaque."
+            // The format does not say what this byte is for. Many programs leave it at zero, others keep alpha there.
+            const Bytes none = Hex("0000ff00 00ff0000 ff000000 30201000");
+            const Bytes some = Hex("0000ff00 00ff0080 ff0000ff 30201000");
+            const std::string opaque = "2x2: 0000ff 102030 / ff0000 00ff00";
+            CheckAll(Image::BMP, {
+                { "all zero",                   BmpFile(2, 2, 32, "", none), opaque },
+                { "all zero, from the top",     BmpFile(2, -2, 32, "", none), "2x2: ff0000 00ff00 / 0000ff 102030" },
+                { "some set",                   BmpFile(2, 2, 32, "", some), "2x2: 0000ff 102030:00 / ff0000:00 00ff00:80" },
+                { "all set",                    BmpFile(2, 2, 32, "", Hex("0000ffff 00ff00ff ff0000ff 302010ff")), opaque },
+                { "only the first pixel set",   BmpFile(2, 2, 32, "", Hex("0000ff01 00ff0000 ff000000 30201000")), "2x2: 0000ff:00 102030:00 / ff0000:01 00ff00:00" },
+                { "only the last pixel set",    BmpFile(2, 2, 32, "", Hex("0000ff00 00ff0000 ff000000 30201001")), "2x2: 0000ff:00 102030:01 / ff0000:00 00ff00:00" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( EveryWidth )
         {
             // a row fills whole 32-bit words
