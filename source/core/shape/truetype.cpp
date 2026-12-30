@@ -578,7 +578,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
             for (j = 0; j < ffile->info->kerning_tables.nTables; j++)
             {
                 table = ffile->info->kerning_tables.tables;
-                coverage = table->coverage;
+                coverage = table[j].coverage;
 
                 /*
                  * Don't use vertical kerning until such a time when we support

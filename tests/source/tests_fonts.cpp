@@ -133,12 +133,14 @@ struct Font
     std::vector<Glyph> glyphs;
     std::vector<Encoding> encodings;
     std::vector<Pair> kerning;
+    std::vector<Pair> verticalKerning;                              ///< for text that runs downwards, in a list of its own
+    bool verticalFirst;
     bool longLocations;
     bool lastLocation;                                              ///< whether the table of locations says where the last glyph ends
     int widths;                                                     ///< how many glyphs have a width of their own; 0 for all
     int unitsPerEm;                                                 ///< what the file says about it; the numbers in it stay the same
 
-    Font() : longLocations(false), lastLocation(true), widths(0), unitsPerEm(kUnitsPerEm) {}
+    Font() : longLocations(false), lastLocation(true), widths(0), unitsPerEm(kUnitsPerEm), verticalFirst(false) {}
 
     /// The rectangle that a glyph fills. Parts of parts count to a certain depth only, as there may be no end of them.
     Box Extent(int n, int depth = 0) const
@@ -189,14 +191,22 @@ struct Font
             { "loca", locations },
             { "maxp", Be32(0x10000) + Be16(int(glyphs.size())) + Bytes(26, char(0)) },
         };
-        if (!kerning.empty())
+        if (!kerning.empty() || !verticalKerning.empty())
         {
-            Bytes pairs;
-            for (const Pair& p : kerning)
-                pairs += Be16(p.left) + Be16(p.right) + Be16(p.value * kCell);
+            Bytes lists;
+            int count = 0;
+            for (bool vertical : { verticalFirst, !verticalFirst })
+            {
+                const std::vector<Pair>& pairs = vertical ? verticalKerning : kerning;
+                if (pairs.empty())
+                    continue;
+                ++count;
+                lists += Be16(0) + Be16(int(14 + 6 * pairs.size())) + Be16(vertical ? 0 : 1) + Be16(int(pairs.size())) + Bytes(6, char(0));
+                for (const Pair& p : pairs)
+                    lists += Be16(p.left) + Be16(p.right) + Be16(p.value * kCell);
+            }
             // At the end, so that the test CutShort can cut it while the others are whole.
-            tables.push_back({ "kern", Be16(0) + Be16(1) + Be16(0) + Be16(int(14 + pairs.size())) + Be16(1) +
-                                                        Be16(int(kerning.size())) + Bytes(6, char(0)) + pairs });
+            tables.push_back({ "kern", Be16(0) + Be16(count) + lists });
         }
 
         Bytes directory = Be32(0x10000) + Be16(int(tables.size())) + Bytes(6, char(0)), data;
@@ -1092,6 +1102,16 @@ BOOST_AUTO_TEST_SUITE( Fonts )
             { "the second",                 Text("_v"), ".......#.#|###.....#" },
             { "the third",                  Text("I_I"), "#......#|#.###..#" },
         });
+
+        // A font can have a second list of pairs, for text that runs downwards. It must not matter here.
+        font = Letters();
+        font.kerning = { { kStem, kBar, -1 } };
+        font.verticalKerning = { { kStem, kBar, 3 }, { kBar, kStem, 4 } };
+        for (bool verticalFirst : { false, true })
+        {
+            font.verticalFirst = verticalFirst;
+            CheckAll(font.Make(), { { verticalFirst ? "the other list comes first" : "the other list comes last", Text("I_I"), "#......#|#.###..#" } });
+        }
     }
 
     BOOST_AUTO_TEST_CASE( ExtraGap )
