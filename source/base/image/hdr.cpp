@@ -47,6 +47,7 @@
 // C++ standard header files
 #include <algorithm>
 #include <memory>
+#include <string>
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
@@ -174,9 +175,46 @@ void ReadOldLine(unsigned char *scanline, int width, IStream *file, bool atStart
     }
 }
 
+/// Reads a line of the header, up to and excluding its end, which is LF or CR or a pair of both.
+///
+/// The pixels begin right behind the last line, and their first byte can be 10 or 13, just like the second byte of a pair.
+/// So a pair counts as the end of this line only if that fits the lines before it.
+///
+/// @param  ending      How the line before ended (empty for the first line); it is set to the ending of this line.
+/// @return             `false` if there is nothing left to read.
+static bool ReadHeaderLine(IStream *file, char *line, size_t size, std::string& ending)
+{
+    size_t length = 0;
+    bool any = false;
+    unsigned char c, next;
+
+    while((length + 1 < size) && file->Read_Byte(c))
+    {
+        any = true;
+        if((c == '\n') || (c == '\r'))
+        {
+            const bool pairFits = (c == '\r') ? (ending != "\r") : (ending.empty() || (ending == "\n\r"));
+            ending = char(c);
+            if(file->Read_Byte(next))
+            {
+                if(pairFits && (next == ((c == '\r') ? '\n' : '\r')))
+                    ending += char(next);
+                else
+                    file->UnRead_Byte(next);
+            }
+            break;
+        }
+        line[length++] = char(c);
+    }
+    line[length] = '\0';
+
+    return any;
+}
+
 Image *Read(IStream *file, const ImageReadOptions& options)
 {
     char line[2048];
+    std::string lineEnding;
     char *s;
     char s1[3];
     char s2[3];
@@ -203,7 +241,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
 
     while(*file)
     {
-        if((file->getline(line, sizeof(line)) == false) || (line[0] == '-') || (line[0] == '+'))
+        if((ReadHeaderLine(file, line, sizeof(line), lineEnding) == false) || (line[0] == '-') || (line[0] == '+'))
             break;
 
         // TODO: what do we do with exposure?
