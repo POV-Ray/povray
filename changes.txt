@@ -688,6 +688,9 @@ Miscellaneous:
     Bahnschrift and many letters in Cascadia Code, had holes where they do, and
     walls inside, in v3.7 as well. They are now filled, as in other programs.
 
+  - Damaged TrueType fonts could crash the program, in v3.7 as well. A `text`
+    object with a character that cannot be read now gives an error.
+
   - IFF (ILBM) pictures can be read again; in v3.7, too, every one of them
     ended in "Cannot access data in file". HAM pictures with 7 or 8 planes and
     "extra half-brite" pictures are now supported as well. Damaged IFF files

@@ -108,6 +108,7 @@ struct Glyph
     std::vector<Box> boxes;
     std::vector<Part> parts;
     std::vector<Outline> outlines;  ///< reaching from cell to cell, as boxes do
+    std::vector<int> ends;          ///< what the font says which points are the last ones of the outlines, if that is not true
     int advance;        ///< from the start of this glyph to that of the next one, in cells
     bool curves;        ///< whether the sides of the boxes are given as curves; they are straight all the same
 
@@ -271,9 +272,9 @@ private:
 
         Bytes flags, xs, ys;
         int x = 0, y = 0;
-        for (const Outline& o : outlines)
+        for (size_t i = 0; i < outlines.size(); ++i)
         {
-            for (const Point& p : o)
+            for (const Point& p : outlines[i])
             {
                 flags += Byte(p.on ? 1 : 0);
                 xs += Be16(p.x - x);
@@ -281,7 +282,7 @@ private:
                 x = p.x;
                 y = p.y;
             }
-            result += Be16(int(flags.size() - 1));                  // the last point of each outline
+            result += Be16(glyph.ends.empty() ? int(flags.size() - 1) : glyph.ends[i]);     // the last point of each outline
         }
         return result + Be16(0) + flags + xs + ys;                  // no instructions
     }
@@ -971,6 +972,58 @@ BOOST_AUTO_TEST_SUITE( Fonts )
         // the offset of a text object comes between any two letters
         BOOST_CHECK_EQUAL(Draw(Letters().Make(), Text("I_I"), false, 2.0 * kCell / kUnitsPerEm), "#...........#|#....###....#");
         BOOST_CHECK_EQUAL(Draw(Letters().Make(), { 'I', 0xCC, 'I' }, false, 2.0 * kCell / kUnitsPerEm), "...#|....#||#....#....#|#....#....#");
+    }
+
+    BOOST_AUTO_TEST_CASE( DamagedOutlines )
+    {
+        // The number of the last point of each outline must not be less than that of the one before, and there cannot be 65,536 points.
+        // Such a letter cannot be drawn, but the others of the font can.
+        const std::vector<Box> two = { { 0, 0, 1, 3 }, { 2, 0, 3, 3 } };
+        for (const std::vector<int>& ends : std::vector<std::vector<int>>{ { 7, 3 }, { 3, 2 }, { 3, 0 }, { 7, 0 }, { 3, 65535 }, { 65535, 7 }, { 65535, 65535 }, { 65534, 3 } })
+        {
+            Font font = Letters();
+            font.glyphs[kBar] = Glyph(4, two);
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "#.#|#.#|#.#");
+            font.glyphs[kBar].ends = ends;
+            BOOST_TEST_CONTEXT("last points " << ends[0] << " and " << ends[1])
+            {
+                BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "error");
+                BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I_")), "error");
+                BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I")), "#|#");
+            }
+        }
+        Font font = Letters();
+        font.glyphs[kBar] = Glyph(4, std::vector<Box>{ { 0, 0, 1, 3 } });
+        font.glyphs[kBar].ends = { 65535 };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_")), "error");
+
+        // An outline without points does no harm, wherever it is.
+        const Outline left = { { 0, 0, true }, { 0, 30, true }, { 10, 30, true }, { 10, 0, true } }, right = { { 20, 0, true }, { 20, 30, true }, { 30, 30, true }, { 30, 0, true } };
+        for (const std::vector<Outline>& outlines : std::vector<std::vector<Outline>>{ { left, {}, right }, { left, right, {} }, { left, {}, {}, right, {}, {} } })
+        {
+            font.glyphs[kBar] = Glyph(4, outlines);
+            BOOST_CHECK_EQUAL(Draw(font.Make(), Text("_I")), "#.#|#.#..#|#.#..#");
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( TooManyPoints )
+    {
+        // The parts of a letter can have more points or outlines together than there can be in one glyph.
+        const auto letter = [](int parts, const Glyph& part) {
+            Font font = Letters();
+            font.glyphs[kBar] = Glyph(8, std::vector<Part>(parts, Part{ kGrave, 0, 0, kOffsets, {} }));
+            font.glyphs[kGrave] = part;
+            return font.Make(); };
+        const Glyph points(8, std::vector<Box>(750, Box{ 0, 0, 2, 1 }));                            // 3,000 points, 750 outlines
+        const Glyph outlines(8, std::vector<Outline>(3000, Outline{ { 0, 0, true } }));             // 3,000 of each
+        BOOST_CHECK_EQUAL(Draw(letter(1, points), Text("_I")), ".........#|##.......#");
+        BOOST_CHECK_EQUAL(Draw(letter(21, points), Text("_I")), ".........#|##.......#");             // 63,000 points
+        for (int parts : { 22, 23, 44, 60 })
+            BOOST_CHECK_EQUAL(Draw(letter(parts, points), Text("_I")), "error");
+        BOOST_CHECK_EQUAL(Draw(letter(10, outlines), Text("_I")), ".........#|.........#");           // 30,000 outlines
+        for (int parts : { 11, 21, 22, 30 })
+            BOOST_CHECK_EQUAL(Draw(letter(parts, outlines), Text("_I")), "error");
+        BOOST_CHECK_EQUAL(Draw(letter(60, points), Text("I")), "#|#");
     }
 
     BOOST_AUTO_TEST_CASE( CutShort )
