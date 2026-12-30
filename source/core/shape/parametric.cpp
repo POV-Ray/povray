@@ -44,7 +44,7 @@
 #include <array>
 
 // POV-Ray header files (base module)
-//  (none at the moment)
+#include "base/mathutil.h"
 
 // POV-Ray header files (core module)
 #include "core/math/matrix.h"
@@ -132,13 +132,15 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
         D = ray.Direction;
     }
 
-    if (Depth1 == Depth2)
-        Depth1 = 0;
+    // The ray may start inside the container. (A box then reports the same depth twice, and a sphere one behind the start.)
+    if ((Depth1 == Depth2) || (Depth1 < 0.0))
+        Depth1 = 0.0;
 
-    if ((Depth1 += 4 * accuracy) > Depth2)
-        return false;
+    // The surface may lie in a face of its container, and must not get lost there because of a rounding error.
+    Depth1 -= 0.01 * accuracy;
+    Depth2 += 0.01 * accuracy;
 
-    TResult = Find_Nearest(P, D, Depth1, Depth2, uv, Thread);
+    TResult = Find_Nearest(P, D, Depth1, Depth2, 0.0, uv, Thread);
 
     if (TResult < Depth2)
         Thread->Stats()[Ray_Parametric_Tests_Succeeded]++;
@@ -162,27 +164,47 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
         if (!MayBeIgnored(TResult))
             break;
 
-        // The caller may ignore an intersection this close to the start of the ray, and then needs the next one. (It can also
-        // be behind the start, as a spherical container reports where the ray would have entered it, even if that is behind.)
-        // But the ray may have started on this very surface, and stay so close to it for a while that the search meets it
-        // again and again, each time about as far ahead as the smallest patches are large. (They are smaller than the accuracy
-        // either along the ray, or in u and v, which is up to max_gradient times as much in the space of the surface.) So pass
-        // over whatever turns up that close to where the search starts.
-        const DBL Reach = 4 * accuracy * max(1.0, max_gradient / D.length());
-
-        TResult = HUGE_VAL;
-        for (Depth1 = SMALL_TOLERANCE; Depth1 < Depth2; Depth1 *= 2)
-        {
-            const DBL Next = Find_Nearest(P, D, Depth1, Depth2, uv, Thread);
-            if (Next > Depth1 + Reach)
-            {
-                TResult = Next;
-                break;
-            }
-        }
+        // The caller may ignore an intersection this close to the start of the ray, and then needs the next one.
+        TResult = Find_Nearest(P, D, TResult, Depth2, TResult, uv, Thread);
     }
 
     return Found;
+}
+
+
+/// Where a ray crosses a triangle.
+///
+/// @param[in]  P, D            Ray.
+/// @param[in]  Corner          One of the corners of the triangle.
+/// @param[in]  Side1, Side2    The sides that start there.
+/// @param[out] Part1, Part2    The point where the ray crosses it, as parts of the two sides.
+/// @param[out] Depth           Depth of that point.
+/// @return                     Whether the ray crosses it: never if it has no area, nor if one of its corners is not a number.
+///
+static bool Cross_Triangle(const Vector3d& P, const Vector3d& D, const Vector3d& Corner, const Vector3d& Side1, const Vector3d& Side2,
+                           DBL& Part1, DBL& Part2, DBL& Depth)
+{
+    // If a patch of the surface is divided and the one beside it isn't, there may be a gap between their triangles. So a ray that
+    // passes a triangle at less than this part of its sides crosses it as well.
+    const DBL Tolerance = 0.01;
+
+    const Vector3d From = P - Corner;
+    const Vector3d Q = cross(D, Side2);
+    const DBL Volume = dot(Side1, Q);
+    if (Volume == 0.0)
+        return false;
+
+    Part1 = dot(From, Q) / Volume;
+    Part2 = dot(D, cross(From, Side1)) / Volume;
+    if (!((Part1 >= -Tolerance) && (Part2 >= -Tolerance) && (Part1 + Part2 <= 1.0 + Tolerance)))
+        return false;
+
+    // Taken from the point in the triangle, it can't be far off, no matter how thin the triangle is.
+    const Vector3d Point = Part1 * Side1 + Part2 * Side2 - From;
+    Depth = dot(Point, D) / D.lengthSqr();
+
+    // At a pole, one side of the triangle has no length, but for rounding errors. The point is then anywhere, and not on the ray.
+    return ((Point - Depth * D).lengthSqr() <= Sqr(Tolerance) * max(Side1.lengthSqr(), Side2.lengthSqr()));
 }
 
 
@@ -196,6 +218,7 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
  *
  *   P, D           - Ray in the space of the parametric surface
  *   Depth1, Depth2 - Part of the ray to look at
+ *   Wall           - Depth at which the ray starts, or has met the surface before
  *
  * OUTPUT
  *
@@ -203,13 +226,15 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
  *
  * RETURNS
  *
- *   DBL - Depth of the nearest intersection beyond Depth1, or HUGE_VAL if there is none
+ *   DBL - Depth of the nearest intersection beyond Depth1 and Wall, or HUGE_VAL if there is none
  *
  * AUTHOR
  *
  * DESCRIPTION
  *
- *   -
+ *   Divides the surface into smaller and smaller patches, and drops those that
+ *   the ray can't meet. A patch that is smaller than the accuracy (either in u
+ *   and v, or along the ray) counts as two triangles between its corners.
  *
  * CHANGES
  *
@@ -217,10 +242,10 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
  *
  ******************************************************************************/
 
-DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, Vector2d& uv, TraceThreadData *Thread) const
+DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, DBL Wall, Vector2d& uv, TraceThreadData *Thread) const
 {
     Vector2d low_vect, hi_vect;
-    DBL XRayMin, XRayMax, YRayMin, YRayMax, ZRayMin, ZRayMax, TPotRes, TLen;
+    DBL XRayMin, XRayMax, YRayMin, YRayMax, ZRayMin, ZRayMax, TLen;
     DBL temp, Len, TResult = HUGE_VAL;
     DBL low, hi;
     int MaxPrecompX, MaxPrecompY, MaxPrecompZ;
@@ -229,6 +254,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
     DBL Intervals_Low[2][32];
     DBL Intervals_Hi[2][32];
     int SectorNum[32];
+    PatchValues Value[3];
 
     GenericScalarFunctionInstance fn0(Function[0], Thread);
     GenericScalarFunctionInstance fn1(Function[1], Thread);
@@ -278,7 +304,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             hi = PData->Hi[0][SectorNum[i]];
         }
         else
-            Evaluate_Function_Interval_UV(fn0, accuracy, low_vect, hi_vect, max_gradient, low, hi);
+            Evaluate_Function_Interval_UV(fn0, low_vect, hi_vect, max_gradient, Value[X], low, hi);
         /* fabs(D[X] *(T2-T1)) is not OK with new method */
 
         if (close(D[X], 0))
@@ -307,7 +333,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
                 continue;
             }
 
-            if ((TPotRes = XRayMin) > TResult)
+            if (XRayMin > TResult)
             {
                 i--;
                 continue;
@@ -323,7 +349,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             hi = PData->Hi[1][SectorNum[i]];
         }
         else
-            Evaluate_Function_Interval_UV(fn1, accuracy, low_vect, hi_vect, max_gradient, low, hi);
+            Evaluate_Function_Interval_UV(fn1, low_vect, hi_vect, max_gradient, Value[Y], low, hi);
 
         if (close(D[Y], 0))
         {
@@ -349,7 +375,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
                 i--;
                 continue;
             }
-            if ((TPotRes = YRayMin) > TResult)
+            if (YRayMin > TResult)
             {
                 i--;
                 continue;
@@ -373,7 +399,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             hi = PData->Hi[2][SectorNum[i]];
         }
         else
-            Evaluate_Function_Interval_UV(fn2, accuracy, low_vect, hi_vect, max_gradient, low, hi);
+            Evaluate_Function_Interval_UV(fn2, low_vect, hi_vect, max_gradient, Value[Z], low, hi);
 
         if (close(D[Z], 0))
         {
@@ -398,7 +424,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
                 i--;
                 continue;
             }
-            if ((TPotRes = ZRayMin) > TResult)
+            if (ZRayMin > TResult)
             {
                 i--;
                 continue;
@@ -429,10 +455,36 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
         // Intervals_Low/Hi and SectorNum (32 entries; a split writes entry i + 1).
         if ((Len < accuracy) || (i >= 31))
         {
-            if ((TResult > TPotRes) && (TPotRes > Depth1))
+            // (The values at the corners are still missing where the precomputed bounds have been used.)
+            if (SectorNum[i] < MaxPrecompX)
+                Evaluate_Function_Interval_UV(fn0, low_vect, hi_vect, max_gradient, Value[X], low, hi);
+            if (SectorNum[i] < MaxPrecompY)
+                Evaluate_Function_Interval_UV(fn1, low_vect, hi_vect, max_gradient, Value[Y], low, hi);
+            if (SectorNum[i] < MaxPrecompZ)
+                Evaluate_Function_Interval_UV(fn2, low_vect, hi_vect, max_gradient, Value[Z], low, hi);
+
+            const Vector3d Corner(Value[X].f_0_0, Value[Y].f_0_0, Value[Z].f_0_0);
+            const Vector3d Side[2] = { Vector3d(Value[X].f_1_0, Value[Y].f_1_0, Value[Z].f_1_0) - Corner,
+                                       Vector3d(Value[X].f_0_1, Value[Y].f_0_1, Value[Z].f_0_1) - Corner };
+            const Vector3d Across = Vector3d(Value[X].f_1_1, Value[Y].f_1_1, Value[Z].f_1_1) - Corner;
+
+            for (int along : { U, V }) // the triangle with a side along u, then the one with a side along v
             {
-                TResult = TPotRes;
-                uv = low_vect;
+                DBL PartAlong, PartAcross, Depth;
+                if (Cross_Triangle(P, D, Corner, Side[along], Across, PartAlong, PartAcross, Depth) &&
+                    (Depth >= Depth1) && (Depth <= Depth2) && (Depth < TResult))
+                {
+                    // A ray that runs along a curved surface may cross the triangles in its place up to half their length farther on.
+                    // So whatever is this close behind a wall that the ray starts on, or has met before, is that wall once more.
+                    const DBL Length = sqrt(max(Side[along].lengthSqr(), Across.lengthSqr()) / D.lengthSqr());
+                    if (Depth > Wall + 0.5 * Length)
+                    {
+                        const int other = (along == U ? V : U);
+                        TResult = Depth;
+                        uv[along] = low_vect[along] + clip(PartAlong + PartAcross, 0.0, 1.0) * (hi_vect[along] - low_vect[along]);
+                        uv[other] = low_vect[other] + clip(PartAcross, 0.0, 1.0) * (hi_vect[other] - low_vect[other]);
+                    }
+                }
             }
             i--;
         }
@@ -893,6 +945,7 @@ void Parametric::Precomp_Par_Int(int depth, DBL umin, DBL vmin, DBL umax, DBL vm
             if(PData->flags & (1 << j))
             {
                 Vector2d low,hi;
+                PatchValues Value;
 
                 low[U] = umin;
                 hi[U] = umax;
@@ -900,10 +953,10 @@ void Parametric::Precomp_Par_Int(int depth, DBL umin, DBL vmin, DBL umax, DBL vm
                 hi[V] = vmax;
 
                 Evaluate_Function_Interval_UV(aFn[j],
-                                              accuracy,
                                               low,
                                               hi,
                                               max_gradient,
+                                              Value,
                                               PData->Low[j][depth],
                                               PData->Hi[j][depth]);
             }
@@ -1154,19 +1207,18 @@ void Parametric::Interval(DBL dx, DBL a, DBL b, DBL max_gradient, DBL *Min, DBL 
  *
  ******************************************************************************/
 
-void Parametric::Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn, DBL threshold, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, DBL max_gradient, DBL& low, DBL& hi)
+void Parametric::Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, DBL max_gradient, PatchValues& Value, DBL& low, DBL& hi)
 {
-    DBL f_0_0, f_0_1, f_1_0, f_1_1;
     DBL f_0_min, f_0_max;
     DBL f_1_min, f_1_max;
     DBL junk;
 
     /* Calculate the values at each corner */
 
-    f_0_0 = fn.Evaluate(fnvec_low[U], fnvec_low[V]) - threshold;
-    f_0_1 = fn.Evaluate(fnvec_low[U], fnvec_hi[V])  - threshold;
-    f_1_0 = fn.Evaluate(fnvec_hi[U],  fnvec_low[V]) - threshold;
-    f_1_1 = fn.Evaluate(fnvec_hi[U],  fnvec_hi[V])  - threshold;
+    const DBL f_0_0 = Value.f_0_0 = fn.Evaluate(fnvec_low[U], fnvec_low[V]);
+    const DBL f_0_1 = Value.f_0_1 = fn.Evaluate(fnvec_low[U], fnvec_hi[V]);
+    const DBL f_1_0 = Value.f_1_0 = fn.Evaluate(fnvec_hi[U],  fnvec_low[V]);
+    const DBL f_1_1 = Value.f_1_1 = fn.Evaluate(fnvec_hi[U],  fnvec_hi[V]);
 
     /* Determine a min and a max along the left edge of the patch */
     Interval( fnvec_hi[V]-fnvec_low[V], f_0_0, f_0_1, max_gradient, &f_0_min, &f_0_max);
