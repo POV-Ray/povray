@@ -736,9 +736,14 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StartRender(ViewId
                             obj.SetIntVector(kPOVAttrib_PixelSkipList, skip);
                         continueOK = true;
                     }
-                    catch(pov_base::Exception&)
+                    catch(pov_base::Exception& e)
                     {
                         vhi->second.data.imageBackup.reset();
+
+                        // A state file that cannot be used is replaced below. One that belongs to another picture is not:
+                        // it may be the size that is wrong, and the file may hold the work of many hours.
+                        if(e.codevalid() && (e.code() == kCannotHandleRequestErr))
+                            throw;
                     }
                 }
             }

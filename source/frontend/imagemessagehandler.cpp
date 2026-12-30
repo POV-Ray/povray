@@ -52,6 +52,18 @@
 namespace pov_frontend
 {
 
+// Messages with pixels come from the back end, or from the file of an unfinished render that is continued. Such a file may be
+// damaged, or belong to another picture, so the functions below throw an exception for pixels that they cannot draw.
+
+/// The width and height of the pixels in a message.
+static unsigned int GetPixelSize(POVMS_Object& msg)
+{
+    const POVMSInt size = msg.GetInt(kPOVAttrib_PixelSize);
+    if(size < 1)
+        throw POV_EXCEPTION(kParamErr, "Invalid pixel size!");
+    return size;
+}
+
 ImageMessageHandler::ImageMessageHandler()
 {
 }
@@ -89,7 +101,7 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
 {
     POVMS_Attribute pixelposattr;
     POVMS_Attribute pixelcolattr;
-    unsigned int psize(msg.GetInt(kPOVAttrib_PixelSize));
+    unsigned int psize(GetPixelSize(msg));
 
     msg.Get(kPOVAttrib_PixelPositions, pixelposattr);
     msg.Get(kPOVAttrib_PixelColors, pixelcolattr);
@@ -179,12 +191,20 @@ void ImageMessageHandler::DrawPixelBlockSet(const SceneData& sd, const ViewData&
     POVMS_Attribute pixelattr;
     vector<RGBTColour> cols;
     vector<Display::RGBA8> rgbas;
-    unsigned int psize(msg.GetInt(kPOVAttrib_PixelSize));
+    unsigned int psize(GetPixelSize(msg));
     int i = 0;
 
     msg.Get(kPOVAttrib_PixelBlock, pixelattr);
 
     vector<POVMSFloat> pixelvector(pixelattr.GetFloatVector());
+
+    if((rect.left > rect.right) || (rect.top > rect.bottom))
+        throw POV_EXCEPTION(kParamErr, "Invalid pixel block!");
+    if(((vd.image != nullptr) && ((rect.right >= vd.image->GetWidth()) || (rect.bottom >= vd.image->GetHeight()))) ||
+       ((vd.display != nullptr) && ((rect.right >= vd.display->GetWidth()) || (rect.bottom >= vd.display->GetHeight()))))
+        throw POV_EXCEPTION(kParamErr, "Pixel block is not inside the picture!");
+    if((pixelvector.size() / 5) < (static_cast<POV_ULONG>(rect.GetWidth()) * rect.GetHeight()))
+        throw POV_EXCEPTION(kInvalidDataSizeErr, "Number of pixel colors does not match the size of the pixel block!");
 
     // the display gamma's table of decoded levels, with which the pixels below are encoded faster
     const float* displayTable = (GammaCurve::IsNeutral(vd.displayGamma) ? nullptr : vd.displayGamma->GetLookupTable(255));
@@ -270,9 +290,9 @@ void ImageMessageHandler::DrawPixelBlockSet(const SceneData& sd, const ViewData&
         {
             for(unsigned int x = rect.left; x <= rect.right; x += psize, i++)
             {
-                for(unsigned int py = 0; py < psize; py++)
+                for(unsigned int py = 0; (py < psize) && (y + py < vd.image->GetHeight()); py++)
                 {
-                    for(unsigned int px = 0; px < psize; px++)
+                    for(unsigned int px = 0; (px < psize) && (x + px < vd.image->GetWidth()); px++)
                         vd.image->SetRGBTValue(x + px, y + py, cols[i]);
                 }
             }
