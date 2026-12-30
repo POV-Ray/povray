@@ -69,7 +69,8 @@ sphere {
   /**
    * A project is the set of files a render can see.
    *   kind:   'local'   - files opened from disk or created here, rendered in /work
-   *           'example' - an example scene; its directory is available lazily
+   *           'example' - an example scene; its directory is available lazily.
+   *                       `files` holds the scene and any files added to it
    *   files:  Map<name, {name, text?, data?, handle?, dirty}>
    */
   let project = null;
@@ -603,11 +604,9 @@ sphere {
 
   async function loadPickedFiles(picked, add) {
     if (!add && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
-    const files = add && project && project.kind === 'local' ? project.files : new Map();
-    if (add && project && project.kind === 'example') {
-      // Adding files to an example turns it into a local project that keeps the scene text.
-      for (const f of project.files.values()) files.set(f.name, f);
-    }
+    // Files added to an example go to its directory, beside the files that it has there.
+    const example = add && project && project.kind === 'example' ? project.example : null;
+    const files = add && project ? project.files : new Map();
     let firstText = null;
     for (const { file, handle, name } of picked) {
       const entry = { name, handle, dirty: false };
@@ -621,8 +620,12 @@ sphere {
       files.set(name, entry);
     }
     const main = [...files.keys()].find((n) => ext(n) === 'pov' && picked.some((p) => p.name === n));
-    setProject({ kind: 'local', files, main }, firstText || undefined);
-    history.replaceState(null, '', location.pathname);
+    if (example) {
+      setProject({ kind: 'example', example, files, main: main || mainName }, firstText || undefined);
+    } else {
+      setProject({ kind: 'local', files, main }, firstText || undefined);
+      history.replaceState(null, '', location.pathname);
+    }
     log(`Opened ${picked.length} file${picked.length === 1 ? '' : 's'}.`, 'note');
   }
 
@@ -845,31 +848,36 @@ sphere {
     examplesGrid.appendChild(frag);
   }
 
-  /** `restoring`: the example is the one from the last visit, and so are the options. */
-  async function loadExample(path, savedText, restoring) {
-    if (savedText === undefined && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
+  /** `saved`: the stored project, if this is the example from the last visit. The options are then stored ones, too. */
+  async function loadExample(path, saved) {
+    if (!saved && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const savedFiles = saved ? saved.files : [];
+    const edited = savedFiles.find((f) => f.name === name && f.dirty);
     let scene;
     try {
       await loadManifest();
       scene = manifest.scenes.find((s) => s.path === path);
       if (!scene) throw new Error('unknown example ' + path);
-      let text = savedText;
-      if (text === undefined) {
+      let text = edited && edited.text;
+      if (!edited) {
         const r = await fetch('scenes/' + path);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         text = await r.text();
       }
-      const name = path.slice(path.lastIndexOf('/') + 1);
       const files = new Map();
-      files.set(name, { name, text, dirty: savedText !== undefined && savedText !== null });
-      setProject({ kind: 'example', example: scene, files, main: name });
+      files.set(name, { name, text, dirty: !!edited });
+      for (const f of savedFiles) {
+        if (f.name !== name) files.set(f.name, { name: f.name, text: f.text, encoding: f.encoding, dirty: f.dirty });
+      }
+      setProject({ kind: 'example', example: scene, files, main: (files.has(saved?.main) && saved.main) || name });
       history.replaceState(null, '', '#example=' + encodeURIComponent(path));
     } catch (e) {
       log(`Could not load example ${path}: ${e.message}`, 'error');
       return;
     }
-    if (savedText === undefined) {
-      if (!restoring) applySuggestedOptions(scene);
+    if (!edited) {
+      if (!saved) applySuggestedOptions(scene);
       log(`Loaded example ${path}${scene.description ? ' – ' + scene.description : ''}`, 'note');
       if (scene.options.length) log(`Suggested options: ${scene.options.join('  |  ')}`, 'note');
     }
@@ -1253,17 +1261,14 @@ sphere {
 
     const hash = new URLSearchParams(location.hash.slice(1));
     const examplePath = hash.get('example');
+    const sp = saved && saved.project;
     if (examplePath) {
-      const sp = saved && saved.project;
-      const restoring = !!sp && sp.kind === 'example' && sp.example === examplePath;
-      const savedText = restoring && sp.files[0] && sp.files[0].dirty ? sp.files[0].text : undefined;
-      await loadExample(examplePath, savedText, restoring);
+      await loadExample(examplePath, sp && sp.kind === 'example' && sp.example === examplePath ? sp : null);
       if (project) return;
     }
 
-    const sp = saved && saved.project;
     if (sp && sp.kind === 'example' && sp.example && sp.files.length) {
-      await loadExample(sp.example, sp.files[0].dirty ? sp.files[0].text : undefined, true);
+      await loadExample(sp.example, sp);
       if (project) return;
     }
     if (sp && sp.kind === 'local' && sp.files && sp.files.length) {
