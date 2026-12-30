@@ -349,6 +349,17 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     if ((r_info_ptr = png_create_info_struct(r_png_ptr)) == nullptr)
         throw POV_EXCEPTION(kOutOfMemoryErr, "Cannot allocate PNG data structures");
 
+    // A file can hold texts and a colour profile in packed form, and a short file can unpack to any amount of memory.
+    // Nothing here uses the texts, so libpng is told to skip them, and to skip a profile of more than 8 million bytes,
+    // which is what newer versions of it do by themselves.
+#if defined(PNG_HANDLE_AS_UNKNOWN_SUPPORTED)
+    static const png_byte texts[] = "tEXt\0zTXt\0iTXt"; // (each name is followed by a zero)
+    png_set_keep_unknown_chunks(r_png_ptr, PNG_HANDLE_CHUNK_NEVER, const_cast<png_bytep>(texts), 3);
+#endif
+#if defined(PNG_SET_USER_LIMITS_SUPPORTED) && (PNG_LIBPNG_VER >= 10401)
+    png_set_chunk_malloc_max(r_png_ptr, 8000000);
+#endif
+
     // set up the input control
     png_set_read_fn(r_png_ptr, file, png_pov_read_data);
 
