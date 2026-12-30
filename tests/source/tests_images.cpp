@@ -593,6 +593,33 @@ Bytes Zlib(const Bytes& data)
     return result + Be32((b << 16) | a);
 }
 
+/// 1 + 258 * `runs` zeros in the form of zlib, really compressed: a zero, and then again and again the 258 bytes behind it.
+Bytes ZlibZeros(unsigned runs)
+{
+    Bytes result = Hex("7801");
+    unsigned byte = 0, filled = 0;
+    auto put = [&](const char *bits)
+    {
+        for (; *bits != '\0'; ++bits)
+        {
+            byte |= unsigned(*bits - '0') << filled;
+            if (++filled == 8)
+            {
+                result += Byte(byte);
+                byte = filled = 0;
+            }
+        }
+    };
+    put("110");             // the last block, with the codes that need no table in the file
+    put("00110000");        // the byte 0
+    for (unsigned i = 0; i < runs; ++i)
+        put("1100010100000"); // 258 bytes, from 1 byte before
+    put("0000000");         // the end
+    if (filled > 0)
+        result += Byte(byte);
+    return result + Be32((((1 + 258 * runs) % 65521) << 16) | 1);
+}
+
 /// A file with the given chunks between its header and its pixels. The rows come without the byte for the filter.
 Bytes File(unsigned width, unsigned height, unsigned depth, ColourType type, const std::vector<Bytes>& rows, const Bytes& chunks = Bytes())
 {
@@ -1495,6 +1522,36 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                     BOOST_TEST_CONTEXT(row.name << ", cut after " << length << " of " << row.file.size() << " bytes")
                         BOOST_CHECK_EQUAL(Read(Image::PNG, row.file.substr(0, length)), "error");
             }
+        }
+
+
+        BOOST_AUTO_TEST_CASE( TextsAndProfiles )
+        {
+            // Texts and a colour profile, packed or not, do not change the picture. (That large ones are not unpacked shows only in the memory
+            // and the time that this takes.)
+            const Bytes large = ZlibZeros(80000);   // 20 million bytes
+            const Bytes small = ZlibZeros(1);
+            const Bytes text = Chunk("tEXt", "Comment" + Byte(0) + "a text");
+            const auto packedText = [](const Bytes& data) { return Chunk("zTXt", "Comment" + Byte(0) + Byte(0) + data); };
+            const auto otherText = [](const Bytes& data) { return Chunk("iTXt", "Comment" + Byte(0) + Byte(1) + Byte(0) + "en" + Byte(0) + "Comment" + Byte(0) + data); };
+            const auto profile = [](const Bytes& data) { return Chunk("iCCP", "Profile" + Byte(0) + Byte(0) + data); };
+            Bytes many;
+            for (int i = 0; i < 20; ++i)
+                many += packedText(large);
+
+            struct { const char *name; Bytes chunks; } table[] = {
+                { "no text",            Bytes() },
+                { "a text",             text },
+                { "small ones, packed", packedText(small) + otherText(small) + profile(small) },
+                { "a large text",       packedText(large) },
+                { "a large text of the other kind", otherText(large) },
+                { "a large profile",    profile(large) },
+                { "all of them",        profile(large) + text + packedText(large) + otherText(large) },
+                { "many large texts",   many },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                    BOOST_CHECK_EQUAL(Read(Image::PNG, File(2, 1, 8, kColour, { Hex("ff0000 102030") }, row.chunks)), "2x1: ff0000 102030");
         }
 
     BOOST_AUTO_TEST_SUITE_END()
