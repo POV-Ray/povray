@@ -90,7 +90,7 @@ struct Orientation
 
 void GetRGBE(RGBE rgbe, const Image *image, int col, int row, const GammaCurvePtr& gamma, DitherStrategy& dither);
 void SetRGBE(const unsigned char *scanline, Image *image, int line, int length, const GammaCurvePtr& gamma, const Orientation& orientation);
-void ReadOldLine(unsigned char *scanline, int width, IStream *file);
+void ReadOldLine(unsigned char *scanline, int width, IStream *file, bool atStart);
 
 /*****************************************************************************
 * Code
@@ -131,7 +131,9 @@ void SetRGBE(const unsigned char *scanline, Image *image, int line, int length, 
     }
 }
 
-void ReadOldLine(unsigned char *scanline, int width, IStream *file)
+/// Reads a scanline, or the rest of one, that is stored pixel by pixel.
+/// @param  atStart     Whether this is a whole scanline, so that there is no pixel in front of the first one.
+void ReadOldLine(unsigned char *scanline, int width, IStream *file, bool atStart)
 {
     int rshift = 0;
     unsigned char b;
@@ -147,6 +149,8 @@ void ReadOldLine(unsigned char *scanline, int width, IStream *file)
         {
             if((scanline[3] << rshift) > width)
                 throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
+            if(atStart && (scanline[3] != 0))
+                throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run without a pixel to repeat)");
 
             for(int i = scanline[3] << rshift; i > 0; i--)
             {
@@ -161,6 +165,7 @@ void ReadOldLine(unsigned char *scanline, int width, IStream *file)
             scanline += 4;
             width--;
             rshift = 0;
+            atStart = false;
         }
     }
 }
@@ -239,7 +244,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
         // determine scanline type
         if((width < MINELEN) | (width > MAXELEN))
         {
-            ReadOldLine(scanline.get(), width, file);
+            ReadOldLine(scanline.get(), width, file, true);
             SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
@@ -251,7 +256,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
         {
             file->UnRead_Byte(b);
 
-            ReadOldLine(scanline.get(), width, file);
+            ReadOldLine(scanline.get(), width, file, true);
             SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
@@ -267,7 +272,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
             scanline[0] = 2;
             scanline[3] = b;
 
-            ReadOldLine(scanline.get() + 4, width - 1, file);
+            ReadOldLine(scanline.get() + 4, width - 1, file, false);
             SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }

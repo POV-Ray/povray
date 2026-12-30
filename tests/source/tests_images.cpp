@@ -1301,6 +1301,23 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             BOOST_CHECK_EQUAL(ReadHdr(head + "+X 1 +Y 4\n" + old), "1x4: 6 / 5 / 5 / 5");
         }
 
+        BOOST_AUTO_TEST_CASE( NothingToRepeat )
+        {
+            // the older way of packing: 1, 1, 1, n repeats the pixel before it n times, so there must be one in the same scanline
+            const Bytes head = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n";
+            const std::string p = "05050588", q = "06060688";
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex("01010103" + p)), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex("01010104")), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex("01010100 01010103" + p)), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 2 +X 4\n" + Hex(p + "01010103" + "01010104")), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 8\n" + Hex("01010107" + p)), "error");
+
+            // these worked before
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 2 +X 4\n" + Hex(p + "01010103" + q + "01010103")), "4x2: 5 5 5 5 / 6 6 6 6");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex("01010100" + p + "01010103")), "4x1: 5 5 5 5");     // repeats it not at all
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 8\n" + Hex("02050588 01010107")), "8x1: 5 5 5 5 5 5 5 5");      // begins like the newer way
+        }
+
         BOOST_AUTO_TEST_CASE( FirstByte )
         {
             // the pixels start right behind the line with the size, whatever their first byte is
