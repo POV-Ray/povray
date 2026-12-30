@@ -884,6 +884,20 @@ void ProcessOptions::WriteError(const char *format, ...)
     fprintf(stderr, "%s\n", error_buffer);
 }
 
+std::string ProcessOptions::NumberToINIString(POVMSFloat value)
+{
+    char buffer[64];
+
+    // Six digits are enough for most numbers that somebody types; nine identify any single-precision number.
+    for (int digits = 6; digits <= 9; ++digits)
+    {
+        std::snprintf(buffer, sizeof(buffer), "%.*g", digits, double(value));
+        if (POVMSFloat(std::strtod(buffer, nullptr)) == value)
+            break;
+    }
+    return buffer;
+}
+
 int ProcessOptions::Output_INI_Option(INI_Parser_Table *option, POVMSObjectPtr obj, OTextStream *file)
 {
     POVMSFloat floatval;
@@ -902,7 +916,7 @@ int ProcessOptions::Output_INI_Option(INI_Parser_Table *option, POVMSObjectPtr o
             break;
         case kPOVMSType_Float:
             if(POVMSUtil_GetFloat(obj, option->key, &floatval) == 0)
-                file->printf("%s=%g\n", option->keyword, (float)floatval);
+                file->printf("%s=%s\n", option->keyword, NumberToINIString(floatval).c_str());
             break;
         case kPOVMSType_Bool:
             if(POVMSUtil_GetBool(obj, option->key, &b) == 0)

@@ -473,6 +473,43 @@ BOOST_AUTO_TEST_SUITE( Options )
             }
         }
 
+        BOOST_AUTO_TEST_CASE( GammaAndDither )
+        {
+            for (const std::string setting : { "Display_Gamma", "File_Gamma" })
+                for (const std::string value : { "1", "1.8", "2.2", "0.4545", "SRGB", "BT709", "BT2020" })
+                    BOOST_CHECK_EQUAL(Written(setting + "=" + value + "\n"), setting + "=" + value + "\n");
+            BOOST_CHECK_EQUAL(Written("File_Gamma=1.0\nDisplay_Gamma=sRGB\n"), "Display_Gamma=SRGB\nFile_Gamma=1\n");
+            for (const std::string method : { "AT", "B2", "B3", "B4", "BK", "BNX", "BN", "D1", "D2", "FS", "JN", "S2", "S3", "ST" })
+                BOOST_CHECK_EQUAL(Written("Dither=On\nDither_Method=" + method + "\n"), "Dither=On\nDither_Method=" + method + "\n");
+            BOOST_CHECK_EQUAL(Written("+THFS\n"), "Dither=On\nDither_Method=FS\n");
+        }
+
+        BOOST_AUTO_TEST_CASE( Declarations )
+        {
+            for (const std::string setting : { "Declare=Number=0.1", "Declare=Pi=3.14159265358979", "Declare='Name=\"text\"'", "Declare='Name=\" two  words; 50% #1, C:\\\\dir \"'" })
+                BOOST_CHECK_EQUAL(Written(setting + "\n"), setting + "\n");
+            BOOST_CHECK_EQUAL(Written("Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n"), "Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n");
+            for (size_t length : { 499, 500, 501, 1000, 5000 })
+            {
+                const std::string line = "Declare='Long=\"" + std::string(length, 'x') + "\"'\n";
+                BOOST_CHECK(Written(line) == line);
+            }
+        }
+
+        // A number has as many digits as it takes to read the same one again, and no more.
+        BOOST_AUTO_TEST_CASE( Numbers )
+        {
+            for (const std::string number : { "0", "0.1", "-0.3", "100", "2.54", "1e-05", "123456", "0.333333" })
+                BOOST_CHECK_EQUAL(Written("Clock=" + number + "\n"), "Clock=" + number + "\n");
+            BOOST_CHECK_EQUAL(Written("Final_Clock=6.2831853\n"), "Final_Clock=6.2831855\n"); // (settings are held in single precision)
+            for (const std::string number : { "6.2831853", "0.3333333333", "16777215", "3.14159265", "1234567", "0.0001234567", "1.00000012", "-987654.3" })
+            {
+                const std::string line = Written("Final_Clock=" + number + "\n");
+                Parsed first = Parsed::IniFile("Final_Clock=" + number + "\n"), second = Parsed::IniFile(line);
+                BOOST_CHECK_MESSAGE(first.Float(kPOVAttrib_FinalClock) == second.Float(kPOVAttrib_FinalClock), number << " is written as " << line);
+            }
+        }
+
     BOOST_AUTO_TEST_SUITE_END()
 
     //--------------------------------------------------------------------------
@@ -507,6 +544,13 @@ BOOST_AUTO_TEST_SUITE( Options )
             ":0 Width=200\n"
             ":0 Display=Off\n"
             ":0 Input_File_Name=\"scene.pov\"\n");
+
+        // a switch that makes two settings
+        records.clear();
+        BOOST_CHECK_EQUAL(options.ParseString("+THFS", &obj), kNoErr);
+        BOOST_REQUIRE_EQUAL(records.size(), 2u);
+        BOOST_CHECK_EQUAL(records[0].keyword + "=" + records[0].value, "Dither=On");
+        BOOST_CHECK_EQUAL(records[1].keyword + "=" + records[1].value, "Dither_Method=FS");
 
         // the settings themselves are the same with and without the list
         POVMS_Object a(obj), b(plain);

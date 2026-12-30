@@ -768,6 +768,22 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
             }
             break;
 
+        case kPOVAttrib_DitherMethod:
+
+            if((POVMSUtil_GetInt(obj, option->key, &intval) == 0) && (UnparseParameterCode(DitherMethodTable, intval) != nullptr))
+                file->printf("%s=%s\n", option->keyword, UnparseParameterCode(DitherMethodTable, intval));
+            break;
+
+        case kPOVAttrib_DisplayGamma:
+        case kPOVAttrib_FileGamma:
+
+            if((POVMSUtil_GetInt(obj, (option->key == kPOVAttrib_FileGamma) ? kPOVAttrib_FileGammaType : kPOVAttrib_DisplayGammaType, &intval) == 0) &&
+               (UnparseGammaType(intval) != nullptr))
+                file->printf("%s=%s\n", option->keyword, UnparseGammaType(intval));
+            else if((POVMSUtil_GetFloat(obj, option->key, &floatval) == 0) && (floatval > 0))
+                file->printf("%s=%s\n", option->keyword, NumberToINIString(floatval).c_str());
+            break;
+
         case kPOVAttrib_IncludeIni:
 
             break;
@@ -819,8 +835,25 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
                             if(textptr != nullptr)
                                 file->printf("%s=%s=%s\n", option->keyword, bufptr, textptr);
                             else
-                                file->printf("%s=%s=%g\n", option->keyword, bufptr, (float)floatval);
+                                file->printf("%s=%s=%s\n", option->keyword, bufptr, NumberToINIString(floatval).c_str());
                             delete[] textptr;
+                        }
+                        else if(POVMSAttr_Get(&item, kPOVMSType_CString, bufptr, &l) == 0)
+                        {
+                            // A string. There is no way to set one that has a quote of either kind in it.
+                            int textlen = 0;
+                            if((POVMSUtil_GetStringLength(&decobj, kPOVAttrib_Value, &textlen) == 0) && (textlen > 0))
+                            {
+                                std::vector<char> text(textlen + 1, '\0');
+                                if(POVMSUtil_GetString(&decobj, kPOVAttrib_Value, text.data(), &textlen) == 0)
+                                {
+                                    file->printf("%s='%s=\"", option->keyword, bufptr);
+                                    // (in pieces, as there is a limit to what can be written at once)
+                                    for(size_t pos = 0, size = strlen(text.data()); pos < size; pos += 500)
+                                        file->printf("%.500s", text.data() + pos);
+                                    file->printf("\"'\n");
+                                }
+                            }
                         }
                         delete[] bufptr;
                     }
