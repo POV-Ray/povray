@@ -1069,6 +1069,11 @@ Miscellaneous:
     its own size without the sign, as their warning says. A negative radius of
     either kind also spoilt the radius of the border.
 
+  - The macro `Segment_of_Object` of `shapes3.inc` left nothing of the object
+    if the angle was 360 degrees or a multiple of it, and `Segment_of_Torus`
+    left nothing for 720 degrees and more. Full turns now leave the whole
+    object.
+
   - On Unix, Ctrl-C pressed while a shell-out command was running did not
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
