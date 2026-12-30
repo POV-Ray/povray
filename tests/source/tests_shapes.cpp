@@ -1640,6 +1640,30 @@ BOOST_AUTO_TEST_CASE( ShapesMadeLarge )
     BOOST_CHECK_EQUAL(SeenFrom("polygon { 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> }", 1.0, 1000000.0, 25.0), "0.00");
 }
 
+BOOST_AUTO_TEST_CASE( OvusFromAfar )
+{
+    // The same rays, once from near by and once from afar, have to hit the same places.
+    for (const char *ovus : { "ovus { S, 0.5 * S }", "ovus { S, 0.5 * S sturm }", "ovus { 0.6 * S, S }", "ovus { 0.4 * S, S }" })
+        for (double made : { 1.0, 100.0 })
+            for (double distance : { 100.0, 3000.0, 10000.0, 100000.0 })
+            {
+                std::ostringstream scene;
+                scene << "#declare S = " << made << "; #declare O = object { " << ovus << " scale 1/S } #declare R = seed(1);\n"
+                      << "#declare Hit = 0; #declare Lost = 0; #declare Wrong = 0;\n"
+                      << "#for (I, 1, 2000)\n"
+                      << "  #declare A = <rand(R) * 360, rand(R) * 360, 0>; #declare P = vrotate(<rand(R) * 2.4 - 1.2, rand(R) * 2.4 - 1.2, 0>, A) + 0.4 * y;\n"
+                      << "  #declare N = <0, 0, 0>; #declare Near = trace(O, P - 3 * vrotate(z, A), vrotate(z, A), N); #declare M = <0, 0, 0>;\n"
+                      << "  #declare Far = trace(O, P - " << distance << " * vrotate(z, A), vrotate(z, A), M);\n"
+                      << "  #if (vlength(N) > 0 & abs(vdot(N, vrotate(z, A))) > 0.01) #declare Hit = Hit + 1;\n"
+                      << "    #if (vlength(M) = 0) #declare Lost = Lost + 1; #else #if (vlength(Near - Far) > 0.0001) #declare Wrong = Wrong + 1; #end #end\n"
+                      << "  #end\n"
+                      << "#end\n"
+                      << "#debug concat(#if (Hit > 800) \"many hit, \" #else \"few hit, \" #end, str(Lost, 0, 0), \" lost, \", str(Wrong, 0, 0), \" wrong\")";
+                BOOST_TEST_CONTEXT(ovus << ", S = " << made << ", seen from " << distance)
+                    BOOST_CHECK_EQUAL(pov_tests::Debug(scene.str()), "many hit, 0 lost, 0 wrong");
+            }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
