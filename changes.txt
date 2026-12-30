@@ -622,6 +622,10 @@ Miscellaneous:
     or fail. The numbers of other settings, such as `Clock`, were shortened to
     six digits; they now keep all the digits that count.
 
+  - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
+    identifier 'N'"), or counted a wrong number of values if the scene had a
+    variable `N` of its own.
+
   - The Unix SDL preview window had several faults. A preview scaled down to
     fit the screen used counters that were never set up, and the picture was
     drawn and shown by two threads with no lock between them, which crashed

@@ -109,6 +109,7 @@
       #local I=I+1;
    #end
 
+   #local N=dimension_size(ValArr,1);
    #local I=0;
    #while (I<N)                                // 'put' the values into the right
       #local Index=int((ValArr[I]-Min)/Width); // intervals and count them.
