@@ -141,6 +141,40 @@ sphere {
     });
   }
 
+  // Text files keep their encoding: many scenes are not UTF-8, and POV-Ray
+  // takes a file for UTF-8 only if it begins with the UTF-8 signature.
+  const WINDOWS_1252 = new Map([...new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i))]
+    .map((c, i) => [c.charCodeAt(0), i]));
+  const UTF8_SIGNATURE = '\uFEFF';
+
+  /** The text in an ArrayBuffer, without its signature, and the encoding to write it back in. */
+  function decodeText(buffer) {
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+      return text.startsWith(UTF8_SIGNATURE)
+        ? { text: text.slice(1), encoding: 'utf-8-signature' } : { text, encoding: 'utf-8' };
+    } catch (e) {
+      // Any sequence of bytes can be read this way, and written back unchanged.
+      return { text: new TextDecoder('windows-1252').decode(buffer), encoding: 'windows-1252' };
+    }
+  }
+
+  /** The bytes of a text file, as a string (for UTF-8) or an ArrayBuffer. */
+  function encodeText(file) {
+    if (file.encoding === 'windows-1252') {
+      const bytes = new Uint8Array(file.text.length);
+      let i = 0;
+      while (i < bytes.length && WINDOWS_1252.has(file.text.charCodeAt(i))) {
+        bytes[i] = WINDOWS_1252.get(file.text.charCodeAt(i));
+        i++;
+      }
+      if (i === bytes.length) return bytes.buffer;
+      file.encoding = 'utf-8-signature';
+      log(`${file.name} now has characters that Windows-1252 does not have; it is written as UTF-8 from now on.`, 'note');
+    }
+    return (file.encoding === 'utf-8-signature' ? UTF8_SIGNATURE : '') + file.text;
+  }
+
   function storageGet() {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { return null; }
   }
@@ -488,7 +522,7 @@ sphere {
     if (project) {
       const files = [];
       for (const f of project.files.values()) {
-        if (f.text !== undefined) files.push({ name: f.name, text: f.text, dirty: !!f.dirty });
+        if (f.text !== undefined) files.push({ name: f.name, text: f.text, encoding: f.encoding, dirty: !!f.dirty });
       }
       state.project = {
         kind: project.kind,
@@ -578,7 +612,8 @@ sphere {
     for (const { file, handle, name } of picked) {
       const entry = { name, handle, dirty: false };
       if (isText(name)) {
-        entry.text = await file.text();
+        Object.assign(entry, decodeText(await file.arrayBuffer()));
+        if (entry.encoding === 'windows-1252') log(`${name} is not UTF-8; it is read and written as Windows-1252.`, 'note');
         if (!firstText || (ext(name) === 'pov' && ext(firstText) !== 'pov')) firstText = name;
       } else {
         entry.data = await file.arrayBuffer();
@@ -670,7 +705,7 @@ sphere {
   async function saveActive(saveAs) {
     const file = project && project.files.get(activeName);
     if (!file || file.text === undefined) return;
-    const blob = new Blob([file.text], { type: 'text/plain' });
+    const blob = new Blob([encodeText(file)], { type: 'text/plain' });
     try {
       if (!saveAs && file.handle && file.handle.createWritable) {
         await writeHandle(file.handle, blob);
@@ -951,7 +986,7 @@ sphere {
     const files = [];
     for (const f of project.files.values()) {
       const path = `${cwd}/${f.name}`;
-      if (f.text !== undefined) files.push({ path, data: f.text });
+      if (f.text !== undefined) files.push({ path, data: encodeText(f) });
       else files.push({ path, data: f.data.slice(0) });
     }
 
@@ -1232,7 +1267,7 @@ sphere {
     }
     if (sp && sp.kind === 'local' && sp.files && sp.files.length) {
       const files = new Map();
-      for (const f of sp.files) files.set(f.name, { name: f.name, text: f.text, dirty: f.dirty });
+      for (const f of sp.files) files.set(f.name, { name: f.name, text: f.text, encoding: f.encoding, dirty: f.dirty });
       setProject({ kind: 'local', files, main: sp.main }, sp.active);
       return;
     }
