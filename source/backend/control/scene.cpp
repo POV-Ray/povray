@@ -41,6 +41,7 @@
 
 // C++ standard header files
 #include <algorithm>
+#include <memory>
 
 // Boost header files
 #include <boost/bind.hpp>
@@ -193,6 +194,16 @@ void Scene::StartParser(POVMS_Object& parseOptions)
         }
     }
 
+    // The task for the bounding (see below) has to be created before the parser is handed to the queue, which
+    // starts it at once: the thread data of a task is set up from the scene, and copies its lights, while the
+    // parser changes the scene from then on. Do not read the scene after that point.
+    std::unique_ptr<BoundingTask> boundingTask(new BoundingTask(
+        sceneData,
+        clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingThreshold, DEFAULT_AUTO_BOUNDINGTHRESHOLD),1,SIGNED16_MAX),
+        seed
+        ));
+    std::unique_ptr<ThreadData> boundingData(boundingTask->GetDataPtr()); // (a task does not delete its data)
+
     // do parsing
     sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(new ParserTask(
         sceneData, pov_parser::ParserOptions(bool(parseOptions.Exist(kPOVAttrib_Clock)), parseOptions.TryGetFloat(kPOVAttrib_Clock, 0.0), seed)
@@ -203,11 +214,8 @@ void Scene::StartParser(POVMS_Object& parseOptions)
 
     // do bounding - we always call this even if the bounding is turned off
     // because it also generates object statistics
-    sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(new BoundingTask(
-        sceneData,
-        clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingThreshold, DEFAULT_AUTO_BOUNDINGTHRESHOLD),1,SIGNED16_MAX),
-        seed
-        ))));
+    boundingData.release();
+    sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(boundingTask.release())));
 
     // wait for bounding
     parserTasks.AppendSync();
