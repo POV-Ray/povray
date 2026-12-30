@@ -38,6 +38,7 @@
 #include "base/image/iff.h"
 
 // Standard C++ header files
+#include <memory>
 #include <vector>
 
 // Boost header files
@@ -128,7 +129,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     int                             colourmap_size = 0;
     int                             width = -1;
     int                             height = -1;
-    Image                           *image = nullptr;
+    std::unique_ptr<Image>          image;                  // (freed when the file turns out to be damaged)
     CHUNK_HEADER                    Chunk_Header;
     unsigned int                    r;
     unsigned int                    g;
@@ -236,7 +237,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                     }
                     if ((viewmodes & HAM) != 0 || nPlanes == 24)
                     {
-                        image = Image::Create (width, height, imagetype);
+                        image.reset(Image::Create (width, height, imagetype));
                         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
                     }
                     else
@@ -247,7 +248,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                             colormap[i].green = GammaCurve::Decode(gamma, colormap[i].green);
                             colormap[i].blue = GammaCurve::Decode(gamma, colormap[i].blue);
                         }
-                        image = Image::Create (width, height, imagetype, colormap);
+                        image.reset(Image::Create (width, height, imagetype, colormap));
                     }
                     // NB: IFF-ILBM files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
@@ -352,7 +353,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                                     default:
                                         throw POV_EXCEPTION(kFileDataErr, "Invalid data in IFF-ILBM file");
                                 }
-                                SetEncodedRGBValue (image, col, row, gamma, 255, r, g, b);
+                                SetEncodedRGBValue (image.get(), col, row, gamma, 255, r, g, b);
                             }
                             else
                             {
@@ -362,7 +363,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                                     r = (unsigned char)(creg & 0xFF);
                                     g = (unsigned char)((creg >> 8) & 0xFF);
                                     b = (unsigned char)((creg >> 16) & 0xFF);
-                                    SetEncodedRGBValue (image, col, row, gamma, 255, r, g, b);
+                                    SetEncodedRGBValue (image.get(), col, row, gamma, 255, r, g, b);
                                 }
                                 else
                                 {
@@ -384,7 +385,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 }
                 else
                     throw POV_EXCEPTION(kFileDataErr, "Invalid IFF-ILBM file");
-                return (image);
+                return (image.release());
 
             default:
                 for (int i = 0; (long)i < Chunk_Header.size; i++)
