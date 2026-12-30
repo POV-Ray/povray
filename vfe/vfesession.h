@@ -720,7 +720,9 @@ namespace vfe
       virtual int GetPercentComplete() const { return m_PercentComplete; }
 
       // Returns count of pixels rendered. Same consideration for update
-      // applies as does for vfeSession::GetPercentComplete().
+      // applies as does for vfeSession::GetPercentComplete(). Pixels that a
+      // continued render has taken from its state file are not counted here,
+      // but they are part of the percentage.
       virtual int GetPixelsRendered() const { return m_PixelsRendered; }
 
       // Returns total pixel count. This value is only valid once at least

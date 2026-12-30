@@ -622,6 +622,7 @@ enum
     // render progress
     kPOVAttrib_PixelsPending         = 'PPen',
     kPOVAttrib_PixelsCompleted       = 'PCom',
+    kPOVAttrib_PixelsRestored        = 'PRes',  ///< (Int) Pixels of the finished blocks of a render that is continued; not part of the completed ones.
 
     // render pixel data/control
     kPOVAttrib_PixelId               = 'PiId',  ///< (Int) ID of render block; only set if rendered to completion.

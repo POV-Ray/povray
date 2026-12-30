@@ -483,11 +483,14 @@ void vfeRenderMessageHandler::Progress(Console *Con, POVMS_Object& Obj, bool ver
 
       if (m_Session->GetRealTimeRaytracing() == false)
       {
+        // what a continued render has found in its state file is done, but it has not been rendered by this
+        // session, whose speed is worked out from the pixels that it has rendered.
+        int done = cc + Obj.TryGetInt (kPOVAttrib_PixelsRestored, 0) ;
         m_Session->SetPixelsRendered(cc, pc);
-        int percent = pc > 0 ? (int) ((cc * 100.0) / pc) : 0 ;
+        int percent = pc > 0 ? (int) ((done * 100.0) / pc) : 0 ;
         m_Session->SetPercentComplete (percent);
         if (verbose == true || m_Session->m_OptimizeForConsoleOutput == false)
-          m_Session->AppendStatusMessage (format ("Rendered %u of %u pixels (%d%%)") % cc % pc % percent, 250) ;
+          m_Session->AppendStatusMessage (format ("Rendered %u of %u pixels (%d%%)") % done % pc % percent, 250) ;
       }
       else
       {

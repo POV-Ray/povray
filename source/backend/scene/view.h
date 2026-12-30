@@ -387,6 +387,8 @@ class ViewData final
         volatile unsigned int pixelsPending;
         /// pixels completed
         volatile unsigned int pixelsCompleted;
+        /// pixels of the finished blocks of a render that is continued, which are not rendered again
+        unsigned int pixelsRestored;
         /// Next block counter for algorithm to distribute parts of the scene to render threads.
         /// @note   Blocks with higher serial numbers may be dispatched out-of-order for certain reasons;
         ///         in that case, the dispatched block must be entered into @ref blockSkipList instead of
@@ -452,7 +454,7 @@ class ViewData final
 
         /// Makes sure that the blocks of an unfinished render that is to be continued are where this render has the blocks
         /// with the same serial numbers. If they are not, the render was begun with other settings, and to continue it
-        /// would leave some parts of the image out and render others twice.
+        /// would leave some parts of the image out and render others twice. Also counts their pixels.
         /// @param  blocks  Serial number, left, top, right and bottom of each finished block.
         void CheckFinishedBlocks(const std::vector<POVMSInt>& blocks);
 
