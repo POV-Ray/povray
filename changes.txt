@@ -1340,6 +1340,11 @@ Miscellaneous:
   - A `mesh2` face with exactly two texture indices (one or three are allowed)
     is now refused with an error; it used to crash POV-Ray when rendered.
 
+  - A `mesh` can now be created while another one is being read, for example
+    with a `#declare` between two triangles, or in a macro that measures a mesh
+    of its own to make a triangle. This used to crash POV-Ray. v3.7 has the
+    same fault.
+
   - A `parametric` whose `accuracy` or `max_gradient` is zero or negative no
     longer crashes or renders without end: as for an isosurface, the default
     value is used with a warning. A very small `accuracy` no longer crashes
