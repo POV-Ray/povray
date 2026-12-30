@@ -206,6 +206,9 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     // Get basic information about the image
     TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
     TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
+    if (options.ExceedsLimit(width, height))
+        TIFFClose(tif);
+    options.CheckSize(width, height);
     TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
     TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
     TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);

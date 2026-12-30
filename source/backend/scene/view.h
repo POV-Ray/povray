@@ -44,6 +44,7 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <list>
@@ -553,7 +554,7 @@ class View final
         /// view data
         ViewData viewData;
         /// stop request flag
-        bool stopRequsted;
+        std::atomic<bool> stopRequsted;
         /// render control thread
         std::thread *renderControlThread;
         /// BSP tree mailbox

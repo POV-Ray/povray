@@ -45,10 +45,13 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <algorithm>
 #include <memory>
+#include <string>
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/types.h"
 #include "base/image/colourspace.h"
 #include "base/image/dither.h"
@@ -89,7 +92,7 @@ struct Orientation
 
 void GetRGBE(RGBE rgbe, const Image *image, int col, int row, const GammaCurvePtr& gamma, DitherStrategy& dither);
 void SetRGBE(const unsigned char *scanline, Image *image, int line, int length, const GammaCurvePtr& gamma, const Orientation& orientation);
-void ReadOldLine(unsigned char *scanline, int width, IStream *file);
+void ReadOldLine(unsigned char *scanline, int width, IStream *file, bool atStart);
 
 /*****************************************************************************
 * Code
@@ -130,7 +133,9 @@ void SetRGBE(const unsigned char *scanline, Image *image, int line, int length, 
     }
 }
 
-void ReadOldLine(unsigned char *scanline, int width, IStream *file)
+/// Reads a scanline, or the rest of one, that is stored pixel by pixel.
+/// @param  atStart     Whether this is a whole scanline, so that there is no pixel in front of the first one.
+void ReadOldLine(unsigned char *scanline, int width, IStream *file, bool atStart)
 {
     int rshift = 0;
     unsigned char b;
@@ -144,29 +149,72 @@ void ReadOldLine(unsigned char *scanline, int width, IStream *file)
 
         if((scanline[0] == 1) && (scanline[1] == 1) && (scanline[2] == 1))
         {
-            if((scanline[3] << rshift) > width)
-                throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
+            // Several of these in a row form one number, its lowest 8 bits first.
+            const POV_ULONG count = static_cast<POV_ULONG>(scanline[3]) << rshift;
 
-            for(int i = scanline[3] << rshift; i > 0; i--)
+            if(count > static_cast<POV_ULONG>(width))
+                throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
+            if(atStart && (count != 0))
+                throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run without a pixel to repeat)");
+
+            for(POV_ULONG i = count; i > 0; i--)
             {
                 memcpy(scanline, scanline - 4, 4);
                 scanline += 4;
                 width--;
             }
-            rshift += 8;
+            rshift = std::min(rshift + 8, 32); // no scanline is wide enough for more
         }
         else
         {
             scanline += 4;
             width--;
             rshift = 0;
+            atStart = false;
         }
     }
+}
+
+/// Reads a line of the header, up to and excluding its end, which is LF or CR or a pair of both.
+///
+/// The pixels begin right behind the last line, and their first byte can be 10 or 13, just like the second byte of a pair.
+/// So a pair counts as the end of this line only if that fits the lines before it.
+///
+/// @param  ending      How the line before ended (empty for the first line); it is set to the ending of this line.
+/// @return             `false` if there is nothing left to read.
+static bool ReadHeaderLine(IStream *file, char *line, size_t size, std::string& ending)
+{
+    size_t length = 0;
+    bool any = false;
+    unsigned char c, next;
+
+    while((length + 1 < size) && file->Read_Byte(c))
+    {
+        any = true;
+        if((c == '\n') || (c == '\r'))
+        {
+            const bool pairFits = (c == '\r') ? (ending != "\r") : (ending.empty() || (ending == "\n\r"));
+            ending = char(c);
+            if(file->Read_Byte(next))
+            {
+                if(pairFits && (next == ((c == '\r') ? '\n' : '\r')))
+                    ending += char(next);
+                else
+                    file->UnRead_Byte(next);
+            }
+            break;
+        }
+        line[length++] = char(c);
+    }
+    line[length] = '\0';
+
+    return any;
 }
 
 Image *Read(IStream *file, const ImageReadOptions& options)
 {
     char line[2048];
+    std::string lineEnding;
     char *s;
     char s1[3];
     char s2[3];
@@ -177,7 +225,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
     unsigned int width;     // length of a scanline (the height of the image if stored by columns)
     unsigned int height;    // number of scanlines (the width of the image if stored by columns)
     Orientation orientation;
-    Image *image = nullptr;
+    std::unique_ptr<Image> image;                       // (freed when the file turns out to be damaged)
     ImageDataType imagetype = options.itype;
 
     // Radiance HDR files store linear color values by default, so never convert unless the user overrides
@@ -193,7 +241,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
 
     while(*file)
     {
-        if((file->getline(line, sizeof(line)) == false) || (line[0] == '-') || (line[0] == '+'))
+        if((ReadHeaderLine(file, line, sizeof(line), lineEnding) == false) || (line[0] == '-') || (line[0] == '+'))
             break;
 
         // TODO: what do we do with exposure?
@@ -224,21 +272,22 @@ Image *Read(IStream *file, const ImageReadOptions& options)
 
     if((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (image has no pixels)");
+    options.CheckSize(width, height);
 
     if(orientation.byColumns)
-        image = Image::Create(height, width, imagetype);
+        image.reset(Image::Create(height, width, imagetype));
     else
-        image = Image::Create(width, height, imagetype);
+        image.reset(Image::Create(width, height, imagetype));
     // NB: HDR files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
-    std::unique_ptr<unsigned char[]> scanline(new unsigned char[4 * width]);
+    std::unique_ptr<unsigned char[]> scanline(new unsigned char[SafeUnsignedProduct<size_t>(4u, width)]);
     for(int row = 0; row < height; row++)
     {
         // determine scanline type
         if((width < MINELEN) | (width > MAXELEN))
         {
-            ReadOldLine(scanline.get(), width, file);
-            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+            ReadOldLine(scanline.get(), width, file, true);
+            SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
 
@@ -249,8 +298,8 @@ Image *Read(IStream *file, const ImageReadOptions& options)
         {
             file->UnRead_Byte(b);
 
-            ReadOldLine(scanline.get(), width, file);
-            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+            ReadOldLine(scanline.get(), width, file, true);
+            SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
 
@@ -265,8 +314,8 @@ Image *Read(IStream *file, const ImageReadOptions& options)
             scanline[0] = 2;
             scanline[3] = b;
 
-            ReadOldLine(scanline.get() + 4, width - 1, file);
-            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+            ReadOldLine(scanline.get() + 4, width - 1, file, false);
+            SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
 
@@ -310,10 +359,10 @@ Image *Read(IStream *file, const ImageReadOptions& options)
             }
         }
 
-        SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+        SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
     }
 
-    return image;
+    return image.release();
 }
 
 void Write(OStream *file, const Image *image, const ImageWriteOptions& options)

@@ -379,11 +379,75 @@ BOOST_AUTO_TEST_SUITE( Parser )
             CheckError(camera("1 (-4294967295)"), "Unrecognized distribution method");
         }
 
+        BOOST_AUTO_TEST_CASE( LargeNumbersInMeshCamera )
+        {
+            // changes.txt: "Numbers of 2^32 or more for the rays per pixel or the distribution method of a `mesh_camera` are now errors."
+            const std::string mesh = Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex);
+            const auto camera = [&](const char *numbers) { return mesh + " camera { mesh_camera { " + numbers + " mesh { M } } location <0,0,-1> }"; };
+            // these worked before
+            for (const char *numbers : { "1.9 0.9", "1 3.9", "4294967295 1", "4294967295.9 1" })
+                BOOST_TEST_CONTEXT(numbers)
+                    BOOST_CHECK_EQUAL(Debug(camera(numbers)), "");
+            CheckError(camera("0.9 0"), "Rays per pixel may not be 0");
+            // these did not
+            for (const char *rays : { "4294967296", "4294967297", "1e20", "1e300" })
+                BOOST_TEST_CONTEXT(rays)
+                    CheckError(camera((std::string(rays) + " 1").c_str()), "Rays per pixel may not be more than 4294967295");
+            for (const char *method : { "4294967296", "4294967297", "1e20", "1e300" })
+                BOOST_TEST_CONTEXT(method)
+                    CheckError(camera((std::string("1 ") + method).c_str()), "Unrecognized distribution method");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
     BOOST_AUTO_TEST_SUITE( Arrays )
 
         // changes.txt, the entries about arrays, dictionaries, macros and their parameters, among them the one for GitHub issue #266
+
+        BOOST_AUTO_TEST_CASE( Sizes )
+        {
+            // changes.txt: "Negative array dimensions, and dimensions for more elements than can be counted, are now errors."
+            CheckAll({
+                // these worked before
+                { kPrint + "#declare A = array[2][3]; #declare A[1][2] = 5; N(A[1][2]) N(dimensions(A)) N(dimension_size(A, 1)) N(dimension_size(A, 2))", "5 2 2 3" },
+                { kPrint + "#declare A = array[2.7]; N(dimension_size(A, 1))", "2" },
+                { kPrint + "#declare A = array[2.99999999999]; N(dimension_size(A, 1))", "3" }, // a rounding error does not cost an element
+                { kPrint + "#declare A = array[1][1][1][1][3] { { { { { 1, 2, 3 } } } } } N(A[0][0][0][0][2])", "3" },
+                { kPrint + "#declare A = array mixed[2] { 1, <1,2,3> } N(A[1].z)", "3" },
+            });
+            for (const char *size : { "[0]", "[0.5]", "[-1]", "[2][0]", "[0][2]", "[-1][2]",
+                                      // these were accepted, or ended with another error
+                                      "[-2]", "[-2][-3]", "[2][-2]", "[-2][-3][4]", "[2147483648]", "[4294967297]", "[2][4294967297]", "[1e300]", "[-1e300]" })
+                BOOST_TEST_CONTEXT(size)
+                {
+                    CheckError("#declare A = array" + std::string(size) + ";", "Invalid dimension size for an array");
+                    CheckError("#declare A = array mixed" + std::string(size) + ";", "Invalid dimension size for an array");
+                }
+            // 2^64 + 4 elements, 2^64 elements, and fewer, but more than there can be addresses for
+            for (const char *size : { "[384773][49477][8681][5581][20]", "[65536][65536][65536][65536]", "[2147483647][2147483647]" })
+                BOOST_TEST_CONTEXT(size)
+                    CheckError("#declare A = array" + std::string(size) + ";", "Too many array elements");
+        }
+
+        BOOST_AUTO_TEST_CASE( Subscripts )
+        {
+            // changes.txt: "An array subscript of 2^31 or more is now reported as out of range, not as negative."
+            CheckAll({
+                // these worked before
+                { kPrint + "#declare A = array[3] { 10, 20, 30 } N(A[1.9]) N(A[1.99999999999]) N(A[-0.00000000001])", "20 30 10" },
+                { kPrint + "#declare A = array[2][2] { { 1, 2 }, { 3, 4 } } N(A[1][0]) N(A[0][1])", "3 2" },
+            });
+            for (const char *subscript : { "-1", "-0.5", "-2147483648", "-1e300" })
+                BOOST_TEST_CONTEXT(subscript)
+                    for (const char *array : { "array[3]", "array[3][3]", "array" })
+                        CheckError("#declare A = " + std::string(array) + "; #declare A[" + subscript + "] = 1;", "Negative subscript");
+            CheckError("#declare A = array[3]; #declare A[3] = 1;", "Array subscript out of range");
+            CheckError("#declare A = array[3][3]; #declare A[0][3] = 1;", "Array subscript out of range");
+            // these were reported as negative, or made an array without a size grow too far
+            for (const char *subscript : { "2147483647", "2147483648", "4294967296", "4294967297", "1e300" })
+                BOOST_TEST_CONTEXT(subscript)
+                    for (const char *array : { "array[3]", "array[3][3]", "array" })
+                        CheckError("#declare A = " + std::string(array) + "; #declare A[" + subscript + "] = 1;", "Array subscript out of range");
+        }
 
         BOOST_AUTO_TEST_CASE( Growing )
         {

@@ -1061,6 +1061,15 @@ namespace vfe
       // Returns what the last call of SetOptions() has noted, also if it failed.
       const ProcessOptions::OptionRecords& GetOptionRecords() const { return m_OptionRecords; }
 
+      // For `~/` and `~name/` in a file name given as an option: finds the home
+      // folder of a user, or that of the user who runs the program if the name is
+      // empty. The default knows none, and leaves it to the environment.
+      virtual bool GetHomeFolder(const std::string& user, std::string& folder) const { return false; }
+
+      // For `%NAME%` in a file name in an INI file: finds the value of a variable
+      // that is not one of the environment but POV-Ray's own. The default has none.
+      virtual bool GetOwnVariable(const std::string& name, std::string& value) const { return false; }
+
       // Switches the protection of settings files off or on again; it is on at
       // first. This is for the platform code to call as the user's configuration
       // says. It must not be left to a scene, an INI file or the command line.

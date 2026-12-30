@@ -54,6 +54,7 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <memory>
 #include <vector>
 
 // POV-Ray header files (base module)
@@ -71,13 +72,12 @@ namespace pov_base
 namespace Gif
 {
 
-// TODO: make sure we don't leak an image object if we throw an exception.
 Image *Read (IStream *file, const ImageReadOptions& options, bool IsPOTFile)
 {
     int                                 data;
     int                                 width;
     int                                 height;
-    Image*                              image = nullptr;
+    std::unique_ptr<Image>              image;          // (freed when the file turns out to be damaged)
     unsigned char                       buffer[256];
     std::vector<Image::RGBAMapEntry>    colormap;
     int                                 alphaIdx = -1; // assume no transparency color
@@ -184,11 +184,12 @@ Image *Read (IStream *file, const ImageReadOptions& options, bool IsPOTFile)
                 height = (int) buffer[6] | ((int) buffer[7] << 8);
                 if ((width == 0) || (height == 0))
                     throw POV_EXCEPTION(kFileDataErr, "Invalid GIF file (image has no pixels)");
-                image = Image::Create (width, height, ImageDataType::Colour_Map, colormap) ;
+                options.CheckSize(width, height);
+                image.reset(Image::Create (width, height, ImageDataType::Colour_Map, colormap)) ;
                 // [CLi] GIF only uses full opacity or full transparency, so premultiplied vs. non-premultiplied alpha is not an issue
 
                 /* Get bytes */
-                Decode (file, image);
+                Decode (file, image.get());
                 finished = true;
                 break;
 
@@ -203,7 +204,7 @@ Image *Read (IStream *file, const ImageReadOptions& options, bool IsPOTFile)
         throw POV_EXCEPTION(kFileDataErr, "Cannot find GIF image data block");
 
     if (IsPOTFile == false)
-        return (image);
+        return (image.release());
 
     // POT files are GIF files where the right half of the image contains
     // a second byte for each pixel on the left, thus allowing 16-bit
@@ -212,14 +213,13 @@ Image *Read (IStream *file, const ImageReadOptions& options, bool IsPOTFile)
     if ((width & 0x01) != 0)
         throw POV_EXCEPTION(kFileDataErr, "Invalid width for POT file");
     int newWidth = width / 2 ;
-    Image *newImage = Image::Create (newWidth, height, ImageDataType::Gray_Int16) ;
+    std::unique_ptr<Image> newImage (Image::Create (newWidth, height, ImageDataType::Gray_Int16)) ;
     for (int y = 0 ; y < height ; y++)
         for (int x = 0 ; x < newWidth ; x++)
             newImage->SetGrayValue (x, y, (unsigned int) image->GetIndexedValue (x, y) << 8 | image->GetIndexedValue (x + newWidth, y)) ;
             // NB: POT files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
             // NB: No gamma adjustment happening here!
-    delete image ;
-    return (newImage) ;
+    return (newImage.release()) ;
 }
 
 }

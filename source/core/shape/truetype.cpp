@@ -42,6 +42,7 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -78,8 +79,12 @@ using namespace pov_base;
 
 const DBL TTF_Tolerance = 1.0e-6;    /* -4 worked, -8 failed */
 
+/* How deep the parts of a glyph can be nested, and how many of them we read for one character, those of parts included. Fonts stay far below
+ * that: among 1.3 million glyphs of 600 fonts, the most were 4 and 35. */
+const int kMaxGlyphDepth = 64;
+const int kMaxGlyphParts = 65535;
+
 const int MAX_ITERATIONS = 50;
-const DBL COEFF_LIMIT = 1.0e-20;
 
 /* For decoding glyph coordinate bit flags */
 const int ONCURVE            = 0x01;
@@ -402,7 +407,7 @@ bool ProcessFormat4Glyph(TrueTypeFont *ffile, GlyphIndex& glyphIndex, int cmapId
 bool ProcessFormat6Glyph(TrueTypeFont *ffile, GlyphIndex& glyphIndex, POV_UINT32 search_codepoint);
 
 GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c);
-GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c);
+std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c, int depth, int& parts);
 GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph);
 
 SHORT readSHORT(IStream& infile, int line, const char *file)
@@ -526,17 +531,19 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
             search_char, i, total_offset[X], total_offset[Y], total_offset[Z]);
 #endif
 
+        /*
+         * Get pointers to the contour information for each character
+         * in the text string. This comes first, as it can fail.
+         */
+        const GlyphPtr glyph = ProcessCharacter(ffile, search_char, &glyph_index);
+
         /* Make a new child for each character */
         ttf = new TrueType();
+        ttf->glyph = glyph;
 
         /* Set the depth information for the character */
         ttf->depth = depth;
 
-        /*
-         * Get pointers to the contour information for each character
-         * in the text string.
-         */
-        ttf->glyph = ProcessCharacter(ffile, search_char, &glyph_index);
         funit_size = 1.0 / (DBL)(ffile->info->unitsPerEm);
 
         /*
@@ -1008,6 +1015,12 @@ void ProcessHeadTable(TrueTypeFont *ffile, int head_table_offset)
         throw POV_EXCEPTION(kFileDataErr, "Cannot read TrueType font.");
     }
 
+    /* All lengths in the font are divided by this */
+    if (fontHeader.unitsPerEm == 0)
+    {
+        throw POV_EXCEPTION(kFileDataErr, "TrueType font file does not say how large its glyphs are.");
+    }
+
     ffile->info->indexToLocFormat = fontHeader.indexToLocFormat;
     ffile->info->unitsPerEm = fontHeader.unitsPerEm;
 }
@@ -1109,7 +1122,8 @@ void ProcessKernTable(TrueTypeFont *ffile, int kern_table_offset)
     if (kern_table->nTables == 0)
         return;
 
-    kern_table->tables = new TTKernTable[kern_table->nTables];
+    /* NB: The parentheses clear the pointers in it. The destructor needs that if the font ends before we have read them all. */
+    kern_table->tables = new TTKernTable[kern_table->nTables]();
 
     for (i = 0; i < kern_table->nTables; i++)
     {
@@ -1248,7 +1262,7 @@ void ProcessHmtxTable (TrueTypeFont *ffile, int hmtx_table_offset)
      * guaranteed to be at least one longHorMetric entry in this table to
      * set the advanceWidth for the subsequent lsb entries.
      */
-    for (i=0, metric=ffile->info->hmtx_table; i < ffile->info->numberOfHMetrics; i++,metric++)
+    for (i=0, metric=ffile->info->hmtx_table; (i < ffile->info->numberOfHMetrics) && (i < ffile->info->numGlyphs); i++,metric++)
     {
         lastAW = metric->advanceWidth = READUFWORD(*ffile->file);
         metric->lsb = READFWORD(*ffile->file);
@@ -1789,10 +1803,10 @@ bool ProcessFormat6Glyph(TrueTypeFont *ffile, GlyphIndex& glyphIndex, POV_UINT32
 ******************************************************************************/
 GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
 {
-    GlyphOutline *ttglyph;
     GlyphPtr glyph;
 
-    ttglyph = ExtractGlyphOutline(ffile, glyph_index, c);
+    int parts = 0;
+    const std::unique_ptr<GlyphOutline> ttglyph = ExtractGlyphOutline(ffile, glyph_index, c, 0, parts);
     POV_SHAPE_ASSERT(ttglyph != nullptr);
 
     /*
@@ -1800,13 +1814,9 @@ GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
      * easily processed format
      */
 
-    glyph = ConvertOutlineToGlyph(ffile, ttglyph);
+    glyph = ConvertOutlineToGlyph(ffile, ttglyph.get());
     glyph->glyph_index = glyph_index;
     glyph->myMetrics = ttglyph->myMetrics;
-
-    /* Free up outline information */
-
-    delete ttglyph;
 
 #ifdef TTF_DEBUG3
     int i, j;
@@ -1911,17 +1921,23 @@ GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
 *   -
 *
 ******************************************************************************/
-GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
+std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c, int depth, int& parts)
 {
     int i;
     USHORT n;
     SHORT nc;
-    GlyphOutline *ttglyph;
 
     if (glyph_index >= ffile->info->numGlyphs)
         throw POV_EXCEPTION(kFileDataErr, "TrueType font file refers to a glyph that it does not contain.");
 
-    ttglyph = new GlyphOutline;
+    /*
+     * In a damaged font a glyph can be a part of itself, directly or by way of others, or have parts of parts in such numbers that we
+     * would never come to the end of them.
+     */
+    if ((depth > kMaxGlyphDepth) || (++parts > kMaxGlyphParts))
+        throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph that has too many parts, or is a part of itself.");
+
+    std::unique_ptr<GlyphOutline> ttglyph(new GlyphOutline);
     ttglyph->myMetrics = glyph_index;
 
     /*
@@ -1965,6 +1981,10 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
         for (i = 0; i < nc; i++)
         {
             ttglyph->endPoints[i] = READUSHORT(*ffile->file);
+
+            /* They must not fall, and the number of points, which is one more than the last of them, has to fit into 16 bits, too */
+            if ((ttglyph->endPoints[i] == UNSIGNED16_MAX) || ((i > 0) && (ttglyph->endPoints[i] < ttglyph->endPoints[i - 1])))
+                throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph with a damaged outline.");
 #ifdef TTF_DEBUG
             Debug_Info("endPoints[%d]=%d\n", i, ttglyph->endPoints[i]);
 #endif
@@ -2117,7 +2137,6 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
 
         do
         {
-            GlyphOutline *sub_ttglyph;
             unsigned int sub_glyph_index;
             int   current_pos;
             SHORT arg1, arg2;
@@ -2234,7 +2253,7 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
             }
 
             current_pos = ffile->file->tellg ();
-            sub_ttglyph = ExtractGlyphOutline(ffile, sub_glyph_index, c);
+            const std::unique_ptr<GlyphOutline> sub_ttglyph = ExtractGlyphOutline(ffile, sub_glyph_index, c, depth + 1, parts);
             ffile->file->seekg (current_pos);
 
             if ((nc2 = sub_ttglyph->header.numContours) == 0)
@@ -2245,6 +2264,10 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
             POV_SHAPE_ASSERT((n == ttglyph->x.size()) && (n == ttglyph->y.size()));
             n2 = sub_ttglyph->flags.size();
             POV_SHAPE_ASSERT((n2 == sub_ttglyph->x.size()) && (n2 == sub_ttglyph->y.size()));
+
+            /* All parts together have to keep to the limits of a single glyph */
+            if ((int(n) + int(n2) > int(UNSIGNED16_MAX)) || (int(nc) + int(nc2) > SIGNED16_MAX))
+                throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph with too many points.");
 
             ttglyph->endPoints.resize(nc + nc2);
             ttglyph->flags.resize(n + n2);
@@ -2281,9 +2304,9 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
                 Debug_Info("y[%d]=%lf\n", i+n, ttglyph->y[i+n]);
 #endif
 
-                /* NB: The header is in font units */
-                const SHORT xUnits = SHORT(floor(ttglyph->x[i + n] * ffile->info->unitsPerEm + 0.5));
-                const SHORT yUnits = SHORT(floor(ttglyph->y[i + n] * ffile->info->unitsPerEm + 0.5));
+                /* NB: The header is in font units. An offset can lead out of their range. */
+                const SHORT xUnits = SHORT(clip(floor(ttglyph->x[i + n] * ffile->info->unitsPerEm + 0.5), DBL(SIGNED16_MIN), DBL(SIGNED16_MAX)));
+                const SHORT yUnits = SHORT(clip(floor(ttglyph->y[i + n] * ffile->info->unitsPerEm + 0.5), DBL(SIGNED16_MIN), DBL(SIGNED16_MAX)));
 
                 if (xUnits < ttglyph->header.xMin)
                     ttglyph->header.xMin = xUnits;
@@ -2297,10 +2320,6 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
                 if (yUnits > ttglyph->header.yMax)
                     ttglyph->header.yMax = yUnits;
             }
-
-            /* Free up the sub glyph outline information */
-
-            delete sub_ttglyph;
         } while (flags & MORE_COMPONENTS);
     }
 
@@ -2377,15 +2396,36 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
 
         /* Copy the coordinate information into the glyph */
 
-        glyph->contours[i].x.reserve(j + 1);
-        glyph->contours[i].y.reserve(j + 1);
-        glyph->contours[i].flags.reserve(j + 1);
-        glyph->contours[i].x.assign(ttglyph->x.cbegin() + last_j, ttglyph->x.cbegin() + last_j + j);
-        glyph->contours[i].y.assign(ttglyph->y.cbegin() + last_j, ttglyph->y.cbegin() + last_j + j);
-        glyph->contours[i].flags.assign(ttglyph->flags.cbegin() + last_j, ttglyph->flags.cbegin() + last_j + j);
-        glyph->contours[i].x.push_back(ttglyph->x[last_j]);
-        glyph->contours[i].y.push_back(ttglyph->y[last_j]);
-        glyph->contours[i].flags.push_back(ttglyph->flags[last_j]);
+        std::vector<DBL>& x = glyph->contours[i].x;
+        std::vector<DBL>& y = glyph->contours[i].y;
+        std::vector<BYTE>& contourFlags = glyph->contours[i].flags;
+
+        x.reserve(j + 2);
+        y.reserve(j + 2);
+        contourFlags.reserve(j + 2);
+        x.assign(ttglyph->x.cbegin() + last_j, ttglyph->x.cbegin() + last_j + j);
+        y.assign(ttglyph->y.cbegin() + last_j, ttglyph->y.cbegin() + last_j + j);
+        contourFlags.assign(ttglyph->flags.cbegin() + last_j, ttglyph->flags.cbegin() + last_j + j);
+
+        // Inside_Glyph() and GlyphIntersect() rely on a contour that starts on the curve. The font may start it with a point that
+        // only shapes a curve. Then we start with the last point, or if that is of the same kind, halfway between the two.
+        if (!contourFlags.empty() && !(contourFlags.front() & ONCURVE))
+        {
+            if (contourFlags.back() & ONCURVE)
+            {
+                std::rotate(x.begin(), x.end() - 1, x.end());
+                std::rotate(y.begin(), y.end() - 1, y.end());
+                std::rotate(contourFlags.begin(), contourFlags.end() - 1, contourFlags.end());
+            }
+            else
+            {
+                const DBL startX = 0.5 * (x.front() + x.back());
+                const DBL startY = 0.5 * (y.front() + y.back());
+                x.insert(x.begin(), startX);
+                y.insert(y.begin(), startY);
+                contourFlags.insert(contourFlags.begin(), ONCURVE);
+            }
+        }
 
         /* Figure out if this is an inside or outside contour */
 
@@ -2393,7 +2433,14 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
 
         /* Plug in the reset of the contour components into the glyph */
 
-        glyph->contours[i].count = j;
+        glyph->contours[i].count = USHORT(x.size());
+
+        // The first point once more, to close the contour. (There may be none in a damaged font.)
+        const DBL closingX = x.empty() ? 0.0 : x.front();
+        const DBL closingY = y.empty() ? 0.0 : y.front();
+        x.push_back(closingX);
+        y.push_back(closingY);
+        contourFlags.push_back(ONCURVE);
 
         /*
          * Set last_j to point to the beginning of the next contour's coordinate
@@ -2430,20 +2477,43 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
     return glyph;
 }
 
+/// Finds the place where a curve crosses a line in a certain direction.
+///
+/// The curve is given by its height above the line: a * t * t + b * t + c, for t from 0 to 1. That there is such a crossing is for the caller to
+/// find out. Then the result is good even at the ends of the curve, where rounding could have put it outside.
+///
+/// @param  up  Whether the curve comes from below.
+/// @return     The value of t.
+static double CrossingOnCurve(double a, double b, double c, bool up)
+{
+    const double root = sqrt(std::max(0.0, b * b - 4.0 * a * c));
+    const double slope = (up ? root : -root);   // that of the curve at the crossing
+
+    // There are two ways to write the solution. We must not subtract two numbers that are nearly the same: a curve that is an even slope
+    // has a == 0, but often for rounding only, and nothing would be left of the crossing we want.
+    if (b * slope > 0.0)
+        return clip(-2.0 * c / (b + slope), 0.0, 1.0);
+    else if (a != 0.0)
+        return clip((slope - b) / (2.0 * a), 0.0, 1.0);
+    else
+        return 0.0;
+}
+
 /* Test to see if "point" is inside the splined polygon "points". */
 bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 {
-    int i, j, k, n, n1, crossings;
+    int i, j, n, n1;
+    int winding;    // how often the outlines go round the point; those in the other direction count as negative
     int qi, ri, qj, rj;
     Contour *contour;
-    double xt[3], yt[3], roots[2];
+    double xt[3], yt[3];
     DBL *xv, *yv;
     double x0, x1, x2, t;
     double y0, y1, y2;
     double m, b, xc;
     BYTE *fv;
 
-    crossings = 0;
+    winding = 0;
 
     n = glyph->header.numContours;
 
@@ -2492,7 +2562,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 
                 if (ri & rj)
                 {
-                    crossings++;
+                    winding += (y0 < y) ? 1 : -1;
                     goto end_line_test;
                 }
 
@@ -2504,7 +2574,7 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 
                 if ((b / m) < EPSILON)
                 {
-                    crossings++;
+                    winding += (y0 < y) ? 1 : -1;
                 }
 
             end_line_test:
@@ -2513,87 +2583,60 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
             }
             else
             {
-                if (j == n1)
-                {
-                    x2 = xv[0];
-                    y2 = yv[0];
-                }
-                else
-                {
-                    x2 = xv[j + 1];
-                    y2 = yv[j + 1];
+                /* (There is always a next point: the last one is the first one again, and lies on the curve.) */
+                x2 = xv[j + 1];
+                y2 = yv[j + 1];
 
-                    if (!(fv[j + 1] & ONCURVE))
-                    {
-                        /*
-                         * Parabola with far end floating - readjust the far end so that it
-                         * is on the curve.
-                         */
+                if (!(fv[j + 1] & ONCURVE))
+                {
+                    /*
+                     * Parabola with far end floating - readjust the far end so that it
+                     * is on the curve.
+                     */
 
-                        x2 = 0.5 * (x1 + x2);
-                        y2 = 0.5 * (y1 + y2);
-                    }
+                    x2 = 0.5 * (x1 + x2);
+                    y2 = 0.5 * (y1 + y2);
                 }
 
-                /* only test crossing when y is in the range */
-                /* this should also help saving some computations */
-                if (((y0 < y) && (y1 < y) && (y2 < y)) ||
-                    ((y0 > y) && (y1 > y) && (y2 > y)))
-                    goto end_curve_test;
+                /*
+                 * If its ends are on different sides of our height, the curve crosses it once, otherwise twice or not at all. We must not leave
+                 * it to the solution of the equation whether there is a crossing: at the end of a curve it can be lost by rounding, or be found
+                 * for the next one, too. The ends are the same numbers for both, so this way each crossing counts once, as it does for lines.
+                 */
+                const bool below0 = (y0 < y);
+                const bool below1 = (y1 < y);
+                const bool below2 = (y2 < y);
 
-                yt[0] = y0 - 2.0 * y1 + y2;
-                yt[1] = 2.0 * (y1 - y0);
-                yt[2] = y0 - y;
-
-                k = solve_quad(yt, roots, 0.0, 1.0);
-
-                for (ri = 0; ri < k;) {
-                    if (roots[ri] <= EPSILON) {
-                        /* if y actually is not in range, discard the root */
-                        if (((y <= y0) && (y < y1)) || ((y >= y0) && (y > y1))) {
-                            k--;
-                            if (k > ri)
-                                roots[ri] = roots[ri+1];
-                            continue;
-                        }
-                    }
-                    else if (roots[ri] >= (1.0 - EPSILON)) {
-                        /* if y actually is not in range, discard the root */
-                        if (((y < y2) && (y < y1)) || ((y > y2) && (y > y1))) {
-                            k--;
-                            if (k > ri)
-                                roots[ri] = roots[ri+1];
-                            continue;
-                        }
-                    }
-
-                    ri++;
-                }
-
-                if (k > 0)
+                if ((below0 != below2) || (below0 != below1))
                 {
+                    yt[0] = y0 - 2.0 * y1 + y2;
+                    yt[1] = 2.0 * (y1 - y0);
+                    yt[2] = y0 - y;
+
+                    const bool twice = (below0 == below2) && (yt[1] * yt[1] - 4.0 * yt[0] * yt[2] > 0.0);
+
                     xt[0] = x0 - 2.0 * x1 + x2;
                     xt[1] = 2.0 * (x1 - x0);
                     xt[2] = x0;
 
-                    t = roots[0];
-
-                    xc = (xt[0] * t + xt[1]) * t + xt[2];
-
-                    if (xc > x)
-                        crossings++;
-
-                    if (k > 1)
+                    if ((below0 != below2) || twice)
                     {
-                        t = roots[1];
+                        t = CrossingOnCurve(yt[0], yt[1], yt[2], below0);
                         xc = (xt[0] * t + xt[1]) * t + xt[2];
 
                         if (xc > x)
-                            crossings++;
+                            winding += below0 ? 1 : -1;
+                    }
+
+                    if (twice)
+                    {
+                        t = CrossingOnCurve(yt[0], yt[1], yt[2], !below0);
+                        xc = (xt[0] * t + xt[1]) * t + xt[2];
+
+                        if (xc > x)
+                            winding += below0 ? -1 : 1;
                     }
                 }
-
-end_curve_test:
 
                 x0 = x2;
 
@@ -2602,67 +2645,9 @@ end_curve_test:
         }
     }
 
-    return ((crossings & 1) != 0);
+    return (winding != 0);
 }
 
-
-int TrueType::solve_quad(double *x, double *y, double mindist, DBL maxdist) const
-{
-    double d, t, a, b, c, q;
-
-    a = x[0];
-    b = -x[1];
-    c = x[2];
-
-    if (fabs(a) < COEFF_LIMIT)
-    {
-        if (fabs(b) < COEFF_LIMIT)
-            return 0;
-
-        q = c / b;
-
-        if (q >= mindist && q <= maxdist)
-        {
-            y[0] = q;
-            return 1;
-        }
-        else
-            return 0;
-    }
-
-    d = b * b - 4.0 * a * c;
-
-    if (d < EPSILON)
-        return 0;
-
-    d = sqrt(d);
-    t = 2.0 * a;
-    q = (b + d) / t;
-
-    if (q >= mindist && q <= maxdist)
-    {
-        y[0] = q;
-        q = (b - d) / t;
-
-        if (q >= mindist && q <= maxdist)
-        {
-            y[1] = q;
-            return 2;
-        }
-
-        return 1;
-    }
-
-    q = (b - d) / t;
-
-    if (q >= mindist && q <= maxdist)
-    {
-        y[0] = q;
-        return 1;
-    }
-
-    return 0;
-}
 
 /*
  * Returns the distance to z = 0 in t0, and the distance to z = 1 in t1.
@@ -2701,6 +2686,84 @@ void TrueType::GetZeroOneHits(const GlyphStruct* glyph, const Vector3d& P, const
     if (Inside_Glyph(x0, y0, glyph))
         *t1 = t;
 }
+
+/// A place where a ray, seen from the front of a letter, crosses one of the letter's outlines.
+struct OutlineCrossing
+{
+    DBL  depth;             ///< Where it is on the ray.
+    DBL  normalX, normalY;  ///< The normal of the outline there, of any length.
+    int  turn;              ///< 1 if the outline crosses the ray from one side, -1 if from the other.
+    bool isWall;            ///< Whether the outside of the letter is on one side of it.
+};
+
+/// All such places on a ray. They are few, so that memory is hardly ever needed for them.
+class OutlineCrossings
+{
+    public:
+
+        OutlineCrossings() : mCount(0) {}
+
+        int Count() const { return mCount; }
+        const OutlineCrossing& operator[](int i) const { return Data()[i]; }
+
+        void Add(DBL depth, DBL normalX, DBL normalY, int turn)
+        {
+            const OutlineCrossing crossing = { depth, normalX, normalY, turn, true };
+
+            if (mCount < kFew)
+                mFew[mCount] = crossing;
+            else
+            {
+                if (mCount == kFew)
+                    mMany.assign(mFew, mFew + kFew);
+                mMany.push_back(crossing);
+            }
+            mCount++;
+        }
+
+        /// Puts them in the order of the ray, and finds out which of them are walls.
+        void Sort()
+        {
+            OutlineCrossing *const crossings = (mCount > kFew) ? mMany.data() : mFew;
+            int winding = 0;    // that of the places on the ray up to the crossing; it is 0 again after the last one, as each outline is closed
+
+            if (mCount < 3)
+                return;
+
+            std::sort(crossings, crossings + mCount, [](const OutlineCrossing& a, const OutlineCrossing& b) { return a.depth < b.depth; });
+
+            for (int i = 0; i < mCount; i++)
+            {
+                // Where two parts of a letter touch, the ray leaves one and enters the other at the same place, and only rounding says which
+                // comes first. We enter first, as there is nothing between them.
+                if (crossings[i].turn * winding < 0)
+                {
+                    for (int j = i + 1; (j < mCount) && (crossings[j].depth - crossings[i].depth < TTF_Tolerance); j++)
+                    {
+                        if (crossings[j].turn != crossings[i].turn)
+                        {
+                            std::swap(crossings[i], crossings[j]);
+                            break;
+                        }
+                    }
+                }
+
+                const int before = winding;
+                winding += crossings[i].turn;
+                crossings[i].isWall = (before == 0) || (winding == 0);
+            }
+        }
+
+    private:
+
+        static const int kFew = 32;
+
+        OutlineCrossing              mFew[kFew];
+        std::vector<OutlineCrossing> mMany;     ///< All of them, if there are more than @ref kFew.
+        int                          mCount;
+
+        const OutlineCrossing *Data() const { return (mCount > kFew) ? mMany.data() : mFew; }
+};
 
 /*
  * Solving for a linear sweep of a non-linear curve can be performed by
@@ -2748,16 +2811,18 @@ void TrueType::GetZeroOneHits(const GlyphStruct* glyph, const Vector3d& P, const
 bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphStruct* glyph, DBL glyph_depth, const BasicRay& ray, IStack& Depth_Stack, TraceThreadData *Thread)
 {
     Contour *contour;
-    int i, j, k, l, n, m;
+    int i, j, n, m;
     bool Flag = false;
     Vector3d N, IPoint;
     DBL Depth;
     double x0, x1, y0, y1, x2, y2, t, t0, t1, z;
     double xt0, xt1, xt2, yt0, yt1, yt2;
-    double a, b, c, d0, d1, C[3], S[2];
+    double d0, d1, C[3];
+    double side0, side1, side2, sideStart;
     DBL *xv, *yv;
     BYTE *fv;
     int dirflag = 0;
+    OutlineCrossings crossings;
 
     /*
      * First thing to do is to get any hits at z = 0 and z = 1 (which are the
@@ -2823,9 +2888,11 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
      * walls
      */
 
-    a = D[Y];
-    b = -D[X];
-    c = (P[Y] * D[X] - P[X] * D[Y]);
+    /*
+     * As in Inside_Glyph(), the ray crosses a line if the ends are on different sides of the ray, and a curve twice or not at all if they are on
+     * the same side. How far a point is to one side is worked out once only for each point where two pieces of an outline meet, so that they
+     * always agree about it.
+     */
 
     n = glyph->header.numContours;
 
@@ -2837,6 +2904,8 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
         x0 = xv[0];
         y0 = yv[0];
         m = contour->count;
+        sideStart = D[Y] * (x0 - P[X]) - D[X] * (y0 - P[Y]);
+        side0 = sideStart;
 
         for (j = 1; j <= m; j++)
         {
@@ -2849,67 +2918,43 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
                 d0 = (x1 - x0);
                 d1 = (y1 - y0);
 
-                t0 = d1 * D[X] - d0 * D[Y];
+                side1 = (j == m) ? sideStart : D[Y] * (x1 - P[X]) - D[X] * (y1 - P[Y]);
 
-                if (fabs(t0) < EPSILON)
-                    /* No possible intersection */
-                    goto end_line_test;
-
-                t = (D[X] * (P[Y] - y0) - D[Y] * (P[X] - x0)) / t0;
-
-                if (t < 0.0 || t > 1.0)
-                    goto end_line_test;
-
-                if (dirflag)
-                    t = ((x0 + t * d0) - P[X]) / D[X];
-                else
-                    t = ((y0 + t * d1) - P[Y]) / D[Y];
-
-                z = P[Z] + t * D[Z];
-
-                Depth = t /* / len */;
-
-                if (z >= 0 && z <= glyph_depth && Depth > TTF_Tolerance)
+                if ((side0 < 0.0) != (side1 < 0.0))
                 {
-                    IPoint = ray.Evaluate(Depth);
+                    t = side0 / (side0 - side1);
 
-                    if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
-                    {
-                        N = Vector3d(-d1, d0, 0.0);
-                        MTransNormal(N, N, Trans);
-                        N.normalize();
-                        Depth_Stack->push(Intersection(Depth, IPoint, N, this));
-                        Flag = true;
-                    }
+                    if (dirflag)
+                        t = ((x0 + t * d0) - P[X]) / D[X];
+                    else
+                        t = ((y0 + t * d1) - P[Y]) / D[Y];
+
+                    crossings.Add(t, -d1, d0, (side0 < 0.0) ? 1 : -1);
                 }
-            end_line_test:
+
                 x0 = x1;
                 y0 = y1;
+                side0 = side1;
             }
             else
             {
-                if (j == m)
+                x2 = xv[j + 1];
+                y2 = yv[j + 1];
+
+                if (!(fv[j + 1] & ONCURVE))
                 {
-                    x2 = xv[0];
-                    y2 = yv[0];
+
+                    /*
+                     * Parabola with far end DBLing - readjust the far end so that it
+                     * is on the curve.  (In the correct place too.)
+                     */
+
+                    x2 = 0.5 * (x1 + x2);
+                    y2 = 0.5 * (y1 + y2);
                 }
-                else
-                {
-                    x2 = xv[j + 1];
-                    y2 = yv[j + 1];
 
-                    if (!(fv[j + 1] & ONCURVE))
-                    {
-
-                        /*
-                         * Parabola with far end DBLing - readjust the far end so that it
-                         * is on the curve.  (In the correct place too.)
-                         */
-
-                        x2 = 0.5 * (x1 + x2);
-                        y2 = 0.5 * (y1 + y2);
-                    }
-                }
+                side1 = D[Y] * (x1 - P[X]) - D[X] * (y1 - P[Y]);
+                side2 = (j + 1 == m) ? sideStart : D[Y] * (x2 - P[X]) - D[X] * (y2 - P[Y]);
 
                 /* Make the interpolating quadrics */
 
@@ -2920,45 +2965,66 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
                 yt1 = 2.0 * (y1 - y0);
                 yt0 = y0;
 
-                C[0] = a * xt2 + b * yt2;
-                C[1] = a * xt1 + b * yt1;
-                C[2] = a * xt0 + b * yt0 + c;
+                C[0] = D[Y] * xt2 - D[X] * yt2;
+                C[1] = D[Y] * xt1 - D[X] * yt1;
+                C[2] = side0;
 
-                k = solve_quad(C, S, 0.0, 1.0);
+                const bool below = (side0 < 0.0);
+                const bool once = (below != (side2 < 0.0));
+                const bool twice = !once && (below != (side1 < 0.0)) && (C[1] * C[1] - 4.0 * C[0] * C[2] > 0.0);
 
-                for (l = 0; l < k; l++)
+                for (int crossing = 0; crossing < (once ? 1 : twice ? 2 : 0); crossing++)
                 {
+                    const bool up = (below == (crossing == 0));
+                    const double at = CrossingOnCurve(C[0], C[1], C[2], up);
+
                     if (dirflag)
-                        t = ((S[l] * S[l] * xt2 + S[l] * xt1 + xt0) - P[X]) / D[X];
+                        t = ((at * at * xt2 + at * xt1 + xt0) - P[X]) / D[X];
                     else
-                        t = ((S[l] * S[l] * yt2 + S[l] * yt1 + yt0) - P[Y]) / D[Y];
+                        t = ((at * at * yt2 + at * yt1 + yt0) - P[Y]) / D[Y];
 
-                    /*
-                     * If the intersection with this wall is between 0 and glyph_depth
-                     * along the z-axis, then it is a valid hit.
-                     */
-
-                    z = P[Z] + t * D[Z];
-
-                    Depth = t /* / len */;
-
-                    if (z >= 0 && z <= glyph_depth && Depth > TTF_Tolerance)
-                    {
-                        IPoint = ray.Evaluate(Depth);
-
-                        if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
-                        {
-                            N = Vector3d(-2.0 * yt2 * S[l] - yt1, 2.0 * xt2 * S[l] + xt1, 0.0);
-                            MTransNormal(N, N, Trans);
-                            N.normalize();
-                            Depth_Stack->push(Intersection(Depth, IPoint, N, this));
-                            Flag = true;
-                        }
-                    }
+                    crossings.Add(t, -2.0 * yt2 * at - yt1, 2.0 * xt2 * at + xt1, up ? 1 : -1);
                 }
 
                 x0 = x2;
                 y0 = y2;
+                side0 = side2;
+            }
+        }
+    }
+
+    /*
+     * Of these, only those are walls that have the outside of the letter on one side. If outlines overlap, there are others within.
+     */
+
+    crossings.Sort();
+
+    for (i = 0; i < crossings.Count(); i++)
+    {
+        const OutlineCrossing& crossing = crossings[i];
+
+        if (!crossing.isWall)
+            continue;
+
+        /*
+         * If the intersection with this wall is between 0 and glyph_depth
+         * along the z-axis, then it is a valid hit.
+         */
+
+        Depth = crossing.depth;
+        z = P[Z] + Depth * D[Z];
+
+        if (z >= 0 && z <= glyph_depth && Depth > TTF_Tolerance)
+        {
+            IPoint = ray.Evaluate(Depth);
+
+            if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
+            {
+                N = Vector3d(crossing.normalX, crossing.normalY, 0.0);
+                MTransNormal(N, N, Trans);
+                N.normalize();
+                Depth_Stack->push(Intersection(Depth, IPoint, N, this));
+                Flag = true;
             }
         }
     }
@@ -3140,7 +3206,16 @@ TrueTypeFont::TrueTypeFont(const UCS2String& fn, const std::shared_ptr<IStream>&
     legacyCharset(scs),
     info(nullptr)
 {
-    ProcessFontFile(this);
+    /* If this fails, there is no object yet, and so its destructor is not called */
+    try
+    {
+        ProcessFontFile(this);
+    }
+    catch (...)
+    {
+        delete info;
+        throw;
+    }
 }
 
 TrueTypeFont::~TrueTypeFont()
