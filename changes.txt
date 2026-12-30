@@ -1175,6 +1175,10 @@ Miscellaneous:
 
   - A mesh clipped by another mesh no longer loses its triangles.
 
+  - A mesh without `inside_vector` no longer vanishes, in part or altogether,
+    in a union that is clipped so that the front of the mesh is cut away. It
+    did in v3.7 as well.
+
   - A ray that passes through very many transparent surfaces with the same
     medium on both sides no longer crashes POV-Ray: after 512 such surfaces it
     ends as a ray does at `max_trace_level`.
