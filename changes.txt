@@ -313,6 +313,12 @@ Changed Behaviour
     command line, the last value is now used, as documented. It used to be the
     first.
 
+  - PNG files are labelled as sRGB again when `File_Gamma` is not given, as in
+    v3.7.0. Versions 3.7.1 and 3.8 gave them a gamma of 2.2 only. The pixels
+    in the file are the same as before. Programs that follow the label,
+    POV-Ray among them, now read just the colours that were rendered; before,
+    they were slightly off, mostly in dark areas.
+
 
 New Features
 ------------
