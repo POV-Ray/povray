@@ -797,6 +797,34 @@ BOOST_AUTO_TEST_CASE( IsosurfaceMissedByTheSameRayAsAnother )
                         "a copy of one that the ray missed: expected at " << depth << ", reported:" << List(ofTheCopy));
 }
 
+BOOST_AUTO_TEST_CASE( IsosurfaceNextToARayThatMissesIt )
+{
+    // An isosurface is done sooner with a ray that is close to the last one that missed it. How close that has to be depends on the
+    // lowest value that the function can have anywhere on that last ray, and not only at the points where it was evaluated: a ray
+    // that passes a ball need not be looked at right beside the ball.
+    World world;
+    Shape ball(MakeIsosurface(DistanceFromUnitSphere, 3.0, 1));
+    int wrong = 0;
+    std::string example;
+    for (double start : { -4.0, -2.5, -1.0 })
+    {
+        for (double missing = 1.05; missing < 2.95; missing += 0.05)
+        {
+            for (double hitting = 0.05; hitting < 0.98; hitting += 0.05)
+            {
+                BOOST_CHECK(ReportedDepths(*ball, Vector3d(missing, 0.0, start), Vector3d(0.0, 0.0, 1.0), *world.thread).empty());
+                const std::vector<double> depths = ReportedDepths(*ball, Vector3d(hitting, 0.0, start), Vector3d(0.0, 0.0, 1.0), *world.thread);
+                if (std::fabs(FirstBeyond(SMALL_TOLERANCE, depths) - (-start - std::sqrt(1.0 - hitting * hitting))) > 1e-4)
+                {
+                    wrong++;
+                    example = "at x = " + std::to_string(hitting) + " after one at x = " + std::to_string(missing);
+                }
+            }
+        }
+    }
+    BOOST_CHECK_MESSAGE(wrong == 0, wrong << " rays miss the ball because another one did before, the last of them " << example);
+}
+
 BOOST_AUTO_TEST_CASE( ParametricSurface )
 {
     for (double ballRadius : { 0.0, 1.5 })
