@@ -1572,6 +1572,29 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                 }
         }
 
+        BOOST_AUTO_TEST_CASE( LargeBlocks )
+        {
+            // The OpenEXR library cannot handle a tile, a row of tiles or a block of rows of 2 gigabytes and more.
+            std::string message;
+
+            // a row of tiles of 64 by 67108865 pixels, which is 2^32 + 64
+            const Indices wide = { std::string(64, '1'), std::string(64, '2') };
+            BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(wide, kColours).Tiles(1, 32).Make()), Expected(wide, kColours));
+            BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(wide, kColours).Tiles(1, 67108865).Make(), &message), "error");
+            BOOST_CHECK_NE(message.find("blocks of pixels are too large"), std::string::npos);
+
+            // Rows of 1048577 pixels with 1024 values of 4 bytes, which is 2^32 + 4096 bytes. (The limit has the header tested before the library
+            // takes memory for a row.)
+            Bytes channels;
+            for (unsigned i = 0; i < 1024; ++i)
+                channels += "c" + std::to_string(i) + Byte(0) + ExrFile::Channel(2);
+            ReadOptions options;
+            options.maxPixels = 2000000;
+            BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(kRows, kColours).ClaimSize(1048577, 1).Add(ExrFile::Attribute("channels", "chlist", channels + Byte(0))).Make(),
+                                   &message, options), "error");
+            BOOST_CHECK_NE(message.find("blocks of pixels are too large"), std::string::npos);
+        }
+
         BOOST_AUTO_TEST_CASE( LargerThanAllowed )
         {
             // The limit for the number of pixels applies to a tile, and to a row of whole tiles, too. A file can claim any size, which must not
