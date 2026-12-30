@@ -184,6 +184,7 @@ Image *Read (IStream *file, const ImageReadOptions& options, bool IsPOTFile)
                 height = (int) buffer[6] | ((int) buffer[7] << 8);
                 if ((width == 0) || (height == 0))
                     throw POV_EXCEPTION(kFileDataErr, "Invalid GIF file (image has no pixels)");
+                options.CheckSize(width, height);
                 image = Image::Create (width, height, ImageDataType::Colour_Map, colormap) ;
                 // [CLi] GIF only uses full opacity or full transparency, so premultiplied vs. non-premultiplied alpha is not an issue
 

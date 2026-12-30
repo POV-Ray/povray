@@ -47,6 +47,9 @@
 
 // Other 3rd party header files
 #include <ImfRgbaFile.h>
+#include <ImfHeader.h>
+#include <ImfTileDescription.h>
+#include <ImfVersion.h>
 #include <ImfStringAttribute.h>
 #include <ImfMatrixAttribute.h>
 #include <ImfArray.h>
@@ -158,6 +161,53 @@ class POV_EXR_IStream final : public Imf::IStream
 * Implementation
 ******************************************************************************/
 
+/// Tests what the header of a file asks for.
+static void CheckHeader(const Header& header, const ImageReadOptions& options)
+{
+    const Box2i& dw = header.dataWindow();
+    const POV_LONG width  = static_cast<POV_LONG>(dw.max.x) - dw.min.x + 1;
+    const POV_LONG height = static_cast<POV_LONG>(dw.max.y) - dw.min.y + 1;
+
+    if ((width < 1) || (height < 1))
+        throw POV_EXCEPTION(kFileDataErr, "Invalid EXR file (image has no pixels)");
+    options.CheckSize(width, height);
+
+    if (header.hasTileDescription())
+    {
+        const TileDescription& tile = header.tileDescription();
+
+        // the library takes memory for a whole tile, and for a row of whole tiles, even if the image is smaller
+        options.CheckSize(tile.xSize, tile.ySize);
+        options.CheckSize(width, tile.ySize);
+    }
+}
+
+/// Tests what the headers of a file ask for, before the library opens the file.
+///
+/// Opening it takes memory for each row of the image and for each tile, so that a test of the opened file would come
+/// too late.
+static void CheckHeaders(Imf::IStream& is, const ImageReadOptions& options)
+{
+#if (OPENEXR_VERSION_MAJOR >= 2) // before, the library had no function to read a header by itself
+    char start[8]; // a number that all such files begin with, which the library tests when it opens the file, and the version
+
+    is.read(start, sizeof(start));
+    int version = (unsigned char)(start[4]) | ((unsigned char)(start[5]) << 8) | ((unsigned char)(start[6]) << 16);
+
+    do
+    {
+        Header header;
+        header.readFrom(is, version);
+        if (header.readsNothing())
+            break; // the end of the headers of a file with several images
+        CheckHeader(header, options);
+    }
+    while (isMultiPart(version));
+
+    is.seekg(0);
+#endif
+}
+
 Image *Read(IStream *file, const ImageReadOptions& options)
 {
     unsigned int width;
@@ -185,7 +235,12 @@ Image *Read(IStream *file, const ImageReadOptions& options)
     POV_EXR_IStream is(*file);
     try
     {
+        if (options.maxPixels != 0)
+            CheckHeaders(is, options);
+
         RgbaInputFile rif(is);
+        CheckHeader(rif.header(), options);
+
         Array2D<Rgba> pixels;
         Box2i dw = rif.dataWindow();
         ImageDataType imagetype = options.itype;

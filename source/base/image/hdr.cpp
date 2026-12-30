@@ -224,6 +224,7 @@ Image *Read(IStream *file, const ImageReadOptions& options)
 
     if((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (image has no pixels)");
+    options.CheckSize(width, height);
 
     if(orientation.byColumns)
         image.reset(Image::Create(height, width, imagetype));

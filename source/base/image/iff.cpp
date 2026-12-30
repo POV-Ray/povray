@@ -168,6 +168,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
             case BMHD:
                 width = read_word(file);
                 height = read_word(file);
+                options.CheckSize(width, height);
                 read_word(file); /* x position ignored */
                 read_word(file); /* y position ignored */
                 nPlanes = read_byte(file);

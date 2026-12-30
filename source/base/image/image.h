@@ -109,10 +109,29 @@ struct ImageReadOptions final
     bool premultiplied;                 // whether to expect premultiplied ("associated") alpha or not ("straight alpha")
     mutable std::vector<std::string> warnings;
 
+    /// The largest image to read, in pixels, or `0` for no limit.
+    ///
+    /// A file can claim any size, however short it is, and a reader has to take the memory for the image before it can
+    /// know whether the file has the pixels. A program that reads files from anywhere can say here how much it is ready
+    /// to give; for a file that claims more, the reader fails with an error.
+    ///
+    /// For OpenEXR files the limit applies to the tiles as well, which can be larger than the image.
+    POV_ULONG maxPixels;
+
     ImageReadOptions() :
         itype(ImageDataType::Undefined),
-        gammaOverride(false), gammacorrect(false), premultipliedOverride(false), premultiplied(false)
+        gammaOverride(false), gammacorrect(false), premultipliedOverride(false), premultiplied(false),
+        maxPixels(0)
     {}
+
+    bool ExceedsLimit(POV_ULONG width, POV_ULONG height) const
+    {
+        return (maxPixels != 0) && (width != 0) && (height > maxPixels / width);
+    }
+
+    /// Fails with an error if an image of this size is larger than @ref maxPixels allows.
+    /// To be called by each reader when it knows the size, and before it takes memory for the image.
+    void CheckSize(POV_ULONG width, POV_ULONG height) const;
 };
 
 struct ImageWriteOptions final

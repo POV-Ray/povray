@@ -393,6 +393,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         imagetype = Image::GetImageDataType((is16BitData ? 16 : 8), (isMonochrome ? 1 : 3), false, gamma);
     if ((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid Netpbm (PBM/PGM/PPM) file (image has no pixels)");
+    options.CheckSize(width, height);
     image = Image::Create (width, height, imagetype) ;
     // NB: PGM files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
     image->TryDeferDecoding(gamma, maxImageVal); // try to have gamma adjustment being deferred until image evaluation.

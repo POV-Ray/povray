@@ -549,6 +549,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
     if ((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid targa file (image has no pixels)");
+    options.CheckSize(width, height);
 
     cmsizB = (cmsiz+7)/8;
     psizeB = (psize+7)/8;
