@@ -906,6 +906,11 @@ Miscellaneous:
     behind the render, for example to a slow network folder: the Pause was
     reported as failed, and the Resume was then refused.
 
+  - A Pause right at the start of a render, or just as one pass of it (of the
+    mosaic preview, the radiosity pretrace or the photons, for example) gave
+    way to the next, could go unheeded: POV-Ray said that it was paused, and
+    went on rendering.
+
   - Windows: a Pause or Resume asked for at the moment the render window of an
     animation's next frame was being made left the program not answering for
     three seconds, after which the request was dropped. It now takes effect at

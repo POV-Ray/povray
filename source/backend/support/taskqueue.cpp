@@ -58,7 +58,7 @@ namespace pov
 
 using boost::recursive_mutex;
 
-TaskQueue::TaskQueue() : failed(kNoError), closed(false)
+TaskQueue::TaskQueue() : failed(kNoError), closed(false), paused(false)
 {
 }
 
@@ -104,6 +104,7 @@ void TaskQueue::Pause()
 {
     recursive_mutex::scoped_lock lock(queueMutex);
 
+    paused = true;
     for(list<TaskEntry>::iterator i(activeTasks.begin()); i != activeTasks.end(); i++)
         i->GetTask()->Pause();
 }
@@ -112,6 +113,7 @@ void TaskQueue::Resume()
 {
     boost::recursive_mutex::scoped_lock lock(queueMutex);
 
+    paused = false;
     for(list<TaskEntry>::iterator i(activeTasks.begin()); i != activeTasks.end(); i++)
         i->GetTask()->Resume();
 }
@@ -120,12 +122,7 @@ bool TaskQueue::IsPaused()
 {
     boost::recursive_mutex::scoped_lock lock(queueMutex);
 
-    bool paused = false;
-
-    for(list<TaskEntry>::iterator i(activeTasks.begin()); i != activeTasks.end(); i++)
-        paused = paused || i->GetTask()->IsPaused();
-
-    return paused;
+    return paused && (IsDone() == false);
 }
 
 bool TaskQueue::IsRunning()
@@ -177,9 +174,7 @@ ThreadData *TaskQueue::AppendTask(Task *task)
     // them are already running, and a failure in between must not be forgotten: the queue would go on
     // with what is appended later and report the job as done.
 
-    queuedTasks.push(TaskEntry(shared_ptr<Task>(task)));
-
-    Notify();
+    Append(TaskEntry(shared_ptr<Task>(task)));
 
     return task->GetDataPtr();
 }
@@ -188,25 +183,31 @@ void TaskQueue::AppendSync()
 {
     boost::recursive_mutex::scoped_lock lock(queueMutex);
 
-    queuedTasks.push(TaskEntry::kSync);
-
-    Notify();
+    Append(TaskEntry::kSync);
 }
 
 void TaskQueue::AppendMessage(POVMS_Message& msg)
 {
     boost::recursive_mutex::scoped_lock lock(queueMutex);
 
-    queuedTasks.push(TaskEntry(msg));
-
-    Notify();
+    Append(TaskEntry(msg));
 }
 
 void TaskQueue::AppendFunction(const boost::function1<void, TaskQueue&>& fn)
 {
     boost::recursive_mutex::scoped_lock lock(queueMutex);
 
-    queuedTasks.push(TaskEntry(fn));
+    Append(TaskEntry(fn));
+}
+
+void TaskQueue::Append(const TaskEntry& entry)
+{
+    // A pause is over once nothing is left to do, because everything has been done or was dropped: what
+    // is queued then is a new job, which nobody has paused, and which nobody would resume.
+    if(IsDone() == true)
+        paused = false;
+
+    queuedTasks.push(entry);
 
     Notify();
 }
@@ -238,6 +239,10 @@ bool TaskQueue::Process()
 
     if(queuedTasks.empty() == false)
     {
+        // as for a sync that has to wait, the caller has to try again later
+        if(paused == true)
+            return false;
+
         switch(queuedTasks.front().GetEntryType())
         {
             case TaskEntry::kTask:
