@@ -140,7 +140,8 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
         IPoint = ray.Direction * TResult;
         IPoint += ray.Origin;
 
-        if (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread))
+        const bool Visible = (Clip.empty() || Point_In_Clip(IPoint, Clip, Thread));
+        if (Visible)
         {
             /*
               compute_param_normal( Par, UResult, VResult , &N);
@@ -151,10 +152,11 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
             Found = true;
         }
 
-        if (!MayBeIgnored(TResult))
+        if (Visible && CanStopAt(TResult))
             break;
 
-        // The caller may ignore an intersection this close to the start of the ray, and then needs the next one.
+        // The next one is needed as well if this one is clipped away, or if the surface is part of a CSG object. And the caller may
+        // ignore an intersection this close to the start of the ray.
         TResult = Find_Nearest(P, D, TResult, Depth2, TResult, uv, Thread);
     }
 

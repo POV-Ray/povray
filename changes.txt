@@ -569,6 +569,11 @@ Reported via GitHub:
     using a macro parameter whose array element has been undefined, even in
     `#undef`.
 
+  - #70 ("parametric with clipped_by or in intersection has holes"): only the
+    nearest wall of a `parametric` that a ray meets was looked at. If that was
+    clipped away, or taken away by another object in CSG, the walls behind it
+    were missing. They are there now, which can take more time.
+
 Miscellaneous:
 
   - Unix builds made with newer versions of GCC (seen with 11.2 and 15.2)
