@@ -1595,6 +1595,27 @@ BOOST_AUTO_TEST_CASE( LargeEllipsoid )
                     BOOST_CHECK_EQUAL(SeenFrom(ellipsoid, made, size, distance), "-0.97");
 }
 
+BOOST_AUTO_TEST_CASE( ThinCylindersAndCones )
+{
+    // In the space in which it is looked for, a cylinder is 1 unit long, however thin it is in the scene.
+    for (const char *shape : { "cylinder { 0, S * T * z, S }", "cone { 0, S, S * T * z, 0.9 * S }", "cylinder { 0, S * T * z, S open }" })
+        for (double thickness : { 1.0, 0.001, 0.00001 })
+            for (double distance : { 5.0, 150.0, 1000.0, 100000.0 })
+            {
+                std::ostringstream s;
+                s << "union { #declare T = " << thickness << "; " << shape << " sphere { 100 * S * x, S } }";
+                BOOST_TEST_CONTEXT(shape << " with T = " << thickness << ", seen from " << distance)
+                    BOOST_CHECK_EQUAL(SeenFrom(s.str(), 1.0, 1.0, distance), (std::string(shape).find("open") == std::string::npos) ? "0.00" : "nothing");
+            }
+
+    // Large ones have been seen from more than ten million units away before, and still have to.
+    for (double size : { 1000.0, 1000000.0 })
+    {
+        BOOST_CHECK_EQUAL(SeenFrom("cylinder { -S * y, S * y, S }", 1.0, size, 25.0), "-0.99");
+        BOOST_CHECK_EQUAL(SeenFrom("cone { -S * y, S, S * y, S / 2 }", 1.0, size, 25.0), "-0.69");
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
