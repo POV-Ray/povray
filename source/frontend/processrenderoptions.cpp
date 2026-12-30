@@ -890,19 +890,9 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
                 }
                 else
                 {
-                    if(POVMSUtil_GetInt(&cmdobj, kPOVAttrib_ReturnAction, &intval) == 0)
-                    {
-                        if(intval < 0)
-                        {
-                            chr = -intval;
-                            file->printf("%s=!%c\n", option->keyword, chr);
-                        }
-                        else
-                        {
-                            chr = intval;
-                            file->printf("%s=%c\n", option->keyword, chr);
-                        }
-                    }
+                    // (an upper-case letter stands for a negated result; an empty setting is kept as 0, and does nothing)
+                    if((POVMSUtil_GetInt(&cmdobj, kPOVAttrib_ReturnAction, &intval) == 0) && (intval > ' ') && (intval < 127))
+                        file->printf("%s=%s%c\n", option->keyword, isupper(intval) ? "-" : "", tolower(intval));
                 }
             }
             if(err == 0)

@@ -604,6 +604,12 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - `Create_Ini` wrote a negated return action of a shell-out, such as
+    `Pre_Scene_Return=-q`, without its sign, so that a render with the file
+    did the opposite. A return action without a value (`Pre_Frame_Return=`)
+    was written without the end of the line, and the setting that followed was
+    lost.
+
   - The Unix SDL preview window had several faults. A preview scaled down to
     fit the screen used counters that were never set up, and the picture was
     drawn and shown by two threads with no lock between them, which crashed

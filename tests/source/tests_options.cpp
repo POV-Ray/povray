@@ -44,6 +44,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -233,6 +234,22 @@ class Parsed
             result = std::make_shared<POVMS_Object>(obj); // takes ownership of obj
         }
 };
+
+/// What `Create_Ini` writes for the settings of an INI file.
+std::string Written(const std::string& content)
+{
+    RecordingOptions options;
+    options.iniFiles["test.ini"] = content;
+    POVMSObject obj;
+    BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+    BOOST_CHECK_EQUAL(options.ParseFile("test.ini", &obj), kNoErr);
+    OStringTextStream output;
+    BOOST_CHECK_EQUAL(options.WriteFile(&output, &obj), kNoErr);
+    POVMS_Object result(obj); // takes ownership of obj
+    std::string text = output.str();
+    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end()); // (some platforms end their lines with two characters)
+    return text;
+}
 
 } // end of anonymous namespace
 
@@ -430,6 +447,33 @@ BOOST_AUTO_TEST_SUITE( Options )
             }
         }
     }
+
+    //--------------------------------------------------------------------------
+    // The settings that `Create_Ini` writes are read again as the same settings.
+    BOOST_AUTO_TEST_SUITE( SettingsWritten )
+
+        BOOST_AUTO_TEST_CASE( ReturnActions )
+        {
+            for (const std::string event : { "Pre_Scene", "Pre_Frame", "Post_Scene", "Post_Frame", "User_Abort", "Fatal_Error" })
+            {
+                BOOST_TEST_CONTEXT( event )
+                {
+                    const std::string command = event + "_Command=prog \"a b\" %s\n";
+                    for (const std::string action : { "i", "s", "a", "q", "u", "f" })
+                    {
+                        const std::string plain = command + event + "_Return=" + action + "\n", negated = command + event + "_Return=-" + action + "\n";
+                        BOOST_CHECK_EQUAL(Written(plain), plain);
+                        BOOST_CHECK_EQUAL(Written(negated), negated);
+                        BOOST_CHECK_EQUAL(Written(command + event + "_Return=!" + action + "\n"), negated);
+                    }
+                    // an empty setting leaves nothing behind that could spoil the next line
+                    BOOST_CHECK_EQUAL(Written(command + event + "_Return=\nWidth=80\n"), command + "Width=80\n");
+                    BOOST_CHECK_EQUAL(Written(command), command);
+                }
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
 
     //--------------------------------------------------------------------------
     // The list of settings and of where they were made.
