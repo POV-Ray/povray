@@ -750,7 +750,7 @@ void Write (OStream *file, const Image *image, const ImageWriteOptions& options)
 #endif // PNG_WRITE_gAMA_SUPPORTED
 
 #if defined(PNG_WRITE_sRGB_SUPPORTED)
-    if (options.encodingGamma && typeid(*options.encodingGamma) == typeid(SRGBGammaCurve))
+    if (!options.encodingGamma || (typeid(*options.encodingGamma) == typeid(SRGBGammaCurve))) // (sRGB is also what we use if nothing else was asked for)
         // gamma curve is sRGB transfer function; pretend that color space also matches sRGB
         png_set_sRGB(png_ptr, info_ptr, PNG_sRGB_INTENT_PERCEPTUAL); // we have to write *some* value; perceptual will probably be the most common
 #endif // PNG_WRITE_gAMA_SUPPORTED

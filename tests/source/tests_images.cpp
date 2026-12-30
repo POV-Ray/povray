@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -45,6 +46,8 @@
 #include "tests.h"
 
 #include "base/fileinputoutput.h"
+#include "base/stringutilities.h"
+#include "base/image/colourspace.h"
 #include "base/image/image.h"
 
 // this must be the last file included
@@ -52,6 +55,8 @@
 
 using pov_base::Image;
 typedef pov_base::ImageReadOptions ReadOptions;
+typedef pov_base::ImageWriteOptions WriteOptions;
+using pov_base::ImageDataType;
 
 namespace
 {
@@ -543,6 +548,34 @@ std::string ManyColours(unsigned count)
     }
     return result;
 }
+
+/// A file to write to, which is removed again when it is closed.
+class TemporaryFile final : public pov_base::OStream
+{
+public:
+
+    TemporaryFile() : OStream(pov_base::ASCIItoUCS2String("stdout")) // (a name that opens no file)
+    {
+#ifdef _WIN32
+        char *name = _tempnam(nullptr, "povtests");
+        f = (name != nullptr) ? std::fopen(name, "w+bD") : nullptr;
+        std::free(name);
+#else
+        f = std::tmpfile();
+#endif
+        fail = (f == nullptr);
+    }
+
+    Bytes Content()
+    {
+        Bytes result;
+        BOOST_REQUIRE(f != nullptr);
+        std::rewind(f);
+        for (int c = std::fgetc(f); c != EOF; c = std::fgetc(f))
+            result += char(c);
+        return result;
+    }
+};
 
 //******************************************************************************
 // PNG
@@ -1519,6 +1552,64 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
     BOOST_AUTO_TEST_SUITE( Png )
 
         using namespace PngFile;
+
+        BOOST_AUTO_TEST_CASE( ColourSpaceLabel )
+        {
+            // changes.txt: "PNG files are labelled as sRGB again when `File_Gamma` is not given, as in v3.7.0."
+            const unsigned kWidth = 256;
+            std::unique_ptr<Image> image(Image::Create(kWidth, 1, ImageDataType::RGBFT_Float));
+            for (unsigned x = 0; x < kWidth; ++x)
+                image->SetRGBValue(x, 0, x / 255.0f, x / 1000.0f, x / 5000.0f);
+
+            struct { const char *name; pov_base::SimpleGammaCurvePtr gamma; bool labelled; } table[] = {
+                { "no File_Gamma",      pov_base::SimpleGammaCurvePtr(), true },
+                { "File_Gamma=srgb",    pov_base::SRGBGammaCurve::Get(), true },
+                { "File_Gamma=1.8",     pov_base::PowerLawGammaCurve::GetByDecodingGamma(1.8f), false },
+            };
+            std::string pixels;
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                {
+                    WriteOptions options;
+                    options.workingGamma = pov_base::NeutralGammaCurve::Get();
+                    options.encodingGamma = row.gamma;
+                    TemporaryFile output;
+                    Image::Write(Image::PNG, &output, image.get(), options);
+                    const Bytes file = output.Content();
+
+                    BOOST_CHECK_EQUAL(file.find("sRGB") != Bytes::npos, row.labelled);
+                    BOOST_CHECK_NE(file.find("gAMA"), Bytes::npos);
+                    const std::string read = Read(Image::PNG, file);
+                    BOOST_REQUIRE_NE(read, "error");
+                    if (!row.labelled)
+                        continue;
+
+                    // the pixels are the same with and without the setting
+                    if (pixels.empty())
+                        pixels = read;
+                    BOOST_CHECK_EQUAL(read, pixels);
+
+                    // and POV-Ray itself reads the colours that it has written
+                    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+                    std::copy(file.begin(), file.end(), data.get());
+                    pov_base::IMemStream stream(data.get(), file.size(), "test");
+                    ReadOptions readOptions;
+                    readOptions.gammacorrect = true;
+                    readOptions.workingGamma = pov_base::NeutralGammaCurve::Get();
+                    std::unique_ptr<Image> back(Image::Read(Image::PNG, &stream, readOptions));
+                    double largest = 0.0;
+                    for (unsigned x = 0; x < kWidth; ++x)
+                    {
+                        float before[3], after[3];
+                        image->GetRGBValue(x, 0, before[0], before[1], before[2]);
+                        back->GetRGBValue(x, 0, after[0], after[1], after[2]);
+                        for (int part = 0; part < 3; ++part)
+                            largest = std::max(largest, std::fabs(255.0 * (pov_base::SRGBGammaCurve::Get()->Encode(before[part]) -
+                                                                           pov_base::SRGBGammaCurve::Get()->Encode(after[part]))));
+                    }
+                    BOOST_CHECK_LE(largest, 0.51); // half a step of the 8 bits in the file
+                }
+        }
 
         BOOST_AUTO_TEST_CASE( KindsOfPixels )
         {
