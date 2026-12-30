@@ -454,6 +454,27 @@ BOOST_AUTO_TEST_SUITE( Parser )
                     CheckError("#declare A = array" + std::string(size) + ";", "Too many array elements");
         }
 
+        BOOST_AUTO_TEST_CASE( Subscripts )
+        {
+            // changes.txt: "An array subscript of 2^31 or more is now reported as out of range, not as negative."
+            CheckAll({
+                // these worked before
+                { kPrint + "#declare A = array[3] { 10, 20, 30 } N(A[1.9]) N(A[1.99999999999]) N(A[-0.00000000001])", "20 30 10" },
+                { kPrint + "#declare A = array[2][2] { { 1, 2 }, { 3, 4 } } N(A[1][0]) N(A[0][1])", "3 2" },
+            });
+            for (const char *subscript : { "-1", "-0.5", "-2147483648", "-1e300" })
+                BOOST_TEST_CONTEXT(subscript)
+                    for (const char *array : { "array[3]", "array[3][3]", "array" })
+                        CheckError("#declare A = " + std::string(array) + "; #declare A[" + subscript + "] = 1;", "Negative subscript");
+            CheckError("#declare A = array[3]; #declare A[3] = 1;", "Array subscript out of range");
+            CheckError("#declare A = array[3][3]; #declare A[0][3] = 1;", "Array subscript out of range");
+            // these were reported as negative, or made an array without a size grow too far
+            for (const char *subscript : { "2147483647", "2147483648", "4294967296", "4294967297", "1e300" })
+                BOOST_TEST_CONTEXT(subscript)
+                    for (const char *array : { "array[3]", "array[3][3]", "array" })
+                        CheckError("#declare A = " + std::string(array) + "; #declare A[" + subscript + "] = 1;", "Array subscript out of range");
+        }
+
         BOOST_AUTO_TEST_CASE( Growing )
         {
             CheckAll({
