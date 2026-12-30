@@ -102,7 +102,17 @@ class TaskQueue
         TaskQueue();
         ~TaskQueue();
 
+        /// Stop all tasks and drop what is queued. The queue can be used again afterwards.
         void Stop();
+
+        /// Stop the queue for good, before the thread that calls @ref Process() is joined.
+        ///
+        /// From then on @ref Process() does not wait any more, also if it is called only afterwards. (The
+        /// wake-up in @ref Stop() is lost on a thread that does not wait yet, for example because it is
+        /// held at the lock.)
+        ///
+        void Close();
+
         void Pause();
         void Resume();
 
@@ -130,6 +140,8 @@ class TaskQueue
         boost::recursive_mutex queueMutex;
         /// failed code
         int failed;
+        /// whether @ref Close() has been called (protected by the queue mutex)
+        bool closed;
         /// wait for data in queue or related operation to be processed
         boost::condition processCondition;
         /// not available

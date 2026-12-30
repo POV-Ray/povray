@@ -807,12 +807,29 @@ POVMS_EXPORT POVMSResult POVMS_CDECL POVMS_Send(POVMSContext contextref, POVMSOb
                 POVMSType oldresulttype = context->result.type;
                 POVMSLong oldresultid = context->resultid;
                 POVMSLong t = POVMS_Sys_Timer();
+                int waited = 0;
 
                 context->result.type = kPOVMSType_Null;
                 context->resultid = resultid;
 
-                while((context->resultid == resultid) && ((POVMS_Sys_Timer() - t) < maxtime))
+                // NB: the time waited is counted in seconds seen to pass between two looks at the queue (each
+                // look returns within a fraction of a second), and is not the difference of the clock since the
+                // wait began. The clock also runs while the whole process is stopped (suspended from a shell, or
+                // on a computer that sleeps); by the difference, a request that waited through that was given
+                // up the moment the process continued, before the thread that answers had a chance to.
+                while((context->resultid == resultid) && (waited < maxtime))
+                {
+                    POVMSLong now;
+
                     (void)POVMS_ProcessMessages(context, POVMSTrue, POVMSTrue);
+
+                    now = POVMS_Sys_Timer();
+                    if(now != t)
+                    {
+                        waited++;
+                        t = now;
+                    }
+                }
 
                 if(context->resultid == 0)
                 {
@@ -820,7 +837,7 @@ POVMS_EXPORT POVMSResult POVMS_CDECL POVMS_Send(POVMSContext contextref, POVMSOb
                     *result = context->result;
                 }
 
-                if((context->resultid == resultid) && (POVMS_Sys_Timer() - t) >= maxtime)
+                if((context->resultid == resultid) && (waited >= maxtime))
                 {
                     err = kTimeoutErr;
                 }

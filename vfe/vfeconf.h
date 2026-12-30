@@ -56,6 +56,7 @@ namespace vfe
   void vfe_POVMS_Sys_QueueClose (POVMS_Sys_QueueNode *q) ;
   void *vfe_POVMS_Sys_QueueReceive (POVMS_Sys_QueueNode *q, int *l, bool, bool) ;
   int vfe_POVMS_Sys_QueueSend(POVMS_Sys_QueueNode *q, void *p, int l) ;
+  long long vfe_POVMS_Sys_Timer (void) ;
   POVMS_Sys_Thread_Type POVMS_GetCurrentThread();
   void vfeAssert (const char *message, const char *filename, int line) ;
 }
@@ -69,6 +70,7 @@ namespace vfe
 #define POVMS_Sys_QueueClose                  vfe::vfe_POVMS_Sys_QueueClose
 #define POVMS_Sys_QueueReceive                vfe::vfe_POVMS_Sys_QueueReceive
 #define POVMS_Sys_QueueSend                   vfe::vfe_POVMS_Sys_QueueSend
+#define POVMS_Sys_Timer                       vfe::vfe_POVMS_Sys_Timer
 #define POVMS_Sys_GetCurrentThread            vfe::POVMS_GetCurrentThread
 
 #endif // POVRAY_VFE_VFECONF_H

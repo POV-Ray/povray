@@ -313,6 +313,19 @@ Changed Behaviour
     command line, the last value is now used, as documented. It used to be the
     first.
 
+  - PNG files are labelled as sRGB again when `File_Gamma` is not given, as in
+    v3.7.0. Versions 3.7.1 and 3.8 gave them a gamma of 2.2 only. The pixels
+    in the file are the same as before. Programs that follow the label,
+    POV-Ray among them, now read just the colours that were rendered; before,
+    they were slightly off, mostly in dark areas.
+
+  - In an INI file, `$NAME` and `${NAME}` in the name of a file or folder now
+    stand for an environment variable, and `~/` at its start for the home
+    folder. On Windows, `%NAME%` is an environment variable too, if there is
+    one of that name; on Unix, only `%INSTALLDIR%` is replaced. Where such a
+    text is part of the name itself, write `$$NAME`, `%%NAME%` or `./~`. Any
+    other `$` or `%` still stands for itself, as in `%C3%A9.png`.
+
 
 New Features
 ------------
@@ -484,6 +497,16 @@ New Features
   - On Unix, the environment variable `POVINI` can name a file with any
     extension or none. With `/dev/null`, no settings file is read.
 
+  - File names in INI files can contain environment variables, as `$NAME` or
+    `${NAME}`, on Windows also as `%NAME%`, and start with `~/` for the user's
+    home folder. On Unix, `~name/` is the home folder of another user, and
+    `%INSTALLDIR%` the folder with the standard include files and scenes. A
+    user or a `$NAME` that is not known is reported as an error.
+
+    On the command line, `~/` and `~name/` are replaced where the shell has
+    left them alone, as in `+L~/include`. The folders in `povray.conf` can be
+    given with them too, but not with environment variables.
+
 
 Performance Improvements
 ------------------------
@@ -630,6 +653,15 @@ Miscellaneous:
   - Negative counts in `mesh2` and `mesh_camera` are now errors. They could
     crash the parser or start a render that never ended.
 
+  - Negative array dimensions, and dimensions for more elements than can be
+    counted, are now errors. Some of them could crash the parser.
+
+  - An array subscript of 2^31 or more is now reported as out of range, not as
+    negative.
+
+  - Numbers of 2^32 or more for the rays per pixel or the distribution method
+    of a `mesh_camera` are now errors. They could be taken for small ones.
+
   - A `text` object with a character above U+00FF that the font does not have
     no longer gives a wrong glyph, a misleading error or a crash with some
     fonts, such as `timrom.ttf`.
@@ -643,6 +675,24 @@ Miscellaneous:
     Wingdings fonts, were turned the wrong way and stood in the wrong place,
     in v3.7 as well. They are now drawn as the font has them; a scene that
     made up for this has to be changed.
+
+  - Some letters of `text` objects had a bar beside them that does not belong
+    there and a gap next to it, for example "(" in the font Caladea Bold, and
+    could lose parts of their side walls, in v3.7 as well.
+
+  - Some letters of `text` objects stuck out at one place of a curve and were
+    cut short beside it, for example "0" in the font Dubai Light, in v3.7 as
+    well.
+
+  - Letters of `text` objects whose strokes overlap in the font, such as "E" in
+    Bahnschrift and many letters in Cascadia Code, had holes where they do, and
+    walls inside, in v3.7 as well. They are now filled, as in other programs.
+
+  - Letters of `text` objects no longer lose their curved sides if they are made
+    very large, about 1000 times or more. They did in v3.7 as well.
+
+  - Damaged TrueType fonts could crash the program, in v3.7 as well. A `text`
+    object with a character that cannot be read now gives an error.
 
   - IFF (ILBM) pictures can be read again; in v3.7, too, every one of them
     ended in "Cannot access data in file". HAM pictures with 7 or 8 planes and
@@ -658,11 +708,27 @@ Miscellaneous:
 
   - Radiance HDR pictures now follow the orientation given in the file.
 
+  - Radiance HDR pictures whose pixels begin with a byte of 13 can now be
+    read. POV-Ray used to take this byte for the end of the line before it.
+
+  - OpenEXR pictures that begin above row 0 can now be read. They crashed the
+    64-bit versions of POV-Ray.
+
+  - Damaged OpenEXR and Radiance HDR pictures can no longer make POV-Ray read
+    or write outside its memory, and a damaged BMP, GIF, IFF, PGM, PNG, PPM,
+    Radiance HDR or Targa picture no longer leaves memory taken.
+
+  - The texts and the colour profile that a PNG file can hold, which POV-Ray
+    does not use, can no longer take any amount of memory.
+
   - Targa pictures with 16 or 32 bits per pixel that declare no alpha bits and
     leave the spare bits at zero are now opaque. They used to come out
     completely transparent.
 
   - GIF pictures whose colour table is marked as sorted can now be read.
+
+  - Greyscale PNG pictures of up to 8 bits that name a transparent grey level
+    can now be read. They used to crash POV-Ray.
 
   - A `crackle` pattern with `repeat` no longer changes other crackle patterns
     in the scene, nor shows a row of wrong cells at the edge of its block.
@@ -801,6 +867,11 @@ Miscellaneous:
     such a job at once: a Stop on a job held between two steps used to wait
     for ever.
 
+  - A Pause could leave a render standing still for good, with no message, if
+    the finished parts of the picture were being written more than ten seconds
+    behind the render, for example to a slow network folder: the Pause was
+    reported as failed, and the Resume was then refused.
+
   - Windows: a Pause or Resume asked for at the moment the render window of an
     animation's next frame was being made left the program not answering for
     three seconds, after which the request was dropped. It now takes effect at
@@ -899,6 +970,13 @@ Miscellaneous:
     an include file on a network share that responds late) no longer crashes
     POV-Ray when the answer finally arrives: the scene now fails with the
     parse error "Operation timed out".
+
+  - A render that was stopped for more than ten seconds while a scene was
+    being parsed (with Ctrl-Z in a Unix shell, or because the computer went to
+    sleep) could fail with "Operation timed out" when it continued.
+
+  - POV-Ray could, very rarely, crash at the start of parsing a scene with
+    several light sources.
 
   - A start column greater than the end column (`+SC`/`+EC`), or a start row
     greater than the end row (`+SR`/`+ER`), is now refused with an error.

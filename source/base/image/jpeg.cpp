@@ -325,6 +325,10 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         throw POV_EXCEPTION(kFileDataErr, "Unsupported color format in JPEG image");
     }
 
+    if (options.ExceedsLimit(readbuf.cinfo.image_width, readbuf.cinfo.image_height))
+        jpeg_destroy_decompress(&readbuf.cinfo);
+    options.CheckSize(readbuf.cinfo.image_width, readbuf.cinfo.image_height);
+
     // TODO FIXME - in order to preserve image quality, there should be a way to perform the conversion from YCbCr to RGB
     // including gamma correction in the floating-point domain, or at least in a higher-resolution integer domain.
 

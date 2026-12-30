@@ -569,6 +569,16 @@ ITextStream *vfeProcessRenderOptions::OpenSettingsFile(const char *Name)
   return file;
 }
 
+bool vfeProcessRenderOptions::GetHomeFolder(const std::string& user, std::string& folder) const
+{
+  return m_Session->GetHomeFolder (user, folder) || ProcessRenderOptions::GetHomeFolder (user, folder);
+}
+
+bool vfeProcessRenderOptions::GetOwnVariable(const std::string& name, std::string& value) const
+{
+  return m_Session->GetOwnVariable (name, value);
+}
+
 OTextStream *vfeProcessRenderOptions::OpenFileForWrite(const char *Name, POVMSObjectPtr Obj)
 {
   return (ProcessRenderOptions::OpenFileForWrite (Name, Obj)) ;

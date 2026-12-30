@@ -628,7 +628,24 @@ void RenderFrontendBase::PauseRender(ViewData& vhd, ViewId vid)
     msg.SetDestinationAddress(vid.GetAddress());
     msg.SetInt(kPOVAttrib_ViewId, vid.GetIdentifier());
 
-    POVMS_SendMessage(context, msg, &result, kPOVMSSendMode_WaitReply);
+    try
+    {
+        POVMS_SendMessage(context, msg, &result, kPOVMSSendMode_WaitReply);
+    }
+    catch(pov_base::Exception& e)
+    {
+        if(e.code() != kTimeoutErr)
+            throw;
+
+        // The request has been sent, and the back end acts on it at once: only its reply is late, queued
+        // behind messages (finished blocks of the picture, mostly) that could not all be handled within the
+        // time limit. To report a failure here would leave a paused back end with a front end that believes
+        // it is still rendering, and that would refuse the resume request which alone gets the render going
+        // again. A "done" or "failed" that was handled while waiting must stand, though.
+        if(vhd.state == ViewData::View_Rendering)
+            vhd.state = ViewData::View_Paused;
+        return;
+    }
 
     if(result.GetIdentifier() != kPOVMsgIdent_Done)
     {
@@ -655,7 +672,20 @@ void RenderFrontendBase::ResumeRender(ViewData& vhd, ViewId vid)
     msg.SetDestinationAddress(vid.GetAddress());
     msg.SetInt(kPOVAttrib_ViewId, vid.GetIdentifier());
 
-    POVMS_SendMessage(context, msg, &result, kPOVMSSendMode_WaitReply);
+    try
+    {
+        POVMS_SendMessage(context, msg, &result, kPOVMSSendMode_WaitReply);
+    }
+    catch(pov_base::Exception& e)
+    {
+        if(e.code() != kTimeoutErr)
+            throw;
+
+        // as in PauseRender: the back end has resumed, only its reply is late
+        if(vhd.state == ViewData::View_Paused)
+            vhd.state = ViewData::View_Rendering;
+        return;
+    }
 
     if(result.GetIdentifier() != kPOVMsgIdent_Done)
     {

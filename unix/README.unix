@@ -80,6 +80,10 @@ INI files
    To see which settings apply to a render, and which file each of them comes
    from, add --print-effective-config to its options.
 
+   File names in an INI file can start with ~/ or ~name/ for a home directory,
+   and contain environment variables: $NAME or ${NAME}.  %INSTALLDIR% is the
+   directory with the standard include files and scenes.
+
    The other INI files found under the ini/ directory, such as zipfli.ini
    and tgaflc.ini are of limited use under UNIX but are included as examples
    of how to automate operations from within POV-Ray.  They can be customized

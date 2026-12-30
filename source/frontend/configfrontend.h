@@ -78,6 +78,21 @@
     #define POV_OPTION_FILE_NAMES_UTF8 0
 #endif
 
+/// @def POV_OPTION_PERCENT_VARIABLES
+/// Whether `%NAME%` stands for an environment variable in a file name in an INI file.
+///
+/// If zero, only a name that POV-Ray supplies itself is replaced, such as `%INSTALLDIR%` on Unix, and any other percent
+/// sign is an ordinary character. File names that were saved from the web are full of them.
+///
+/// If non-zero, `%NAME%` stands for an environment variable too, and is left as it is if there is no such variable. This is
+/// for platforms where variables are usually written this way.
+///
+/// `$NAME` and `${NAME}` stand for an environment variable in any case.
+///
+#ifndef POV_OPTION_PERCENT_VARIABLES
+    #define POV_OPTION_PERCENT_VARIABLES 0
+#endif
+
 //******************************************************************************
 ///
 /// @name Default Display Gamma

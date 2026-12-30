@@ -57,6 +57,7 @@
 #include "base/image/targa.h"
 
 // Standard C++ header files
+#include <memory>
 #include <vector>
 
 // POV-Ray base header files
@@ -501,7 +502,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     unsigned char         bytes[256];
     unsigned char         tgaheader[18];
     Pixel                 pixel;
-    Image                 *image ;
+    std::unique_ptr<Image> image;           // (freed when the file turns out to be damaged)
 
     // TARGA files have no clearly defined gamma by default.
     // Since 1989, TARGA 2.0 defines gamma metadata which could be used if present.
@@ -538,6 +539,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     if ((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid targa file (image has no pixels)");
+    options.CheckSize(width, height);
 
     cmsizB = (cmsiz+7)/8;
     psizeB = (psize+7)/8;
@@ -585,7 +587,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         Image::ImageDataType imagetype = options.itype;
         if (imagetype == Image::Undefined)
             imagetype = Image::Colour_Map ;
-        image = Image::Create (width, height, imagetype, colormap) ;
+        image.reset(Image::Create (width, height, imagetype, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
         gamma.reset(); // gamma has been taken care of by transforming the color table.
     }
@@ -601,7 +603,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 // Gamma correction required; use an image container that will take care of that.
                 imagetype = opaque ? Image::RGB_Gamma8 : Image::RGBA_Gamma8 ;
         }
-        image = Image::Create (width, height, imagetype) ;
+        image.reset(Image::Create (width, height, imagetype)) ;
         image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
     }
@@ -640,7 +642,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         if (undeclaredAlpha)
                             pixels[size_t(line) * width + x] = PackedPixel(pixel);
                         else
-                            SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                            SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                         if (++x == width)
                         {
                             y++;
@@ -683,7 +685,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         if (undeclaredAlpha)
                             pixels[size_t(line) * width + x] = PackedPixel(pixel);
                         else
-                            SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                            SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                     }
                     else
                     {
@@ -725,7 +727,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                     if (undeclaredAlpha)
                         pixels[size_t(line) * width + x] = PackedPixel(pixel);
                     else
-                        SetEncodedRGBAValue (image, x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                        SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                 }
                 else
                 {
@@ -751,12 +753,12 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
             for (int x = 0; x < width; x++)
             {
                 const PackedPixel& kept = pixels[size_t(y) * width + x];
-                SetEncodedRGBAValue (image, x, y, gamma, 255, kept.r, kept.g, kept.b, alphaUsed ? kept.a : 255, premul);
+                SetEncodedRGBAValue (image.get(), x, y, gamma, 255, kept.r, kept.g, kept.b, alphaUsed ? kept.a : 255, premul);
             }
         }
     }
 
-    return (image);
+    return (image.release());
 }
 
 } // end of namespace Targa

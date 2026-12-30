@@ -42,6 +42,7 @@
 #include "backend/configbackend.h"
 
 // Standard C++ header files
+#include <atomic>
 #include <map>
 #include <string>
 #include <vector>
@@ -187,7 +188,7 @@ class Scene
         /// scene data
         shared_ptr<BackendSceneData> sceneData;
         /// stop request flag
-        bool stopRequsted;
+        std::atomic<bool> stopRequsted;
         /// parser control thread
         boost::thread *parserControlThread;
 

@@ -846,7 +846,7 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
                     {
                         UTF8String buf;
                         if(POVMSAttr_GetUTF8String(&item, kPOVMSType_UCS2String, buf) == 0)
-                            file->printf("%s=\"%s\"\n", option->keyword, FileNameToINIString(buf).c_str());
+                            file->printf("%s=\"%s\"\n", option->keyword, EscapeFileName(FileNameToINIString(buf)).c_str());
                     }
                     (void)POVMSAttr_Delete(&item);
                 }
@@ -907,6 +907,7 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
 
 int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
 {
+    std::string expanded;
     POVMSAttributeList list;
     POVMSAttribute attr;
     int state = 0; // INI file
@@ -917,6 +918,12 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
         ParseError("Expected filename, nothing was found.");
         return kParamErr;
     }
+
+    err = ExpandFileName(str, expanded);
+    if (err != kNoErr)
+        return err;
+    std::vector<char> buffer(expanded.c_str(), expanded.c_str() + expanded.size() + 1);
+    str = buffer.data();
 
     // add filename or path
 
@@ -977,7 +984,7 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
             // set POV file
             err = POVMSUtil_SetFileNameString(obj, kPOVAttrib_InputFile, str);
             if(err == kNoErr)
-                RecordOption("Input_File_Name", string("\"") + str + "\"");
+                RecordOption("Input_File_Name", "\"" + EscapeFileName(expanded) + "\"");
             break;
         // library path
         case 2:
@@ -1003,7 +1010,7 @@ int ProcessRenderOptions::ProcessUnknownString(char *str, POVMSObjectPtr obj)
             if(err == kNoErr)
                 err = POVMSObject_Set(obj, &list, kPOVAttrib_LibraryPath);
             if(err == kNoErr)
-                RecordOption("Library_Path", string("\"") + str + "\"");
+                RecordOption("Library_Path", "\"" + EscapeFileName(expanded) + "\"");
             break;
     }
 

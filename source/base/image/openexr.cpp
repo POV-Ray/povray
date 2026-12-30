@@ -39,6 +39,9 @@
 #ifndef OPENEXR_MISSING
 
 // Standard C++ header files
+#include <algorithm>
+#include <limits>
+#include <memory>
 #include <string>
 
 // Boost header files
@@ -47,12 +50,17 @@
 
 // Other 3rd party header files
 #include <ImfRgbaFile.h>
+#include <ImfChannelList.h>
+#include <ImfCompression.h>
+#include <ImfHeader.h>
+#include <ImfTileDescription.h>
+#include <ImfVersion.h>
 #include <ImfStringAttribute.h>
 #include <ImfMatrixAttribute.h>
-#include <ImfArray.h>
 
 // POV-Ray base header files
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/types.h"
 #include "base/image/metadata.h"
 
@@ -137,7 +145,9 @@ class POV_EXR_IStream : public Imf::IStream
 
         bool read(char *c, int n)
         {
-            if(is.read(c, n) == false)
+            // (the length can come from the file; the library makes sure that it is not too large, but not that it is not negative,
+            // nor that it got the memory)
+            if((n < 0) || (c == nullptr) || (is.read(c, n) == false))
                 throw POV_EXCEPTION(kFileDataErr, "Error while reading EXR file");
             return (is.tellg() < fsize);
         }
@@ -163,6 +173,97 @@ class POV_EXR_IStream : public Imf::IStream
 /*****************************************************************************
 * Implementation
 ******************************************************************************/
+
+/// The number of rows that the library packs into one block, for a file without tiles.
+static unsigned RowsPerBlock(Compression compression)
+{
+    switch (compression)
+    {
+        case NO_COMPRESSION:
+        case RLE_COMPRESSION:
+        case ZIPS_COMPRESSION:
+            return 1;
+
+        case ZIP_COMPRESSION:
+        case PXR24_COMPRESSION:
+            return 16;
+
+#if (OPENEXR_VERSION_MAJOR > 2) || ((OPENEXR_VERSION_MAJOR == 2) && (OPENEXR_VERSION_MINOR >= 2))
+        case DWAB_COMPRESSION:
+            return 256;
+#endif
+
+        default:
+            return 32;
+    }
+}
+
+/// Tests what the header of a file asks for.
+static void CheckHeader(const Header& header, int version, const Image::ReadOptions& options)
+{
+    const Box2i& dw = header.dataWindow();
+    const POV_LONG width  = static_cast<POV_LONG>(dw.max.x) - dw.min.x + 1;
+    const POV_LONG height = static_cast<POV_LONG>(dw.max.y) - dw.min.y + 1;
+
+    if ((width < 1) || (height < 1))
+        throw POV_EXCEPTION(kFileDataErr, "Invalid EXR file (image has no pixels)");
+    options.CheckSize(width, height);
+
+    if (header.hasTileDescription())
+    {
+        const TileDescription& tile = header.tileDescription();
+
+        // the library takes memory for a whole tile, and for a row of whole tiles, even if the image is smaller
+        options.CheckSize(tile.xSize, tile.ySize);
+        options.CheckSize(width, tile.ySize);
+    }
+
+    // The library calculates the size of a block and of a row of tiles with 32 bits in some places, so older versions
+    // of it take too little memory if one of them is larger. A block of that size can't be stored in a file anyway, and
+    // newer versions refuse it.
+    POV_ULONG bytesPerPixel = 0;
+    for (ChannelList::ConstIterator i = header.channels().begin(); i != header.channels().end(); ++i)
+        bytesPerPixel += (i.channel().type == HALF) ? 2 : 4;
+    bytesPerPixel = std::max<POV_ULONG>(bytesPerPixel, 2); // (missing parts of the colour are filled in)
+
+    const POV_ULONG maxSize = std::numeric_limits<int>::max();
+    bool tooLarge = false;
+    if (header.hasTileDescription())
+    {
+        const TileDescription& tile = header.tileDescription();
+        tooLarge = (tile.ySize > maxSize / width) || ((tile.xSize != 0) && (tile.ySize > maxSize / bytesPerPixel / tile.xSize));
+    }
+    if (!isTiled(version))
+        tooLarge = tooLarge || (static_cast<POV_ULONG>(width) > maxSize / bytesPerPixel / RowsPerBlock(header.compression()));
+    if (tooLarge)
+        throw POV_EXCEPTION(kFileDataErr, "Unsupported EXR file (blocks of pixels are too large)");
+}
+
+/// Tests what the headers of a file ask for, before the library opens the file.
+///
+/// Opening it takes memory for each row of the image and for each tile, so that a test of the opened file would come
+/// too late.
+static void CheckHeaders(Imf::IStream& is, const Image::ReadOptions& options)
+{
+#if (OPENEXR_VERSION_MAJOR >= 2) // before, the library had no function to read a header by itself
+    char start[8]; // a number that all such files begin with, which the library tests when it opens the file, and the version
+
+    is.read(start, sizeof(start));
+    int version = (unsigned char)(start[4]) | ((unsigned char)(start[5]) << 8) | ((unsigned char)(start[6]) << 16);
+
+    do
+    {
+        Header header;
+        header.readFrom(is, version);
+        if (header.readsNothing())
+            break; // the end of the headers of a file with several images
+        CheckHeader(header, version, options);
+    }
+    while (isMultiPart(version));
+
+    is.seekg(0);
+#endif
+}
 
 Image *Read(IStream *file, const Image::ReadOptions& options)
 {
@@ -191,15 +292,20 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
     POV_EXR_IStream is(*file);
     try
     {
+        if (options.maxPixels != 0)
+            CheckHeaders(is, options);
+
         RgbaInputFile rif(is);
-        Array2D<Rgba> pixels;
+        CheckHeader(rif.header(), rif.version(), options);
+
         Box2i dw = rif.dataWindow();
         Image::ImageDataType imagetype = options.itype;
 
         width = dw.max.x - dw.min.x + 1;
         height = dw.max.y - dw.min.y + 1;
-        pixels.resizeErase(height, width);
-        rif.setFrameBuffer(&pixels[0][0] - dw.min.x - dw.min.y * width, 1, width);
+        std::unique_ptr<Rgba[]> pixels(new Rgba[SafeUnsignedProduct<size_t>(width, height)]);
+        // (the image can begin above or left of 0, 0, and far from it, so this needs signed numbers of the size of a pointer)
+        rif.setFrameBuffer(pixels.get() - dw.min.x - ptrdiff_t(dw.min.y) * ptrdiff_t(width), 1, width);
         rif.readPixels(dw.min.y, dw.max.y);
 
         if(imagetype == Image::Undefined)
@@ -212,7 +318,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
         {
             for(int col = 0; col < width; col++)
             {
-                struct Rgba &rgba = pixels [row][col];
+                const Rgba& rgba = pixels[size_t(row) * width + col];
                 SetEncodedRGBAValue(image, col, row, gamma, (float)rgba.r, (float)rgba.g, (float)rgba.b, (float)rgba.a, premul);
             }
         }

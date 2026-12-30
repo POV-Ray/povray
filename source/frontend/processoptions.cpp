@@ -37,6 +37,7 @@
 #include "frontend/processoptions.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 #include "base/platformbase.h"
@@ -503,6 +504,179 @@ std::string ProcessOptions::FileNameToINIString(const UTF8String& s)
 #endif
 }
 
+static bool IsNameChar(char c, bool first)
+{
+    return ((c >= 'A') && (c <= 'Z')) || ((c >= 'a') && (c <= 'z')) || (c == '_') || (!first && (c >= '0') && (c <= '9'));
+}
+
+static bool IsSeparator(char c)
+{
+#ifdef _WIN32
+    return (c == '/') || (c == '\\');
+#else
+    return (c == '/');
+#endif
+}
+
+size_t ProcessOptions::FindVariable(const std::string& s, size_t pos, std::string& name) const
+{
+    const bool percent = (s[pos] == '%');
+    const bool braces = !percent && (pos + 1 < s.size()) && (s[pos + 1] == '{');
+    const size_t start = pos + (braces ? 2 : 1);
+    size_t end = start;
+
+    // (Windows has names such as `ProgramFiles(x86)`)
+    while ((end < s.size()) && (IsNameChar(s[end], end == start) || (percent && (end > start) && ((s[end] == '(') || (s[end] == ')')))))
+        ++end;
+    name = s.substr(start, end - start);
+    if (name.empty())
+        return 0;
+    if (!percent && !braces)
+        return end - pos;
+    if ((end == s.size()) || (s[end] != (percent ? '%' : '}')))
+        return 0;
+#if !POV_OPTION_PERCENT_VARIABLES
+    std::string value;
+    if (percent && !GetOwnVariable(name, value))
+        return 0;
+#endif
+    return end + 1 - pos;
+}
+
+/// Finds the user's name in `~name/` at the start of a file name.
+/// @return         Number of characters up to the separator, or 0 if the name does not start that way.
+static size_t FindHomeFolder(const std::string& s, std::string& user)
+{
+    if (s.empty() || (s[0] != '~'))
+        return 0;
+    size_t end = 1;
+    while ((end < s.size()) && !IsSeparator(s[end]))
+        ++end;
+    user = s.substr(1, end - 1);
+    return (end < s.size()) ? end : 0;
+}
+
+/// Brings the value of a variable into the form of the file name that it becomes a part of.
+/// The bytes of a value are in the system's own encoding, and have to arrive at the file system as they are.
+/// @ref FileNameToUCS2String() sees to that, except where it reads the whole name as UTF-8.
+static std::string ValueForFileName(const std::string& value, const char *name)
+{
+#if POV_OPTION_FILE_NAMES_UTF8
+    if (IsWellFormedUTF8(name))
+    {
+        std::string result;
+        for (std::string::const_iterator i = value.begin(); i != value.end(); ++i)
+        {
+            const unsigned char byte = *i;
+            if (byte < 0x80)
+                result += *i;
+            else
+            {
+                result += char(0xC0 | (byte >> 6));
+                result += char(0x80 | (byte & 0x3F));
+            }
+        }
+        return result;
+    }
+#endif
+    return value;
+}
+
+std::string ProcessOptions::EscapeFileName(const std::string& name) const
+{
+    std::string result, dummy;
+
+    if (FindHomeFolder(name, dummy) > 0)
+        result = "./";
+    for (size_t i = 0; i < name.size(); ++i)
+    {
+        const char c = name[i];
+        result += c;
+        if (((c == '$') || (c == '%')) && (FindVariable(name, i, dummy) > 0))
+            result += c;
+    }
+    return result;
+}
+
+bool ProcessOptions::GetHomeFolder(const std::string& user, std::string& folder) const
+{
+#ifdef _WIN32
+    const char *value = std::getenv("USERPROFILE");
+#else
+    const char *value = std::getenv("HOME");
+#endif
+    if (!user.empty() || (value == nullptr) || (*value == '\0'))
+        return false;
+    folder = value;
+    return true;
+}
+
+bool ProcessOptions::GetOwnVariable(const std::string&, std::string&) const
+{
+    return false;
+}
+
+bool ProcessOptions::GetEnvironmentValue(const std::string& name, std::string& value) const
+{
+    const char *text = std::getenv(name.c_str());
+    if (text == nullptr)
+        return false;
+    value = text;
+    return true;
+}
+
+int ProcessOptions::ExpandFileName(const char *param, std::string& result)
+{
+    const std::string s(param);
+    std::string name, value;
+    size_t pos = FindHomeFolder(s, name);
+
+    result.clear();
+    if (pos > 0)
+    {
+        if (!GetHomeFolder(name, value))
+        {
+            ParseError("The home folder in '%s' is not known. If '%s' is the name of a folder, write './' in front of it.",
+                       param, s.substr(0, pos).c_str());
+            return kParamErr;
+        }
+        while (!value.empty() && IsSeparator(value[value.size() - 1])) // (it may be `/` itself)
+            value.erase(value.size() - 1);
+        result = ValueForFileName(value, param);
+    }
+
+    while (pos < s.size())
+    {
+        const char c = s[pos];
+        const bool special = (current_file != nullptr) && ((c == '$') || (c == '%'));
+        if (special && (s[pos + 1] == c) && (FindVariable(s, pos + 1, name) > 0))
+        {
+            result += c;
+            pos += 2;
+            continue;
+        }
+
+        const size_t length = special ? FindVariable(s, pos, name) : 0;
+        if ((length > 0) && (((c == '%') && GetOwnVariable(name, value)) || GetEnvironmentValue(name, value)))
+        {
+            result += ValueForFileName(value, param);
+            pos += length;
+        }
+        else if ((length > 0) && (c == '$'))
+        {
+            ParseError("The variable '%s' in '%s' is not set. If it is part of the name, write '$$' in place of '$'.",
+                       s.substr(pos, length).c_str(), param);
+            return kParamErr;
+        }
+        else // (this includes a `%NAME%` that is not set, which the system's own functions leave as it is too)
+        {
+            result += c;
+            ++pos;
+        }
+    }
+    return kNoErr;
+}
+
 int ProcessOptions::POVMSAttr_SetFileNameString(POVMSAttributePtr attr, POVMSType type, const char *s)
 {
     UCS2String ustr = FileNameToUCS2String(s);
@@ -736,7 +910,7 @@ int ProcessOptions::Output_INI_Option(INI_Parser_Table *option, POVMSObjectPtr o
             {
                 UTF8String buf;
                 if (POVMSAttr_GetUTF8String(&item, kPOVMSType_UCS2String, buf) == 0)
-                    file->printf("%s=\"%s\"\n", option->keyword, FileNameToINIString(buf).c_str());
+                    file->printf("%s=\"%s\"\n", option->keyword, EscapeFileName(FileNameToINIString(buf)).c_str());
             }
             (void)POVMSAttr_Delete(&item);
             break;
@@ -1569,6 +1743,18 @@ void ProcessOptions::RecordSettings(POVMSObjectPtr obj, const std::string& keywo
 
 int ProcessOptions::Process_INI_Option(INI_Parser_Table *option, char *param, POVMSObjectPtr obj)
 {
+    // (all options of the first type are file names)
+    std::vector<char> expanded;
+    if ((option->type == kPOVMSType_UCS2String) || (option->key == kPOVAttrib_LibraryPath) || (option->key == kPOVAttrib_IncludeIni))
+    {
+        std::string name;
+        const int err = ExpandFileName(param, name);
+        if (err != kNoErr)
+            return err;
+        expanded.assign(name.c_str(), name.c_str() + name.size() + 1);
+        param = expanded.data();
+    }
+
     if (option_records == nullptr)
         return Set_INI_Option(option, param, obj);
 
@@ -1599,6 +1785,17 @@ int ProcessOptions::Process_INI_Option(INI_Parser_Table *option, char *param, PO
 
 int ProcessOptions::Process_Switch(Cmd_Parser_Table *option, char *param, POVMSObjectPtr obj, bool is_on)
 {
+    std::vector<char> expanded;
+    if ((option->type == kPOVMSType_UCS2String) || (option->key == kPOVAttrib_LibraryPath))
+    {
+        std::string name;
+        const int err = ExpandFileName(param, name);
+        if (err != kNoErr)
+            return err;
+        expanded.assign(name.c_str(), name.c_str() + name.size() + 1);
+        param = expanded.data();
+    }
+
     if (option_records == nullptr)
         return Set_Switch(option, param, obj, is_on);
 

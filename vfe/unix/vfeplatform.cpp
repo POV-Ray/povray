@@ -57,6 +57,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <pwd.h>
 #include <spawn.h>
 #ifdef HAVE_SYS_MMAN_H
 # include <sys/mman.h>
@@ -359,6 +360,30 @@ namespace vfePlatform
 
         m_OptionsProc->IORestrictionsError(UCS2toASCIIString(file()), isWrite, true);
         return (false);
+    }
+
+    /////////////////////////////////////////////////////////////////////////
+    // as in the shell, HOME counts for the user who runs the program
+    bool vfeUnixSession::GetHomeFolder(const std::string& user, std::string& folder) const
+    {
+        const char *home = user.empty() ? std::getenv("HOME") : nullptr;
+        if ((home == nullptr) || (*home == '\0'))
+        {
+            const struct passwd *account = user.empty() ? getpwuid(getuid()) : getpwnam(user.c_str());
+            if (account == nullptr)
+                return false;
+            home = account->pw_dir;
+        }
+        folder = home;
+        return !folder.empty();
+    }
+
+    bool vfeUnixSession::GetOwnVariable(const std::string& name, std::string& value) const
+    {
+        if (name != "INSTALLDIR")
+            return false;
+        value = UnixOptionsProcessor::GetInstallDir();
+        return true;
     }
 
     /////////////////////////////////////////////////////////////////////////

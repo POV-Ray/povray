@@ -42,6 +42,7 @@
 #include "backend/configbackend.h"
 
 // Standard C++ header files
+#include <atomic>
 #include <chrono>
 #include <vector>
 
@@ -499,7 +500,7 @@ class View
         /// view data
         ViewData viewData;
         /// stop request flag
-        bool stopRequsted;
+        std::atomic<bool> stopRequsted;
         /// render control thread
         boost::thread *renderControlThread;
         /// BSP tree mailbox

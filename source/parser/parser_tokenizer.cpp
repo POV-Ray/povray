@@ -1587,12 +1587,16 @@ void Parser::Read_Symbol()
                                     LValue_Ok = oldLValueOk;
                                     Inside_Ifdef = oldInsideIfdef;
                                 }
-                                k=(int)(val + EPSILON);
-
-                                if ((k < 0) || (val < -EPSILON))
+                                if (val < -EPSILON)
                                 {
                                     Error("Negative subscript");
                                 }
+                                // NB: This has to be checked before the conversion, as the value may not fit into an `int`.
+                                if (!(val + EPSILON < std::numeric_limits<int>::max()))
+                                {
+                                    Error("Array subscript out of range");
+                                }
+                                k=(int)(val + EPSILON);
 
                                 if (k >= a->Sizes[i])
                                 {
@@ -3922,6 +3926,9 @@ Parser::POV_ARRAY *Parser::Parse_Array_Declare (void)
     int i;
     size_t j;
 
+    /// More pointers than this do not fit into the address space.
+    const size_t maxElements = std::numeric_limits<size_t>::max() / 2 / sizeof(void *);
+
     New = new POV_ARRAY;
     New->resizable = false;
     New->mixedType = AllowToken(MIXED_TOKEN);
@@ -3937,11 +3944,19 @@ Parser::POV_ARRAY *Parser::Parse_Array_Declare (void)
         {
             Error("Too many array dimensions");
         }
-        New->Sizes[i]=(int)(Parse_Float() + EPSILON);
-        j *= New->Sizes[i];
-        if ( j <= 0) {
+        // NB: The size has to be checked before it is converted, as it may not fit into an `int`, and the number of elements
+        // before it is multiplied, as the product may come out small. (Written this way, the check refuses a NaN, too.)
+        const DBL size = Parse_Float() + EPSILON;
+        if (!((size >= 1.0) && (size < std::numeric_limits<int>::max() + 1.0)))
+        {
             Error("Invalid dimension size for an array");
         }
+        New->Sizes[i] = int(size);
+        if (j > maxElements / New->Sizes[i])
+        {
+            Error("Too many array elements");
+        }
+        j *= New->Sizes[i];
         i++;
         Parse_Square_End();
     }
@@ -3971,9 +3986,9 @@ Parser::POV_ARRAY *Parser::Parse_Array_Declare (void)
         j *= New->Sizes[i];
     }
 
-    for (i=0; i<New->DataPtrs.size(); i++)
+    for (size_t n = 0; n < New->DataPtrs.size(); ++n)
     {
-        POV_PARSER_ASSERT (New->DataPtrs[i] == nullptr);
+        POV_PARSER_ASSERT (New->DataPtrs[n] == nullptr);
     }
 
     EXPECT_ONE

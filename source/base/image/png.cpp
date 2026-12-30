@@ -311,23 +311,54 @@ extern "C"
 *
 ******************************************************************************/
 
-// TODO: use scoped clean-up class in case of exception
+/// What @ref Read takes from libpng, and for the rows of the file. It is given back when reading ends, also if it ends
+/// with an exception because of an error in the file.
+struct ReadResources
+{
+    png_struct              *png_ptr;
+    png_info                *info_ptr;
+    vector<png_byte*>       row_ptrs;
+
+    ReadResources() : png_ptr(nullptr), info_ptr(nullptr) { }
+    ReadResources(const ReadResources&) = delete;
+    ReadResources& operator=(const ReadResources&) = delete;
+    ~ReadResources()
+    {
+        for (png_byte *row : row_ptrs)
+            delete[] row;
+        if (png_ptr != nullptr)
+            png_destroy_read_struct(&png_ptr, &info_ptr, nullptr);
+    }
+};
+
 Image *Read (IStream *file, const Image::ReadOptions& options)
 {
     int                   stride;
     int                   j;
-    png_info              *r_info_ptr;
-    png_byte              **row_ptrs;
-    png_struct            *r_png_ptr;
     unsigned int          width;
     unsigned int          height;
     Messages              messages;
-    Image                 *image = nullptr;
+    ReadResources         resources; // (after `messages`, which libpng may use to the end)
+    std::unique_ptr<Image> image;
+    png_struct*&          r_png_ptr = resources.png_ptr;
+    png_info*&            r_info_ptr = resources.info_ptr;
+    vector<png_byte*>&    row_ptrs = resources.row_ptrs;
 
     if ((r_png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, (png_voidp)(&messages), png_pov_err, png_pov_warn)) == nullptr)
         throw POV_EXCEPTION(kOutOfMemoryErr, "Cannot allocate PNG data structures");
     if ((r_info_ptr = png_create_info_struct(r_png_ptr)) == nullptr)
         throw POV_EXCEPTION(kOutOfMemoryErr, "Cannot allocate PNG data structures");
+
+    // A file can hold texts and a colour profile in packed form, and a short file can unpack to any amount of memory.
+    // Nothing here uses the texts, so libpng is told to skip them, and to skip a profile of more than 8 million bytes,
+    // which is what newer versions of it do by themselves.
+#if defined(PNG_HANDLE_AS_UNKNOWN_SUPPORTED)
+    static const png_byte texts[] = "tEXt\0zTXt\0iTXt"; // (each name is followed by a zero)
+    png_set_keep_unknown_chunks(r_png_ptr, PNG_HANDLE_CHUNK_NEVER, const_cast<png_bytep>(texts), 3);
+#endif
+#if defined(PNG_SET_USER_LIMITS_SUPPORTED) && (PNG_LIBPNG_VER >= 10401)
+    png_set_chunk_malloc_max(r_png_ptr, 8000000);
+#endif
 
     // set up the input control
     png_set_read_fn(r_png_ptr, file, png_pov_read_data);
@@ -377,6 +408,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     width = png_get_image_width(r_png_ptr, r_info_ptr);
     height = png_get_image_height(r_png_ptr, r_info_ptr);
+    options.CheckSize(width, height);
 
     stride = 1;
 
@@ -411,7 +443,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         Image::ImageDataType imagetype = options.itype;
         if (imagetype == Image::Undefined)
             imagetype = Image::Colour_Map;
-        image = Image::Create (width, height, imagetype, colormap) ;
+        image.reset(Image::Create (width, height, imagetype, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
         gamma.reset(); // gamma has been taken care of by transforming the color table.
 
@@ -426,24 +458,27 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         Image::RGBAMapEntry entry;
         int cmap_len = 1 << bit_depth;
         bool has_alpha = png_get_valid(r_png_ptr, r_info_ptr, PNG_INFO_tRNS);
-        png_bytep trans;
-        int num_trans;
-        png_get_tRNS(r_png_ptr, r_info_ptr, &trans, &num_trans, nullptr);
+        // In a grayscale image the tRNS chunk does not hold one alpha value per palette entry, but a single gray
+        // level marking the pixels that are fully transparent; libpng supplies no array of alpha values for it.
+        // (Only as many bits of that level as the image has per pixel are significant.)
+        png_color_16p trans_color = nullptr;
+        int trans_index = -1;
+        if (has_alpha)
+            png_get_tRNS(r_png_ptr, r_info_ptr, nullptr, nullptr, &trans_color);
+        if (trans_color != nullptr)
+            trans_index = trans_color->gray & (cmap_len - 1);
 
         for(int index = 0; index < cmap_len; index++)
         {
             entry.red = entry.green = entry.blue = IntDecode(gamma, index, cmap_len - 1);
-            entry.alpha = 1.0f ;
-            if (has_alpha)
-                if (index < num_trans)
-                    entry.alpha = IntDecode(trans[index], 255);
+            entry.alpha = (index == trans_index ? 0.0f : 1.0f);
             colormap.push_back (entry);
         }
 
         Image::ImageDataType imagetype = options.itype;
         if (imagetype == Image::Undefined)
             imagetype = has_alpha ? Image::GrayA_Int8 : Image::Gray_Int8;
-        image = Image::Create (width, height, imagetype, colormap) ;
+        image.reset(Image::Create (width, height, imagetype, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
         gamma.reset(); // gamma has been taken care of by transforming the color table.
 
@@ -466,7 +501,6 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     }
     else
     {
-        png_destroy_read_struct(&r_png_ptr, &r_info_ptr, nullptr);
         throw POV_EXCEPTION(kFileDataErr, "Unsupported color type in PNG image") ;
     }
 
@@ -474,14 +508,13 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     if (ReadPNGUpdateInfo(r_png_ptr, r_info_ptr) == false)
     {
-        png_destroy_read_struct(&r_png_ptr, &r_info_ptr, nullptr);
         if (messages.error.length() > 0)
             throw POV_EXCEPTION(kFileDataErr, messages.error.c_str());
         throw POV_EXCEPTION(kFileDataErr, "Cannot read PNG image.");
     }
 
     // Allocate row buffers for the input
-    row_ptrs = new png_bytep [height];
+    row_ptrs.resize(height, nullptr);
 
     for(int row = 0; row < height; row++)
         row_ptrs[row] = new png_byte [png_get_rowbytes(r_png_ptr, r_info_ptr)];
@@ -490,12 +523,8 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     // calls longjmp in the case of errors, and we'd rather keep that out of here.
     // NOTE: the above comment is probably out of date as of 20070325, but the
     // below code is still valid so there's no need to change it.
-    if (ReadPNGImage (r_png_ptr, row_ptrs) == false)
+    if (ReadPNGImage (r_png_ptr, row_ptrs.data()) == false)
     {
-        for(int row = 0; row < height; row++)
-            delete[] row_ptrs [row] ;
-        delete[] row_ptrs;
-        png_destroy_read_struct(&r_png_ptr, &r_info_ptr, nullptr);
         if (messages.error.length() > 0)
             throw POV_EXCEPTION(kFileDataErr, messages.error.c_str());
         throw POV_EXCEPTION(kFileDataErr, "Cannot read PNG image.");
@@ -532,7 +561,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 }
             }
 
-            image = Image::Create (width, height, imagetype);
+            image.reset(Image::Create (width, height, imagetype));
             image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
             if (bit_depth <= 8)
                 image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
@@ -546,7 +575,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 {
                     for(int row = 0; row < height; row++)
                         for(int col = 0, j = 0; col < width; col++, j += stride)
-                            SetEncodedGrayAValue (image, col, row, gamma, 255, (unsigned int) row_ptrs[row][j], row_ptrs[row][j + 1], premul) ;
+                            SetEncodedGrayAValue (image.get(), col, row, gamma, 255, (unsigned int) row_ptrs[row][j], row_ptrs[row][j + 1], premul) ;
                 }
                 else
                 {
@@ -556,7 +585,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         {
                             unsigned int c = ((unsigned short)row_ptrs[row][j] << 8) | row_ptrs[row][j + 1];
                             unsigned int a = (((unsigned short)row_ptrs[row][j + 2] << 8) | row_ptrs[row][j + 3]);
-                            SetEncodedGrayAValue (image, col, row, gamma, 65535, c, a, premul) ;
+                            SetEncodedGrayAValue (image.get(), col, row, gamma, 65535, c, a, premul) ;
                         }
                     }
                 }
@@ -568,13 +597,13 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 {
                     for(int row = 0; row < height; row++)
                         for(int col = j = 0; col < width; col++, j += stride)
-                            SetEncodedGrayValue (image, col, row, gamma, 255, (unsigned int) row_ptrs[row][j]) ;
+                            SetEncodedGrayValue (image.get(), col, row, gamma, 255, (unsigned int) row_ptrs[row][j]) ;
                 }
                 else
                 {
                     for(int row = 0; row < height; row++)
                         for(int col = j = 0; col < width; col ++, j += stride)
-                            SetEncodedGrayValue (image, col, row, gamma, 65535, ((unsigned int)row_ptrs[row][j] << 8) | row_ptrs[row][j + 1]) ;
+                            SetEncodedGrayValue (image.get(), col, row, gamma, 65535, ((unsigned int)row_ptrs[row][j] << 8) | row_ptrs[row][j + 1]) ;
                 }
             }
         }
@@ -601,7 +630,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 }
             }
 
-            image = Image::Create (width, height, imagetype);
+            image.reset(Image::Create (width, height, imagetype));
             image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
             if (bit_depth <= 8)
                 image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
@@ -618,9 +647,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         unsigned int g = row_ptrs[row][j + 1];
                         unsigned int b = row_ptrs[row][j + 2];
                         if (has_alpha)
-                            SetEncodedRGBAValue (image, col, row, gamma, 255, r, g, b, row_ptrs[row][j + 3], premul);
+                            SetEncodedRGBAValue (image.get(), col, row, gamma, 255, r, g, b, row_ptrs[row][j + 3], premul);
                         else
-                            SetEncodedRGBValue (image, col, row, gamma, 255, r, g, b);
+                            SetEncodedRGBValue (image.get(), col, row, gamma, 255, r, g, b);
                     }
                 }
             }
@@ -634,9 +663,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         unsigned int g = ((unsigned int)row_ptrs[row][j + 2] << 8) | row_ptrs[row][j + 3];
                         unsigned int b = ((unsigned int)row_ptrs[row][j + 4] << 8) | row_ptrs[row][j + 5];
                         if (has_alpha)
-                            SetEncodedRGBAValue (image, col, row, gamma, 65535, r, g, b, (((unsigned int)row_ptrs[row][j + 6] << 8) | row_ptrs[row][j + 7]), premul) ;
+                            SetEncodedRGBAValue (image.get(), col, row, gamma, 65535, r, g, b, (((unsigned int)row_ptrs[row][j + 6] << 8) | row_ptrs[row][j + 7]), premul) ;
                         else
-                            SetEncodedRGBValue (image, col, row, gamma, 65535, r, g, b) ;
+                            SetEncodedRGBValue (image.get(), col, row, gamma, 65535, r, g, b) ;
                     }
                 }
             }
@@ -650,19 +679,11 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                 image->SetIndexedValue (col, row, row_ptrs [row] [j]) ;
     }
 
-    // Clean up the rest of the PNG memory and such
-    for(int row = 0; row < height; row++)
-        delete[] row_ptrs [row] ;
-    delete[] row_ptrs;
-
-    // clean up after the read, and free any memory allocated
-    png_destroy_read_struct(&r_png_ptr, &r_info_ptr, nullptr);
-
     if (messages.error.length() > 0)
         throw POV_EXCEPTION(kFileDataErr, messages.error.c_str());
 
     options.warnings = messages.warnings ;
-    return (image) ;
+    return (image.release()) ;
 }
 
 void SetChannelValue(png_bytep& p, unsigned int v, unsigned int bpcc)
@@ -752,7 +773,7 @@ void Write (OStream *file, const Image *image, const Image::WriteOptions& option
 #endif // PNG_WRITE_gAMA_SUPPORTED
 
 #if defined(PNG_WRITE_sRGB_SUPPORTED)
-    if (options.encodingGamma && typeid(*options.encodingGamma) == typeid(SRGBGammaCurve))
+    if (!options.encodingGamma || (typeid(*options.encodingGamma) == typeid(SRGBGammaCurve))) // (sRGB is also what we use if nothing else was asked for)
         // gamma curve is sRGB transfer function; pretend that color space also matches sRGB
         png_set_sRGB(png_ptr, info_ptr, PNG_sRGB_INTENT_PERCEPTUAL); // we have to write *some* value; perceptual will probably be the most common
 #endif // PNG_WRITE_gAMA_SUPPORTED
