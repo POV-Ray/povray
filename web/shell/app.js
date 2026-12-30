@@ -1099,7 +1099,8 @@ sphere {
   }
 
   function cancelRender() {
-    if (!job) return;
+    // Another press of Stop would leave a second timer behind, which would end the next render.
+    if (!job || job.cancelled) return;
     job.cancelled = true;
     setState('Stopping…', 'busy');
     job.engine.worker.postMessage({ type: 'cancel' });
