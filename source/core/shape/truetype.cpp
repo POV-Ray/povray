@@ -85,7 +85,6 @@ const int kMaxGlyphDepth = 64;
 const int kMaxGlyphParts = 65535;
 
 const int MAX_ITERATIONS = 50;
-const DBL COEFF_LIMIT = 1.0e-20;
 
 /* For decoding glyph coordinate bit flags */
 const int ONCURVE            = 0x01;
@@ -2480,14 +2479,36 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
     return glyph;
 }
 
+/// Finds the place where a curve crosses a line in a certain direction.
+///
+/// The curve is given by its height above the line: a * t * t + b * t + c, for t from 0 to 1. That there is such a crossing is for the caller to
+/// find out. Then the result is good even at the ends of the curve, where rounding could have put it outside.
+///
+/// @param  up  Whether the curve comes from below.
+/// @return     The value of t.
+static double CrossingOnCurve(double a, double b, double c, bool up)
+{
+    const double root = sqrt(std::max(0.0, b * b - 4.0 * a * c));
+    const double slope = (up ? root : -root);   // that of the curve at the crossing
+
+    // There are two ways to write the solution. We must not subtract two numbers that are nearly the same: a curve that is an even slope
+    // has a == 0, but often for rounding only, and nothing would be left of the crossing we want.
+    if (b * slope > 0.0)
+        return clip(-2.0 * c / (b + slope), 0.0, 1.0);
+    else if (a != 0.0)
+        return clip((slope - b) / (2.0 * a), 0.0, 1.0);
+    else
+        return 0.0;
+}
+
 /* Test to see if "point" is inside the splined polygon "points". */
 bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
 {
-    int i, j, k, n, n1;
+    int i, j, n, n1;
     int winding;    // how often the outlines go round the point; those in the other direction count as negative
     int qi, ri, qj, rj;
     Contour *contour;
-    double xt[3], yt[3], roots[2];
+    double xt[3], yt[3];
     DBL *xv, *yv;
     double x0, x1, x2, t;
     double y0, y1, y2;
@@ -2564,87 +2585,60 @@ bool TrueType::Inside_Glyph(double x, double y, const GlyphStruct* glyph) const
             }
             else
             {
-                if (j == n1)
-                {
-                    x2 = xv[0];
-                    y2 = yv[0];
-                }
-                else
-                {
-                    x2 = xv[j + 1];
-                    y2 = yv[j + 1];
+                /* (There is always a next point: the last one is the first one again, and lies on the curve.) */
+                x2 = xv[j + 1];
+                y2 = yv[j + 1];
 
-                    if (!(fv[j + 1] & ONCURVE))
-                    {
-                        /*
-                         * Parabola with far end floating - readjust the far end so that it
-                         * is on the curve.
-                         */
+                if (!(fv[j + 1] & ONCURVE))
+                {
+                    /*
+                     * Parabola with far end floating - readjust the far end so that it
+                     * is on the curve.
+                     */
 
-                        x2 = 0.5 * (x1 + x2);
-                        y2 = 0.5 * (y1 + y2);
-                    }
+                    x2 = 0.5 * (x1 + x2);
+                    y2 = 0.5 * (y1 + y2);
                 }
 
-                /* only test crossing when y is in the range */
-                /* this should also help saving some computations */
-                if (((y0 < y) && (y1 < y) && (y2 < y)) ||
-                    ((y0 > y) && (y1 > y) && (y2 > y)))
-                    goto end_curve_test;
+                /*
+                 * If its ends are on different sides of our height, the curve crosses it once, otherwise twice or not at all. We must not leave
+                 * it to the solution of the equation whether there is a crossing: at the end of a curve it can be lost by rounding, or be found
+                 * for the next one, too. The ends are the same numbers for both, so this way each crossing counts once, as it does for lines.
+                 */
+                const bool below0 = (y0 < y);
+                const bool below1 = (y1 < y);
+                const bool below2 = (y2 < y);
 
-                yt[0] = y0 - 2.0 * y1 + y2;
-                yt[1] = 2.0 * (y1 - y0);
-                yt[2] = y0 - y;
-
-                k = solve_quad(yt, roots, 0.0, 1.0);
-
-                for (ri = 0; ri < k;) {
-                    if (roots[ri] <= EPSILON) {
-                        /* if y actually is not in range, discard the root */
-                        if (((y <= y0) && (y < y1)) || ((y >= y0) && (y > y1))) {
-                            k--;
-                            if (k > ri)
-                                roots[ri] = roots[ri+1];
-                            continue;
-                        }
-                    }
-                    else if (roots[ri] >= (1.0 - EPSILON)) {
-                        /* if y actually is not in range, discard the root */
-                        if (((y < y2) && (y < y1)) || ((y > y2) && (y > y1))) {
-                            k--;
-                            if (k > ri)
-                                roots[ri] = roots[ri+1];
-                            continue;
-                        }
-                    }
-
-                    ri++;
-                }
-
-                if (k > 0)
+                if ((below0 != below2) || (below0 != below1))
                 {
+                    yt[0] = y0 - 2.0 * y1 + y2;
+                    yt[1] = 2.0 * (y1 - y0);
+                    yt[2] = y0 - y;
+
+                    const bool twice = (below0 == below2) && (yt[1] * yt[1] - 4.0 * yt[0] * yt[2] > 0.0);
+
                     xt[0] = x0 - 2.0 * x1 + x2;
                     xt[1] = 2.0 * (x1 - x0);
                     xt[2] = x0;
 
-                    t = roots[0];
-
-                    xc = (xt[0] * t + xt[1]) * t + xt[2];
-
-                    if (xc > x)
-                        winding += (2.0 * yt[0] * t + yt[1] > 0.0) ? 1 : -1;
-
-                    if (k > 1)
+                    if ((below0 != below2) || twice)
                     {
-                        t = roots[1];
+                        t = CrossingOnCurve(yt[0], yt[1], yt[2], below0);
                         xc = (xt[0] * t + xt[1]) * t + xt[2];
 
                         if (xc > x)
-                            winding += (2.0 * yt[0] * t + yt[1] > 0.0) ? 1 : -1;
+                            winding += below0 ? 1 : -1;
+                    }
+
+                    if (twice)
+                    {
+                        t = CrossingOnCurve(yt[0], yt[1], yt[2], !below0);
+                        xc = (xt[0] * t + xt[1]) * t + xt[2];
+
+                        if (xc > x)
+                            winding += below0 ? -1 : 1;
                     }
                 }
-
-end_curve_test:
 
                 x0 = x2;
 
@@ -2656,79 +2650,6 @@ end_curve_test:
     return (winding != 0);
 }
 
-
-int TrueType::solve_quad(double *x, double *y, double mindist, DBL maxdist) const
-{
-    double d, a, b, c, q, r, root[2];
-
-    a = x[0];
-    b = -x[1];
-    c = x[2];
-
-    if (fabs(a) < COEFF_LIMIT)
-    {
-        if (fabs(b) < COEFF_LIMIT)
-            return 0;
-
-        q = c / b;
-
-        if (q >= mindist && q <= maxdist)
-        {
-            y[0] = q;
-            return 1;
-        }
-        else
-            return 0;
-    }
-
-    d = b * b - 4.0 * a * c;
-
-    if (d < EPSILON)
-        return 0;
-
-    d = sqrt(d);
-
-    // A curve that is an even slope in this direction has a == 0, but often for rounding only. So we must not subtract two
-    // numbers here that are nearly the same, as in (b - d) / (2 * a): that would leave nothing of the root we want.
-    if (b < 0.0)
-    {
-        r = 0.5 * (b - d);
-        root[0] = c / r;
-        root[1] = r / a;
-    }
-    else
-    {
-        r = 0.5 * (b + d);
-        root[0] = r / a;
-        root[1] = c / r;
-    }
-
-    q = root[0];
-
-    if (q >= mindist && q <= maxdist)
-    {
-        y[0] = q;
-        q = root[1];
-
-        if (q >= mindist && q <= maxdist)
-        {
-            y[1] = q;
-            return 2;
-        }
-
-        return 1;
-    }
-
-    q = root[1];
-
-    if (q >= mindist && q <= maxdist)
-    {
-        y[0] = q;
-        return 1;
-    }
-
-    return 0;
-}
 
 /*
  * Returns the distance to z = 0 in t0, and the distance to z = 1 in t1.
@@ -2806,14 +2727,9 @@ class OutlineCrossings
         void Sort()
         {
             OutlineCrossing *const crossings = (mCount > kFew) ? mMany.data() : mFew;
-            int winding = 0;
+            int winding = 0;    // that of the places on the ray up to the crossing; it is 0 again after the last one, as each outline is closed
 
-            for (int i = 0; i < mCount; i++)
-                winding += crossings[i].turn;
-
-            // Each outline is closed, so they must add up to 0. If they don't, the ray has just missed or met twice the place where two
-            // pieces of an outline join, and we cannot tell the walls from the others. Then all count as walls.
-            if ((mCount < 3) || (winding != 0))
+            if (mCount < 3)
                 return;
 
             std::sort(crossings, crossings + mCount, [](const OutlineCrossing& a, const OutlineCrossing& b) { return a.depth < b.depth; });
@@ -2897,13 +2813,14 @@ class OutlineCrossings
 bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphStruct* glyph, DBL glyph_depth, const BasicRay& ray, IStack& Depth_Stack, TraceThreadData *Thread)
 {
     Contour *contour;
-    int i, j, k, l, n, m;
+    int i, j, n, m;
     bool Flag = false;
     Vector3d N, IPoint;
     DBL Depth;
     double x0, x1, y0, y1, x2, y2, t, t0, t1, z;
     double xt0, xt1, xt2, yt0, yt1, yt2;
-    double a, b, c, d0, d1, C[3], S[2];
+    double d0, d1, C[3];
+    double side0, side1, side2, sideStart;
     DBL *xv, *yv;
     BYTE *fv;
     int dirflag = 0;
@@ -2973,9 +2890,11 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
      * walls
      */
 
-    a = D[Y];
-    b = -D[X];
-    c = (P[Y] * D[X] - P[X] * D[Y]);
+    /*
+     * As in Inside_Glyph(), the ray crosses a line if the ends are on different sides of the ray, and a curve twice or not at all if they are on
+     * the same side. How far a point is to one side is worked out once only for each point where two pieces of an outline meet, so that they
+     * always agree about it.
+     */
 
     n = glyph->header.numContours;
 
@@ -2987,6 +2906,8 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
         x0 = xv[0];
         y0 = yv[0];
         m = contour->count;
+        sideStart = D[Y] * (x0 - P[X]) - D[X] * (y0 - P[Y]);
+        side0 = sideStart;
 
         for (j = 1; j <= m; j++)
         {
@@ -2999,51 +2920,43 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
                 d0 = (x1 - x0);
                 d1 = (y1 - y0);
 
-                t0 = d1 * D[X] - d0 * D[Y];
+                side1 = (j == m) ? sideStart : D[Y] * (x1 - P[X]) - D[X] * (y1 - P[Y]);
 
-                if (fabs(t0) < EPSILON)
-                    /* No possible intersection */
-                    goto end_line_test;
+                if ((side0 < 0.0) != (side1 < 0.0))
+                {
+                    t = side0 / (side0 - side1);
 
-                t = (D[X] * (P[Y] - y0) - D[Y] * (P[X] - x0)) / t0;
+                    if (dirflag)
+                        t = ((x0 + t * d0) - P[X]) / D[X];
+                    else
+                        t = ((y0 + t * d1) - P[Y]) / D[Y];
 
-                if (t < 0.0 || t > 1.0)
-                    goto end_line_test;
+                    crossings.Add(t, -d1, d0, (side0 < 0.0) ? 1 : -1);
+                }
 
-                if (dirflag)
-                    t = ((x0 + t * d0) - P[X]) / D[X];
-                else
-                    t = ((y0 + t * d1) - P[Y]) / D[Y];
-
-                crossings.Add(t, -d1, d0, (t0 < 0.0) ? 1 : -1);
-            end_line_test:
                 x0 = x1;
                 y0 = y1;
+                side0 = side1;
             }
             else
             {
-                if (j == m)
+                x2 = xv[j + 1];
+                y2 = yv[j + 1];
+
+                if (!(fv[j + 1] & ONCURVE))
                 {
-                    x2 = xv[0];
-                    y2 = yv[0];
+
+                    /*
+                     * Parabola with far end DBLing - readjust the far end so that it
+                     * is on the curve.  (In the correct place too.)
+                     */
+
+                    x2 = 0.5 * (x1 + x2);
+                    y2 = 0.5 * (y1 + y2);
                 }
-                else
-                {
-                    x2 = xv[j + 1];
-                    y2 = yv[j + 1];
 
-                    if (!(fv[j + 1] & ONCURVE))
-                    {
-
-                        /*
-                         * Parabola with far end DBLing - readjust the far end so that it
-                         * is on the curve.  (In the correct place too.)
-                         */
-
-                        x2 = 0.5 * (x1 + x2);
-                        y2 = 0.5 * (y1 + y2);
-                    }
-                }
+                side1 = D[Y] * (x1 - P[X]) - D[X] * (y1 - P[Y]);
+                side2 = (j + 1 == m) ? sideStart : D[Y] * (x2 - P[X]) - D[X] * (y2 - P[Y]);
 
                 /* Make the interpolating quadrics */
 
@@ -3054,24 +2967,30 @@ bool TrueType::GlyphIntersect(const Vector3d& P, const Vector3d& D, const GlyphS
                 yt1 = 2.0 * (y1 - y0);
                 yt0 = y0;
 
-                C[0] = a * xt2 + b * yt2;
-                C[1] = a * xt1 + b * yt1;
-                C[2] = a * xt0 + b * yt0 + c;
+                C[0] = D[Y] * xt2 - D[X] * yt2;
+                C[1] = D[Y] * xt1 - D[X] * yt1;
+                C[2] = side0;
 
-                k = solve_quad(C, S, 0.0, 1.0);
+                const bool below = (side0 < 0.0);
+                const bool once = (below != (side2 < 0.0));
+                const bool twice = !once && (below != (side1 < 0.0)) && (C[1] * C[1] - 4.0 * C[0] * C[2] > 0.0);
 
-                for (l = 0; l < k; l++)
+                for (int crossing = 0; crossing < (once ? 1 : twice ? 2 : 0); crossing++)
                 {
-                    if (dirflag)
-                        t = ((S[l] * S[l] * xt2 + S[l] * xt1 + xt0) - P[X]) / D[X];
-                    else
-                        t = ((S[l] * S[l] * yt2 + S[l] * yt1 + yt0) - P[Y]) / D[Y];
+                    const bool up = (below == (crossing == 0));
+                    const double at = CrossingOnCurve(C[0], C[1], C[2], up);
 
-                    crossings.Add(t, -2.0 * yt2 * S[l] - yt1, 2.0 * xt2 * S[l] + xt1, (2.0 * C[0] * S[l] + C[1] > 0.0) ? 1 : -1);
+                    if (dirflag)
+                        t = ((at * at * xt2 + at * xt1 + xt0) - P[X]) / D[X];
+                    else
+                        t = ((at * at * yt2 + at * yt1 + yt0) - P[Y]) / D[Y];
+
+                    crossings.Add(t, -2.0 * yt2 * at - yt1, 2.0 * xt2 * at + xt1, up ? 1 : -1);
                 }
 
                 x0 = x2;
                 y0 = y2;
+                side0 = side2;
             }
         }
     }
