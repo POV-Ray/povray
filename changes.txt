@@ -624,6 +624,10 @@ Miscellaneous:
     macro that makes an isosurface only to look at it with `trace()`, and is
     called several times.
 
+  - A ray could pass through an `isosurface` without meeting it, because the
+    ray before had just missed it. This left wrong pixels in a few pictures,
+    most of them close to the edge of the surface.
+
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
     source, cast its shadow only when the shadow cache happened to hold that

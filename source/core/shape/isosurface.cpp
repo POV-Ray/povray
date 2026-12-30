@@ -979,11 +979,8 @@ bool IsoSurface::Function_Find_Root_R(ISO_ThreadData& itd, const ISO_Pair* EP1, 
             itd.tl = EP2->t;
             return true;
         }
-        else
-            return false;
     }
-
-    if((EP1->f + EP2->f - dt) < 0)
+    else if((EP1->f + EP2->f - dt) < 0)
     {
         t21 *= 0.5;
         dt *= 0.5;
@@ -996,8 +993,11 @@ bool IsoSurface::Function_Find_Root_R(ISO_ThreadData& itd, const ISO_Pair* EP1, 
         else
             return true;
     }
-    else
-        return false;
+
+    // There is no surface in this part of the ray. Remember how close to zero the function may come there: at the given gradient, that
+    // can be closer than at any of the points looked at, and a ray nearby may then meet a surface that this one just misses.
+    itd.fmax = min(0.5 * (EP1->f + EP2->f - dt), itd.fmax);
+    return false;
 }
 
 
