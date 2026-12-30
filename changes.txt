@@ -1312,6 +1312,12 @@ Miscellaneous:
     message, or, where a return action was set, showed only that action's
     message, as if the program had run.
 
+  - Windows: a shell-out that named a file which is no program, such as a
+    Python or PowerShell script, crashed POV-Ray. It now gives a warning as
+    above, e.g. "'cleanup.py' is not a valid Win32 application.", and the
+    render goes on. To run a script, name the program that runs it, and give
+    it the script as its first parameter.
+
   - On Unix, a mistake in an INI file or on the command line stopped the
     program without saying what it was. The message is now shown, for an INI
     file with its name and the line.
