@@ -1076,6 +1076,12 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - `Create_Ini` wrote a negated return action of a shell-out, such as
+    `Pre_Scene_Return=-q`, without its sign, so that a render with the file
+    did the opposite. A return action without a value (`Pre_Frame_Return=`)
+    was written without the end of the line, and the setting that followed was
+    lost.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault
