@@ -653,6 +653,9 @@ Miscellaneous:
   - Negative counts in `mesh2` and `mesh_camera` are now errors. They could
     crash the parser or start a render that never ended.
 
+  - Negative array dimensions, and dimensions for more elements than can be
+    counted, are now errors. Some of them could crash the parser.
+
   - A `text` object with a character above U+00FF that the font does not have
     no longer gives a wrong glyph, a misleading error or a crash with some
     fonts, such as `timrom.ttf`.

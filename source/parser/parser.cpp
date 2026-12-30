@@ -9926,7 +9926,6 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
 
 void Parser::Destroy_Ident_Data(void *Data, int Type)
 {
-    int i;
     POV_ARRAY *a;
     DATA_FILE *Temp_File;
     POV_PARAM *Par;
@@ -10024,8 +10023,8 @@ void Parser::Destroy_Ident_Data(void *Data, int Type)
                 a->discarded = true;
                 break;
             }
-            for (i = 0; i < a->DataPtrs.size(); ++i)
-                Destroy_Ident_Data(a->DataPtrs[i], a->ElementType(i));
+            for (size_t n = 0; n < a->DataPtrs.size(); ++n)
+                Destroy_Ident_Data(a->DataPtrs[n], a->ElementType(n));
             delete a;
             break;
         case DICTIONARY_ID_TOKEN:
@@ -11104,8 +11103,8 @@ void *Parser::Copy_Identifier (void *Data, int Type)
                 na->Mags[i] = a->Mags[i];
             }
             na->DataPtrs.append(a->DataPtrs.size(), nullptr);
-            for (i=0; i<a->DataPtrs.size(); i++)
-                na->DataPtrs[i] = reinterpret_cast<void *>(Copy_Identifier(a->DataPtrs[i], a->ElementType(i)));
+            for (size_t n = 0; n < a->DataPtrs.size(); ++n)
+                na->DataPtrs[n] = reinterpret_cast<void *>(Copy_Identifier(a->DataPtrs[n], a->ElementType(n)));
             na->Types = a->Types;
             New = reinterpret_cast<void *>(na);
             break;
