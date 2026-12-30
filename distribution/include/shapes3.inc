@@ -102,8 +102,9 @@
 #local O_min = min_extent ( SEgment_OBject );
 #local O_max = max_extent ( SEgment_OBject );
 
-#local O_max_x = max (O_min.x, O_max.x);
-#local O_max_z = max (O_min.z, O_max.z);
+// how far the object reaches from the y axis, on either side
+#local O_max_x = max (abs(O_min.x), abs(O_max.x));
+#local O_max_z = max (abs(O_min.z), abs(O_max.z));
 
 #local R_max = 1.5*max(O_max_x,O_max_z);
 

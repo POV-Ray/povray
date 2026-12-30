@@ -1074,6 +1074,10 @@ Miscellaneous:
     left nothing for 720 degrees and more. Full turns now leave the whole
     object.
 
+    `Segment_of_Object` also cut off what reached further to the negative side
+    of x and z than to the positive one, so that part of an object that is not
+    around the y axis, or all of it, was missing.
+
   - On Unix, Ctrl-C pressed while a shell-out command was running did not
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
