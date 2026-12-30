@@ -79,6 +79,12 @@ namespace pov_base
 
 using std::allocator;
 
+void Image::ReadOptions::CheckSize(POV_ULONG width, POV_ULONG height) const
+{
+    if (ExceedsLimit(width, height))
+        throw POV_EXCEPTION(kFileDataErr, "Image is too large (" + std::to_string(width) + " x " + std::to_string(height) + " pixels)");
+}
+
 Image::WriteOptions::WriteOptions() :
     ditherStrategy(GetNoOpDitherStrategy()),
     offset_x(0),

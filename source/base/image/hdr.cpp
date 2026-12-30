@@ -222,6 +222,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
 
     if((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (image has no pixels)");
+    options.CheckSize(width, height);
 
     if(imagetype == Image::Undefined)
         imagetype = Image::RGBFT_Float;

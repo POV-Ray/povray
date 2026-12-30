@@ -593,6 +593,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     if ((file_width == 0) || (file_height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid BMP file (image has no pixels)");
+    options.CheckSize(file_width, file_height);
 
     bool has_alpha = file_depth == 32 ;
 

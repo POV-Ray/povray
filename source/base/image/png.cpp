@@ -377,6 +377,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     width = png_get_image_width(r_png_ptr, r_info_ptr);
     height = png_get_image_height(r_png_ptr, r_info_ptr);
+    options.CheckSize(width, height);
 
     stride = 1;
 

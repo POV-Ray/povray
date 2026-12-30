@@ -51,6 +51,7 @@
 #include "base/povdebug.h"
 
 using pov_base::Image;
+typedef Image::ReadOptions ReadOptions;
 
 namespace
 {
@@ -133,7 +134,7 @@ Bytes PackRows(const Indices& rows, unsigned bits, unsigned align, bool bottomUp
 /// Reads a picture and describes it as text: its size, then its rows from the top, separated by ` / `, with each pixel
 /// as `rrggbb`, or as `rrggbb:aa` if it is not opaque. If the reader refuses the file, the text is `error`, and
 /// `message` tells why.
-std::string Read(Image::ImageFileType type, const Bytes& file, std::string *message = nullptr)
+std::string Read(Image::ImageFileType type, const Bytes& file, std::string *message = nullptr, const ReadOptions& options = ReadOptions())
 {
     // An own block of exactly this size, so that a memory checker notices any access past the end of the file.
     std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
@@ -143,7 +144,7 @@ std::string Read(Image::ImageFileType type, const Bytes& file, std::string *mess
 
     try
     {
-        image.reset(Image::Read(type, &stream));
+        image.reset(Image::Read(type, &stream, options));
     }
     catch (const pov_base::Exception& e)
     {
@@ -781,6 +782,61 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
 
     // Expected values are those of the formats' own descriptions, which are named above. Where changes.txt describes the
     // behaviour as well, the test says so.
+
+    BOOST_AUTO_TEST_CASE( SizeLimit )
+    {
+        // A program can limit the number of pixels (`maxPixels` in the options for reading, see there). A picture of just as many is read.
+        const Indices rows = { "0123", "3210" };
+        struct Picture { std::string name; Image::ImageFileType type; Bytes file; unsigned pixels; };
+        std::vector<Picture> pictures = {
+            { "IFF",        Image::IFF, IffFile::Form(IffFile::Header(4, 2, 2) + IffFile::Palette(kFour) +
+                                                      IffFile::Chunk("BODY", IffFile::Planes(IffFile::Numbers(rows), 2))), 8 },
+            { "BMP",        Image::BMP, BmpFile(4, 2, 4, kFour, PackRows(rows, 4, 4, true), 0, 40, 4), 8 },
+            { "BMP without palette", Image::BMP, BmpFile(2, 1, 24, "", Hex("0000ff 302010 0000")), 2 },
+            { "Radiance HDR", Image::HDR, HdrFile("-Y 2 +X 3", { 21, 22, 23, 24, 25, 26 }), 6 },
+            { "Targa",      Image::TGA, TargaFile(2, 2, 1, 24, 0, Hex("0000ff 302010")), 2 },
+            { "GIF",        Image::GIF, GifFile(rows, kFour, false), 8 },
+            { "PGM",        Image::PGM, "P5\n4 2\n255\n" + Hex("00102030 40506070"), 8 },
+            { "PPM",        Image::PPM, "P6\n2 1\n255\n" + Hex("ff0000 102030"), 2 },
+        };
+#ifndef LIBTIFF_MISSING
+        pictures.push_back({ "TIFF", Image::TIFF, PaletteTiff(rows, 4, kFour).Make({ PackRows(rows, 4, 1) }, 2), 8 });
+        pictures.push_back({ "TIFF without palette", Image::TIFF, PlainTiff(2, 1, 2, { 8, 8, 8 }).Make({ Hex("ff0000 102030") }, 1), 2 });
+#endif
+#ifndef LIBJPEG_MISSING
+        // one block of 8 by 8 pixels, all of the same grey
+        pictures.push_back({ "JPEG", Image::JPEG, Hex("ffd8 ffdb0043 00") + Bytes(64, char(1)) + Hex("ffc0000b 08 0008 0008 01 011100") +
+                                                  Hex("ffc40014 00 01") + Bytes(15, char(0)) + Hex("00 ffc40014 10 01") + Bytes(15, char(0)) +
+                                                  Hex("00 ffda0008 01 0100 003f00 3f ffd9"), 64 });
+#endif
+#ifndef LIBPNG_MISSING
+        pictures.push_back({ "PNG", Image::PNG, PngFile::File(2, 1, 8, PngFile::kColour, { Hex("ff0000 102030") }), 2 });
+        pictures.push_back({ "PNG with a palette", Image::PNG, PngFile::File(4, 2, 2, PngFile::kPalette, { PackRow("0123", 2, 1), PackRow("3210", 2, 1) },
+                                                                             PngFile::Chunk("PLTE", Hex(kFour))), 8 });
+        pictures.push_back({ "PNG in grey", Image::PNG, PngFile::File(4, 1, 8, PngFile::kGrey, { Hex("0055aaff") }), 4 });
+#endif
+#ifndef OPENEXR_MISSING
+        pictures.push_back({ "OpenEXR", Image::EXR, ExrFile(rows, kFour).Make(), 8 });
+#endif
+
+        for (const Picture& p : pictures)
+            BOOST_TEST_CONTEXT(p.name)
+            {
+                const std::string whole = Read(p.type, p.file);
+                BOOST_CHECK_NE(whole, "error");
+                ReadOptions options;
+                BOOST_CHECK_EQUAL(options.maxPixels, 0u);
+                options.maxPixels = p.pixels;
+                BOOST_CHECK_EQUAL(Read(p.type, p.file, nullptr, options), whole);
+                for (unsigned less : { p.pixels - 1, 1u })
+                {
+                    std::string message;
+                    options.maxPixels = less;
+                    BOOST_CHECK_EQUAL(Read(p.type, p.file, &message, options), "error");
+                    BOOST_CHECK_NE(message.find("too large"), std::string::npos);
+                }
+            }
+    }
 
     BOOST_AUTO_TEST_SUITE( Iff )
 
@@ -1486,6 +1542,39 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                             BOOST_CHECK_EQUAL(read.substr(0, row.before.size()), row.before);
                     }
         }
+
+        BOOST_AUTO_TEST_CASE( LargerThanAllowed )
+        {
+            // The limit for the number of pixels applies to a tile, and to a row of whole tiles, too. A file can claim any size, which must not
+            // cost more than reading its header.
+            const Bytes hugeWindow = ExrFile::Attribute("dataWindow", "box2i", ExrFile::Box(0, 0, 65536, 65535));
+            const std::string expected = Expected(kRows, kColours);
+            struct { const char *name; Bytes file; unsigned limit; bool allowed; } table[] = {
+                { "tiles of 2 by 2",                    ExrFile(kRows, kColours).Tiles(2, 2).Make(), 9, true },
+                { "a tile of 64 by 32",                 ExrFile(kRows, kColours).Tiles(64, 32).Make(), 64 * 32, true },
+                { "a tile of 64 by 32, one too many",   ExrFile(kRows, kColours).Tiles(64, 32).Make(), 64 * 32 - 1, false },
+                { "a row of tiles of 1 by 100",         ExrFile(kRows, kColours).Tiles(1, 100).Make(), 300, true },
+                { "a row of tiles of 1 by 100, one too many", ExrFile(kRows, kColours).Tiles(1, 100).Make(), 299, false },
+                { "very wide",                          ExrFile(kRows, kColours).ClaimSize(1000000000, 3).Make(), 1000000, false },
+                { "very high",                          ExrFile(kRows, kColours).ClaimSize(3, 1000000000).Make(), 1000000, false },
+                { "both",                               ExrFile(kRows, kColours).ClaimSize(1000000000, 1000000000).Make(), 1000000, false },
+                { "a number of pixels that is small in 32 bits", ExrFile(kRows, kColours).ClaimSize(65537, 65536).Make(), 1000000, false },
+                { "two sizes in one header",            ExrFile(kRows, kColours).Add(hugeWindow).Make(), 1000000, false },
+                { "two images",                         ExrFile::TwoImages(ExrFile(kRows, kColours), ExrFile(kRows, kColours)), 9, true },
+                { "two images, the second one very high", ExrFile::TwoImages(ExrFile(kRows, kColours), ExrFile(kRows, kColours).ClaimSize(3, 1000000000)), 1000000, false },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                {
+                    std::string message;
+                    ReadOptions options;
+                    options.maxPixels = row.limit;
+                    BOOST_CHECK_EQUAL(Read(Image::EXR, row.file, &message, options), row.allowed ? expected : "error");
+                    if (!row.allowed)
+                        BOOST_CHECK_NE(message.find("too large"), std::string::npos);
+                }
+        }
+
 
     BOOST_AUTO_TEST_SUITE_END()
 
