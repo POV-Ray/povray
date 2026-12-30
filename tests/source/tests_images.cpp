@@ -1418,6 +1418,45 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Netpbm )
+
+        const std::string kColours = "2x2: ff0000 00ff00 / 0000ff 102030";
+        const std::string kGreys = "3x1: 000000 808080 ffffff";
+
+        BOOST_AUTO_TEST_CASE( KindsOfFiles )
+        {
+            // these worked before
+            CheckAll(Image::PPM, {
+                { "P3",                 "P3\n2 2\n255\n255 0 0  0 255 0\n0 0 255  16 32 48\n", kColours },
+                { "P3, with a comment", "P3\n# two rows\n2 2\n255\n255 0 0  0 255 0\n0 0 255  16 32 48\n", kColours },
+                { "P6",                 "P6\n2 2\n255\n" + Hex("ff0000 00ff00 0000ff 102030"), kColours },
+                { "P6, 16 bits",        "P6\n2 2\n65535\n" + Hex("ffff00000000 0000ffff0000 00000000ffff 101020203030"), kColours },
+            });
+            CheckAll(Image::PGM, {
+                { "P2",                 "P2\n3 1\n255\n0 128 255\n", kGreys },
+                { "P5",                 "P5\n3 1\n255\n" + Hex("00 80 ff"), kGreys },
+                { "P5, 16 bits",        "P5\n3 1\n65535\n" + Hex("0000 8080 ffff"), kGreys },
+            });
+        }
+
+        BOOST_AUTO_TEST_CASE( CutShort )
+        {
+            const Bytes files[] = {
+                "P6\n2 2\n255\n" + Hex("ff0000 00ff00 0000ff 102030"),
+                "P6\n2 1\n65535\n" + Hex("ffff00000000 0000ffff0000"),
+                "P5\n3 1\n255\n" + Hex("00 80 ff"),
+                "P5\n3 1\n65535\n" + Hex("0000 8080 ffff"),
+                "P3\n2 1\n255\n255 0 0  0 255 7",
+                "P2\n3 2\n255\n0 128 255\n255 128 7",
+            };
+            for (const Bytes& file : files)
+                BOOST_TEST_CONTEXT(file.substr(0, 2) << ", " << file.size() << " bytes")
+                    CheckCutShort(Image::PPM, file, file.size());
+            BOOST_CHECK_EQUAL(Read(Image::PPM, "P2\n3 1\n255\n0 128 x\n"), "error");
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Targa )
 
         BOOST_AUTO_TEST_CASE( Alpha32 )

@@ -50,6 +50,7 @@
 
 // C++ variants of standard C header files
 #include <cctype>
+#include <memory>
 
 // Standard C++ header files
 #include <vector>
@@ -293,13 +294,12 @@ inline static POV_UINT16 ReadNetpbmRasterValue (IStream *file, NetpbmDataFormat 
 
 /*****************************************************************************/
 
-// TODO: make sure we destroy the image if we throw an exception
 Image *Read (IStream *file, const Image::ReadOptions& options)
 {
     POV_UINT32          width;
     POV_UINT32          height;
     POV_UINT32          maxval;
-    Image               *image = nullptr;
+    std::unique_ptr<Image> image;               // (freed when the file turns out to be damaged)
     unsigned char       magicNumber[2];
 
     bool                isMonochrome;
@@ -395,7 +395,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     if ((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid Netpbm (PBM/PGM/PPM) file (image has no pixels)");
     options.CheckSize(width, height);
-    image = Image::Create (width, height, imagetype) ;
+    image.reset(Image::Create (width, height, imagetype)) ;
     // NB: PGM files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
     image->TryDeferDecoding(gamma, maxImageVal); // try to have gamma adjustment being deferred until image evaluation.
 
@@ -406,21 +406,21 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
             if (isMonochrome)
             {
                 g = ReadNetpbmRasterValue (file, dataFormat);
-                SetEncodedGrayValue (image, x, i, gamma, maxImageVal, g);
+                SetEncodedGrayValue (image.get(), x, i, gamma, maxImageVal, g);
             }
             else
             {
                 r = ReadNetpbmRasterValue (file, dataFormat);
                 g = ReadNetpbmRasterValue (file, dataFormat);
                 b = ReadNetpbmRasterValue (file, dataFormat);
-                SetEncodedRGBValue (image, x, i, gamma, maxImageVal, r,g,b);
+                SetEncodedRGBValue (image.get(), x, i, gamma, maxImageVal, r,g,b);
             }
         }
     }
 
     // TODO - we may want to warn in case we haven't reached the end of file yet.
 
-    return image;
+    return image.release();
 }
 
 } // end of namespace Netpbm
