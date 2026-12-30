@@ -1014,6 +1014,12 @@ Miscellaneous:
     continued with its own size. A damaged block in a state file no longer
     crashes POV-Ray either: what comes before it is used.
 
+  - Continuing (`+C`) a render with a larger image size, another part of the
+    image (`+SC`, `+EC`, `+SR`, `+ER`) or other blocks (`+BS`, `+RP`, `+RS`)
+    than it was begun with gave a wrong image without a message. This is now
+    refused in the same way. (If only the height is larger, this is noticed
+    only if the render had reached its last row of blocks.)
+
   - A `mesh2` face with exactly two texture indices (one or three are allowed)
     is now refused with an error; it used to crash POV-Ray when rendered.
 

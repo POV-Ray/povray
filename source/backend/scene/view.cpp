@@ -240,6 +240,45 @@ void ViewData::getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &
      }/* all values are covered */
 }
 
+POVRect ViewData::GetRectangle(unsigned int serial)
+{
+    unsigned int blockX;
+    unsigned int blockY;
+    getBlockXY(serial, blockX, blockY);
+
+    return POVRect(renderArea.left + (blockX * blockSize),
+                   renderArea.top + (blockY * blockSize),
+                   min(renderArea.left + ((blockX + 1) * blockSize) - 1, renderArea.right),
+                   min(renderArea.top + ((blockY + 1) * blockSize) - 1, renderArea.bottom));
+}
+
+void ViewData::CheckFinishedBlocks(const vector<POVMSInt>& blocks)
+{
+    for(size_t i = 0; i + 4 < blocks.size(); i += 5)
+    {
+        const unsigned int serial = blocks[i];
+        const POVRect finished(blocks[i + 1], blocks[i + 2], blocks[i + 3], blocks[i + 4]);
+        bool same = false;
+
+        if(serial < blockWidth * blockHeight)
+        {
+            const POVRect rect(GetRectangle(serial));
+
+            same = (finished.left == rect.left) && (finished.top == rect.top) && (finished.right == rect.right) && (finished.bottom == rect.bottom);
+
+            // The last pass of a preview leaves out the pixels that an earlier pass has drawn already. In a block of a single
+            // column or row, the first or last pixel can be one of them.
+            if((same == false) && ((rect.GetWidth() == 1) || (rect.GetHeight() == 1)))
+                same = (finished.left >= rect.left) && (finished.top >= rect.top) && (finished.right <= rect.right) && (finished.bottom <= rect.bottom);
+        }
+
+        if(same == false)
+            throw POV_EXCEPTION(kParamErr, "Cannot continue: the state file is of a render with another size, another part of the image (start and end column or row), "
+                                "or other blocks (Render_Block_Size, Render_Pattern or Render_Block_Step). Render with the settings it was begun with, "
+                                "or without Continue_Trace (+C) to start again, which replaces the file.");
+    }
+}
+
 bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial)
 {
     std::lock_guard<std::mutex> lock(nextBlockMutex);
@@ -344,14 +383,7 @@ bool ViewData::DispatchNextBlock(POVRect& rect, unsigned int& serial)
         nextBlock++;
     }
 
-    unsigned int blockX;
-    unsigned int blockY;
-    getBlockXY(nextBlock,blockX,blockY);
-
-    rect.left = renderArea.left + (blockX * blockSize);
-    rect.right = min(renderArea.left + ((blockX + 1) * blockSize) - 1, renderArea.right);
-    rect.top = renderArea.top + (blockY * blockSize);
-    rect.bottom = min(renderArea.top + ((blockY + 1) * blockSize) - 1, renderArea.bottom);
+    rect = GetRectangle(nextBlock);
 
     pixelsPending += rect.GetArea();
 
@@ -475,14 +507,7 @@ bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial, BlockInfo*&
         }
     }
 
-    unsigned int blockX ;
-    unsigned int blockY ;
-    getBlockXY(serial,blockX,blockY);
-
-    rect.left = renderArea.left + (blockX * blockSize);
-    rect.right = min(renderArea.left + ((blockX + 1) * blockSize) - 1, renderArea.right);
-    rect.top = renderArea.top + (blockY * blockSize);
-    rect.bottom = min(renderArea.top + ((blockY + 1) * blockSize) - 1, renderArea.bottom);
+    rect = GetRectangle(serial);
 
     pixelsPending += rect.GetArea();
 
@@ -1001,6 +1026,9 @@ void View::StartRender(POVMS_Object& renderOptions)
     viewData.pixelsCompleted = 0;
 
     // continue trace
+    if(renderOptions.Exist(kPOVAttrib_PixelBlockList) == true)
+        viewData.CheckFinishedBlocks(renderOptions.GetIntVector(kPOVAttrib_PixelBlockList));
+
     nextblock = renderOptions.TryGetInt(kPOVAttrib_PixelId, 0);
 
     if(renderOptions.Exist(kPOVAttrib_PixelSkipList) == true)

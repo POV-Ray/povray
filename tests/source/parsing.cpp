@@ -176,7 +176,7 @@ private:
 
 }
 
-Outcome Parse(const std::string& scene, Files files)
+Outcome Parse(const std::string& scene, Files files, const std::function<void(pov::Scene&, void *)>& then)
 {
     static const bool ready = (pov::Initialize_Noise(), pov::InitializePatternGenerators(), true);
     (void)ready;
@@ -202,6 +202,8 @@ Outcome Parse(const std::string& scene, Files files)
             parsing.StartParser(options);
             while (parsing.IsParsing() && !parsing.Failed())
                 Delay(1);
+            if (then && !parsing.Failed())
+                then(parsing, context);
         }
         frontEnd.HandleMessages();
         pov_tests::gPovmsMeanwhile = nullptr;
