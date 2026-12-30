@@ -194,7 +194,8 @@ struct Font
             Bytes pairs;
             for (const Pair& p : kerning)
                 pairs += Be16(p.left) + Be16(p.right) + Be16(p.value * kCell);
-            tables.insert(tables.begin() + 5, { "kern", Be16(0) + Be16(1) + Be16(0) + Be16(int(14 + pairs.size())) + Be16(1) +
+            // At the end, so that the test CutShort can cut it while the others are whole.
+            tables.push_back({ "kern", Be16(0) + Be16(1) + Be16(0) + Be16(int(14 + pairs.size())) + Be16(1) +
                                                         Be16(int(kerning.size())) + Bytes(6, char(0)) + pairs });
         }
 
@@ -346,6 +347,15 @@ struct ObjectDeleter
 };
 
 const double kDepth = 1.0;
+
+/// A file in memory that says whether it is still open.
+struct CountedStream : public pov_base::IMemStream
+{
+    int& open;
+
+    CountedStream(const unsigned char *data, size_t size, int& count) : pov_base::IMemStream(data, size, "test"), open(count) { ++open; }
+    virtual ~CountedStream() override { --open; }
+};
 
 /// A text object, together with what must be there as long as it is.
 struct TextObject
@@ -1244,6 +1254,31 @@ BOOST_AUTO_TEST_SUITE( Fonts )
                     BOOST_CHECK_MESSAGE((drawn == "error") || (drawn == whole), drawn);
             }
         }
+    }
+
+    BOOST_AUTO_TEST_CASE( RefusedFonts )
+    {
+        // If a font is refused, its file is closed. (A leak checker sees the same about what was read of it.)
+        Font font = Letters();
+        font.kerning = { { kStem, kBar, -1 } };
+        const Bytes file = font.Make();
+        std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+        std::copy(file.begin(), file.end(), data.get());
+        int open = 0, refused = 0;
+        const auto read = [&](const Bytes& file) {
+            try
+            {
+                const TrueTypeFont font(UCS2String(), new CountedStream(data.get(), file.size(), open), kStringEncoding_UTF8);
+                BOOST_CHECK_EQUAL(open, 1);
+            }
+            catch (const pov_base::Exception&) { ++refused; } };
+        read(file);
+        BOOST_CHECK_EQUAL(open, 0);
+        BOOST_CHECK_EQUAL(refused, 0);
+        for (size_t length = 0; length < file.size(); ++length)
+            read(file.substr(0, length));
+        BOOST_CHECK_EQUAL(open, 0);
+        BOOST_CHECK_GT(refused, 100);
     }
 
 BOOST_AUTO_TEST_SUITE_END()
