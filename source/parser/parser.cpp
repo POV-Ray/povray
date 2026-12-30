@@ -7389,16 +7389,8 @@ void Parser::Parse_Frame ()
                                   "Future versions may not support 'max_trace_level' outside global_settings.");
                 }
                 Global_Setting_Warn();
-                Max_Trace_Level = (int)Parse_Float();
-                Max_Trace_Level = max(1, Max_Trace_Level);
+                Max_Trace_Level = Parse_Max_Trace_Level();
                 Had_Max_Trace_Level = true;
-                if(Max_Trace_Level > MAX_TRACE_LEVEL_LIMIT)
-                {
-                    Warning("Maximum max_trace_level is %d but %d was specified.\n"
-                               "Going to use max_trace_level %d.",
-                               MAX_TRACE_LEVEL_LIMIT, Max_Trace_Level, MAX_TRACE_LEVEL_LIMIT);
-                    Max_Trace_Level = MAX_TRACE_LEVEL_LIMIT;
-                }
             END_CASE
 
             CASE (MAX_INTERSECTIONS_TOKEN)
@@ -7513,18 +7505,8 @@ void Parser::Parse_Global_Settings()
         END_CASE
 
         CASE (MAX_TRACE_LEVEL_TOKEN)
-        {
-            int Trace_Level = (int)Parse_Float();
-            Max_Trace_Level = max(1, Trace_Level);
+            Max_Trace_Level = Parse_Max_Trace_Level();
             Had_Max_Trace_Level = true;
-            if(Max_Trace_Level > MAX_TRACE_LEVEL_LIMIT)
-            {
-                Warning("Maximum max_trace_level is %d but %d was specified.\n"
-                        "Going to use max_trace_level %d.",
-                        MAX_TRACE_LEVEL_LIMIT, Max_Trace_Level, MAX_TRACE_LEVEL_LIMIT);
-                Max_Trace_Level = MAX_TRACE_LEVEL_LIMIT;
-            }
-        }
         END_CASE
 
         CASE (ADC_BAILOUT_TOKEN)
@@ -10923,6 +10905,24 @@ void Parser::Global_Setting_Warn()
     }
 
     POV_FREE(str);
+}
+
+
+
+/*****************************************************************************/
+
+int Parser::Parse_Max_Trace_Level()
+{
+    // This has to be compared before it is converted, as it may be too large for an integer.
+    DBL level = max(1.0, trunc(Parse_Float()));
+    if (level > MAX_TRACE_LEVEL_LIMIT)
+    {
+        Warning("Maximum max_trace_level is %d but %.10g was specified.\n"
+                "Going to use max_trace_level %d.",
+                MAX_TRACE_LEVEL_LIMIT, level, MAX_TRACE_LEVEL_LIMIT);
+        level = MAX_TRACE_LEVEL_LIMIT;
+    }
+    return (int)level;
 }
 
 /*****************************************************************************

@@ -544,6 +544,29 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( GlobalSettings )
+
+        BOOST_AUTO_TEST_CASE( MaxTraceLevel )
+        {
+            // changes.txt: "A very large `max_trace_level`" (the limit of 256 and its warning are older)
+            const auto warnings = [](const std::string& scene) { return Parse(scene + kObject).warnings; };
+            // in `global_settings`, and by itself as in scenes for v3.1
+            for (const std::pair<std::string, std::string>& scene : { std::make_pair(kVersion + "global_settings { max_trace_level ", std::string(" }\n")),
+                                                                      std::make_pair(std::string("#version 3.1;\nmax_trace_level "), std::string("\n")) })
+            {
+                // these worked before
+                for (const char *value : { "1", "5", "256", "256.9", "0", "-3", "-2147483648", "-1e10" })
+                    BOOST_CHECK_EQUAL(warnings(scene.first + value + scene.second).find("max_trace_level"), std::string::npos);
+                BOOST_CHECK(warnings(scene.first + "1000" + scene.second).find("Maximum max_trace_level is 256 but 1000 was specified.") != std::string::npos);
+                BOOST_CHECK(warnings(scene.first + "2147483647" + scene.second).find("Maximum max_trace_level is 256 but 2147483647 was specified.") != std::string::npos);
+                // these did not: they were taken for 1, without a warning
+                for (const char *value : { "2147483648", "4294967297", "1e10", "1e300" })
+                    BOOST_CHECK_MESSAGE(warnings(scene.first + value + scene.second).find("Maximum max_trace_level is 256 but ") != std::string::npos, scene.first + value);
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Meshes )
 
         // changes.txt: "Negative counts in `mesh2` and `mesh_camera` are now errors."
