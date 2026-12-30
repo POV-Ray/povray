@@ -407,7 +407,7 @@ bool ProcessFormat4Glyph(TrueTypeFont *ffile, GlyphIndex& glyphIndex, int cmapId
 bool ProcessFormat6Glyph(TrueTypeFont *ffile, GlyphIndex& glyphIndex, POV_UINT32 search_codepoint);
 
 GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c);
-GlyphOutline *ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c, int depth, int& parts);
+std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c, int depth, int& parts);
 GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph);
 
 SHORT readSHORT(IStream& infile, int line, const char *file)
@@ -531,17 +531,19 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
             search_char, i, total_offset[X], total_offset[Y], total_offset[Z]);
 #endif
 
+        /*
+         * Get pointers to the contour information for each character
+         * in the text string. This comes first, as it can fail.
+         */
+        const GlyphPtr glyph = ProcessCharacter(ffile, search_char, &glyph_index);
+
         /* Make a new child for each character */
         ttf = new TrueType();
+        ttf->glyph = glyph;
 
         /* Set the depth information for the character */
         ttf->depth = depth;
 
-        /*
-         * Get pointers to the contour information for each character
-         * in the text string.
-         */
-        ttf->glyph = ProcessCharacter(ffile, search_char, &glyph_index);
         funit_size = 1.0 / (DBL)(ffile->info->unitsPerEm);
 
         /*
@@ -1120,7 +1122,8 @@ void ProcessKernTable(TrueTypeFont *ffile, int kern_table_offset)
     if (kern_table->nTables == 0)
         return;
 
-    kern_table->tables = new TTKernTable[kern_table->nTables];
+    /* NB: The parentheses clear the pointers in it. The destructor needs that if the font ends before we have read them all. */
+    kern_table->tables = new TTKernTable[kern_table->nTables]();
 
     for (i = 0; i < kern_table->nTables; i++)
     {
@@ -1800,11 +1803,10 @@ bool ProcessFormat6Glyph(TrueTypeFont *ffile, GlyphIndex& glyphIndex, POV_UINT32
 ******************************************************************************/
 GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
 {
-    GlyphOutline *ttglyph;
     GlyphPtr glyph;
 
     int parts = 0;
-    ttglyph = ExtractGlyphOutline(ffile, glyph_index, c, 0, parts);
+    const std::unique_ptr<GlyphOutline> ttglyph = ExtractGlyphOutline(ffile, glyph_index, c, 0, parts);
     POV_SHAPE_ASSERT(ttglyph != nullptr);
 
     /*
@@ -1812,13 +1814,9 @@ GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
      * easily processed format
      */
 
-    glyph = ConvertOutlineToGlyph(ffile, ttglyph);
+    glyph = ConvertOutlineToGlyph(ffile, ttglyph.get());
     glyph->glyph_index = glyph_index;
     glyph->myMetrics = ttglyph->myMetrics;
-
-    /* Free up outline information */
-
-    delete ttglyph;
 
 #ifdef TTF_DEBUG3
     int i, j;
@@ -1923,12 +1921,11 @@ GlyphPtr ExtractGlyphInfo(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c)
 *   -
 *
 ******************************************************************************/
-GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c, int depth, int& parts)
+std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, UCS4 c, int depth, int& parts)
 {
     int i;
     USHORT n;
     SHORT nc;
-    GlyphOutline *ttglyph;
 
     if (glyph_index >= ffile->info->numGlyphs)
         throw POV_EXCEPTION(kFileDataErr, "TrueType font file refers to a glyph that it does not contain.");
@@ -1940,7 +1937,7 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
     if ((depth > kMaxGlyphDepth) || (++parts > kMaxGlyphParts))
         throw POV_EXCEPTION(kFileDataErr, "TrueType font file contains a glyph that has too many parts, or is a part of itself.");
 
-    ttglyph = new GlyphOutline;
+    std::unique_ptr<GlyphOutline> ttglyph(new GlyphOutline);
     ttglyph->myMetrics = glyph_index;
 
     /*
@@ -2140,7 +2137,6 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
 
         do
         {
-            GlyphOutline *sub_ttglyph;
             unsigned int sub_glyph_index;
             int   current_pos;
             SHORT arg1, arg2;
@@ -2257,7 +2253,7 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
             }
 
             current_pos = ffile->file->tellg ();
-            sub_ttglyph = ExtractGlyphOutline(ffile, sub_glyph_index, c, depth + 1, parts);
+            const std::unique_ptr<GlyphOutline> sub_ttglyph = ExtractGlyphOutline(ffile, sub_glyph_index, c, depth + 1, parts);
             ffile->file->seekg (current_pos);
 
             if ((nc2 = sub_ttglyph->header.numContours) == 0)
@@ -2324,10 +2320,6 @@ GlyphOutline * ExtractGlyphOutline(TrueTypeFont *ffile, GlyphIndex glyph_index, 
                 if (yUnits > ttglyph->header.yMax)
                     ttglyph->header.yMax = yUnits;
             }
-
-            /* Free up the sub glyph outline information */
-
-            delete sub_ttglyph;
         } while (flags & MORE_COMPONENTS);
     }
 
@@ -3214,7 +3206,16 @@ TrueTypeFont::TrueTypeFont(const UCS2String& fn, const std::shared_ptr<IStream>&
     legacyCharset(scs),
     info(nullptr)
 {
-    ProcessFontFile(this);
+    /* If this fails, there is no object yet, and so its destructor is not called */
+    try
+    {
+        ProcessFontFile(this);
+    }
+    catch (...)
+    {
+        delete info;
+        throw;
+    }
 }
 
 TrueTypeFont::~TrueTypeFont()
