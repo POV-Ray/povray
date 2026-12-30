@@ -115,6 +115,7 @@ class Parametric : public NonsolidObject
         /// The values of a function at the corners of a patch, at the lower (0) or upper (1) end of u and of v.
         struct PatchValues
         {
+            bool known = false;
             DBL f_0_0, f_0_1, f_1_0, f_1_1;
         };
 
@@ -124,6 +125,7 @@ class Parametric : public NonsolidObject
         void Destroy_PrecompParVal();
 
         static inline void Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, DBL max_gradient, PatchValues& Value, DBL& low, DBL& hi);
+        static inline void Split_Patch_Values(GenericScalarFunctionInstance& fn, int split, DBL middle, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, PatchValues& Upper, PatchValues& Lower);
         static void Interval(DBL dx, DBL a, DBL b, DBL max_gradient, DBL *Min, DBL *Max);
     private:
         PRECOMP_PAR_DATA *PData;

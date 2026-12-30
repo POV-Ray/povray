@@ -517,6 +517,11 @@ Performance Improvements
     ray has been tested against is no longer cleared in full for every ray,
     which took about half of the render time in scenes of a million objects.
 
+  - A `parametric` surface with a spherical container often takes only half
+    the time. One with a box takes 0.7 to 1.7 times as long as before, as the
+    surface is now found where it is (see below). Its functions are no longer
+    evaluated several times at the same point for the same ray.
+
 
 Fixed or Mitigated Bugs
 -----------------------
