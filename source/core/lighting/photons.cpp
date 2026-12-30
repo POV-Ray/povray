@@ -1473,7 +1473,7 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     // use the part of the target's box within them.
     // (The corners are stored values, already rounded outwards, so taking the larger minimum and the smaller maximum
     // needs no further rounding.)
-    if ((finiteSceneBounds != nullptr) && Test_Flag(target, INFINITE_FLAG))
+    if ((finiteSceneBounds != nullptr) && IsInfinitePhotonTarget(*target))
     {
         for (int i = 0; i < 3; i ++)
         {
@@ -2654,6 +2654,18 @@ int LightTargetCombo::computeMergedFlags()
 }
 
 
+bool IsInfinitePhotonTarget(const ObjectBase& target)
+{
+    if (!Test_Flag(&target, INFINITE_FLAG))
+        return false;
+    for (int i = 0; i < 3; i ++)
+    {
+        if (DBL(target.BBox.pmax[i]) - DBL(target.BBox.pmin[i]) > CRITICAL_LENGTH)
+            return true;
+    }
+    return false;
+}
+
 bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bounds)
 {
     bool found = false;
@@ -2687,7 +2699,7 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     // its whole hemisphere at an infinite target would shoot many times the count asked for (with spacing, which sets
     // no count, a point light keeps its hemisphere).
     haveFiniteSceneBounds = (light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) &&
-                            Test_Flag(target, INFINITE_FLAG) &&
+                            IsInfinitePhotonTarget(*target) &&
                             ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds);
     shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
