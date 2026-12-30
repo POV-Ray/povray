@@ -844,6 +844,13 @@ Miscellaneous:
   - Letters of `text` objects no longer lose their curved sides if they are made
     very large, about 1000 times or more. They did in v3.7 as well.
 
+  - The space between two letters of a `text` object is now the one the font
+    asks for if the second letter is made up of others, as many with an accent
+    are, but also ":" in Constantia. They stood as if they were the letter they
+    are made from: in Calibri, the dots of an "i" with two dots ran into a "T"
+    before it. In Arial, Times and Verdana, such letters are now farther from a
+    "T" or "V". v3.7 has the same fault.
+
   - Damaged TrueType fonts could crash the program, in v3.7 as well. A `text`
     object with a character that cannot be read now gives an error.
 
