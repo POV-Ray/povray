@@ -630,6 +630,10 @@ Miscellaneous:
     made a `union` if their last parameter asked for a `merge`, so transparent
     objects showed their inner surfaces.
 
+    If their lower radius was negative, it got the size of the upper one, not
+    its own size without the sign, as their warning says. A negative radius of
+    either kind also spoilt the radius of the border.
+
   - The Unix SDL preview window had several faults. A preview scaled down to
     fit the screen used counters that were never set up, and the picture was
     drawn and shown by two threads with no lock between them, which crashed
