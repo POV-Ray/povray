@@ -659,6 +659,9 @@ Miscellaneous:
   - An array subscript of 2^31 or more is now reported as out of range, not as
     negative.
 
+  - Numbers of 2^32 or more for the rays per pixel or the distribution method
+    of a `mesh_camera` are now errors. They could be taken for small ones.
+
   - A `text` object with a character above U+00FF that the font does not have
     no longer gives a wrong glyph, a misleading error or a crash with some
     fonts, such as `timrom.ttf`.

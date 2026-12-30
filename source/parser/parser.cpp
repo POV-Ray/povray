@@ -1420,17 +1420,18 @@ void Parser::Parse_Mesh_Camera (Camera& Cam)
     DBL raysPerPixel = Parse_Float();
     if (raysPerPixel < 0.0)
         Error("Rays per pixel may not be negative");
+    // NB: This has to be checked before the conversion, as the value may not fit into an `unsigned int`.
+    if (!(raysPerPixel < std::numeric_limits<unsigned int>::max() + 1.0))
+        Error("Rays per pixel may not be more than %u", std::numeric_limits<unsigned int>::max());
     Cam.Rays_Per_Pixel = (unsigned int) raysPerPixel;
     if (Cam.Rays_Per_Pixel == 0)
         Error("Rays per pixel may not be 0");
 
     // Now get the distribution type.
     DBL distributionMethod = Parse_Float();
-    if (distributionMethod < 0.0)
+    if (!((distributionMethod >= 0.0) && (distributionMethod < 4.0)))
         Error("Unrecognized distribution method");
     Cam.Face_Distribution_Method = (unsigned int) distributionMethod;
-    if (Cam.Face_Distribution_Method > 3)
-        Error("Unrecognized distribution method");
     if (Cam.Face_Distribution_Method == 2 || Cam.Face_Distribution_Method == 3)
         if (Cam.Rays_Per_Pixel != 1)
             Error("Rays per pixel must be 1 for distribution method #2 or #3");

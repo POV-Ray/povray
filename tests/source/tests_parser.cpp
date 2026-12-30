@@ -423,6 +423,24 @@ BOOST_AUTO_TEST_SUITE( Parser )
             CheckError(camera("1 (-4294967295)"), "Unrecognized distribution method");
         }
 
+        BOOST_AUTO_TEST_CASE( LargeNumbersInMeshCamera )
+        {
+            // changes.txt: "Numbers of 2^32 or more for the rays per pixel or the distribution method of a `mesh_camera` are now errors."
+            const std::string mesh = Mesh2(kOneNormal, kOneUv, kOneTexture, kOneFace, kOneIndex, kOneIndex);
+            const auto camera = [&](const char *numbers) { return mesh + " camera { mesh_camera { " + numbers + " mesh { M } } location <0,0,-1> }"; };
+            // these worked before
+            for (const char *numbers : { "1.9 0.9", "1 3.9", "4294967295 1", "4294967295.9 1" })
+                BOOST_TEST_CONTEXT(numbers)
+                    BOOST_CHECK_EQUAL(Debug(camera(numbers)), "");
+            CheckError(camera("0.9 0"), "Rays per pixel may not be 0");
+            // these did not
+            for (const char *rays : { "4294967296", "4294967297", "1e20", "1e300" })
+                BOOST_TEST_CONTEXT(rays)
+                    CheckError(camera((std::string(rays) + " 1").c_str()), "Rays per pixel may not be more than 4294967295");
+            for (const char *method : { "4294967296", "4294967297", "1e20", "1e300" })
+                BOOST_TEST_CONTEXT(method)
+                    CheckError(camera((std::string("1 ") + method).c_str()), "Unrecognized distribution method");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
     BOOST_AUTO_TEST_SUITE( Arrays )
