@@ -1165,7 +1165,7 @@ sphere {
     } else if (mod && (e.key === 'o' || e.key === 'O')) {
       e.preventDefault();
       openFiles();
-    } else if (e.key === 'Escape' && job) {
+    } else if (e.key === 'Escape' && job && !examplesDialog.open) {  // (there it closes the dialog)
       cancelRender();
     }
   });
