@@ -975,6 +975,9 @@ Miscellaneous:
     being parsed (with Ctrl-Z in a Unix shell, or because the computer went to
     sleep) could fail with "Operation timed out" when it continued.
 
+  - POV-Ray could, very rarely, crash at the start of parsing a scene with
+    several light sources.
+
   - A start column greater than the end column (`+SC`/`+EC`), or a start row
     greater than the end row (`+SR`/`+ER`), is now refused with an error.
     Before, such a render could hang without responding to Ctrl-C, crash, or

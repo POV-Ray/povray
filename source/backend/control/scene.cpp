@@ -41,6 +41,9 @@
 // C++ variants of C standard header files
 #include <cstdlib>
 
+// Standard C++ header files
+#include <memory>
+
 // Boost header files
 #include <boost/bind.hpp>
 #if POV_MULTITHREADED
@@ -185,6 +188,17 @@ void Scene::StartParser(POVMS_Object& parseOptions)
         }
     }
 
+    // The task for the bounding (see below) has to be created before the parser is handed to the queue, which
+    // starts it at once: the thread data of a task is set up from the scene, and copies its lights, while the
+    // parser changes the scene from then on. Do not read the scene after that point.
+    std::unique_ptr<BoundingTask> boundingTask(new BoundingTask(
+        sceneData,
+        clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingThreshold, DEFAULT_AUTO_BOUNDINGTHRESHOLD),1,SIGNED16_MAX),
+        clip<int>(parseOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1),1,512), // the BSP tree is built with as many threads as render
+        seed
+        ));
+    std::unique_ptr<ThreadData> boundingData(boundingTask->GetDataPtr()); // (a task does not delete its data)
+
     // do parsing
     sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(new pov_parser::Parser(
         sceneData, bool(parseOptions.Exist(kPOVAttrib_Clock)), parseOptions.TryGetFloat(kPOVAttrib_Clock, 0.0), seed
@@ -195,12 +209,8 @@ void Scene::StartParser(POVMS_Object& parseOptions)
 
     // do bounding - we always call this even if the bounding is turned off
     // because it also generates object statistics
-    sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(new BoundingTask(
-        sceneData,
-        clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingThreshold, DEFAULT_AUTO_BOUNDINGTHRESHOLD),1,SIGNED16_MAX),
-        clip<int>(parseOptions.TryGetInt(kPOVAttrib_MaxRenderThreads, 1),1,512), // the BSP tree is built with as many threads as render
-        seed
-        ))));
+    boundingData.release();
+    sceneThreadData.push_back(dynamic_cast<TraceThreadData *>(parserTasks.AppendTask(boundingTask.release())));
 
     // wait for bounding
     parserTasks.AppendSync();
