@@ -74,6 +74,7 @@
 #include "core/shape/lathe.h"
 #include "core/shape/mesh.h"
 #include "core/shape/parametric.h"
+#include "core/shape/plane.h"
 #include "core/shape/sor.h"
 #include "core/shape/superellipsoid.h"
 #include "core/support/imageutil.h"
@@ -377,6 +378,21 @@ Shape MakeParametric(double ballRadius, double accuracy, double maxGradient = 1.
     parametric->accuracy = accuracy;
     parametric->max_gradient = maxGradient;
     parametric->Compute_BBox();
+    return shape;
+}
+
+/// How far the sheet of @ref MakeSpiral() is from the z axis, by the angle around it.
+double SpiralRadius(double angle) { return 0.2 + 0.05 * angle; }
+
+/// A sheet that is rolled up four times around the z axis, so that a ray across it meets up to eight walls.
+Shape MakeSpiral(double ballRadius)
+{
+    Shape shape(MakeParametric(ballRadius, 0.001, 1.5));
+    Parametric *parametric = static_cast<Parametric *>(shape.get());
+    parametric->Function[0] = new NativeFunction([](const std::vector<double>& p) { return SpiralRadius(p[0]) * std::cos(p[0]); });
+    parametric->Function[1] = new NativeFunction([](const std::vector<double>& p) { return SpiralRadius(p[0]) * std::sin(p[0]); });
+    parametric->umin = 0.0;
+    parametric->umax = 8.0 * M_PI;
     return shape;
 }
 
@@ -1181,6 +1197,74 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceOfSteepFunctions )
                     passed++;
             }
             BOOST_CHECK_MESSAGE(passed == 0, passed << " of 100 rays from one wall pass through the opposite one, scaled by " << scale << ", steepness " << steepness);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceClippedOrInCSG )
+{
+    for (double ballRadius : { 0.0, 1.8 })
+    {
+        BOOST_TEST_CONTEXT("contained by a " << (ballRadius > 0.0 ? "sphere" : "box"))
+        {
+            // If a wall is clipped away, the one behind it has to be found.
+            World world;
+            Shape tube(MakeParametric(ballRadius, 0.001));
+            Plane *plane = new Plane(); // of the tube, it leaves the half with x > 0.1
+            plane->Normal_Vector = Vector3d(-1.0, 0.0, 0.0);
+            plane->Distance = 0.1;
+            tube->Clip.push_back(plane);
+            for (double y : { -0.9, -0.5, 0.0, 0.3, 0.7 })
+            {
+                const double halfway = std::sqrt(1.0 - y * y);
+                const std::vector<double> behind = ReportedDepths(*tube, Vector3d(-3.0, y, 0.2), Vector3d(1.0, 0.0, 0.0), *world.thread);
+                const std::vector<double> front = ReportedDepths(*tube, Vector3d(3.0, y, 0.2), Vector3d(-1.0, 0.0, 0.0), *world.thread);
+                BOOST_CHECK_MESSAGE(std::fabs(FirstBeyond(SMALL_TOLERANCE, behind) - (3.0 + halfway)) < 0.01,
+                                    "at y = " << y << ", expected at " << 3.0 + halfway << ", behind the wall that is clipped away, reported:" << List(behind));
+                BOOST_CHECK_MESSAGE(std::fabs(FirstBeyond(SMALL_TOLERANCE, front) - (3.0 - halfway)) < 0.01,
+                                    "at y = " << y << ", expected at " << 3.0 - halfway << ", in front of what is clipped away, reported:" << List(front));
+            }
+
+            // As part of a CSG object it must report every wall, because another part may take the nearest ones away; and each of them
+            // once, or the inside and outside of a merge or an intersection would be mixed up.
+            Shape spiral(MakeSpiral(ballRadius));
+            spiral->Type |= IS_CHILD_OBJECT;
+            int wrong = 0;
+            std::string example;
+            for (int i = 0; i < 100; i++)
+            {
+                const double angle = 0.0628 * i, fromAxis = 0.9 * std::sin(0.77 * i);
+                const Vector3d forwards(std::cos(angle), std::sin(angle), 0.0), sideways(-std::sin(angle), std::cos(angle), 0.0);
+
+                // where the ray crosses the sheet, by the sheet's own formula
+                auto beside = [&](double a) { return SpiralRadius(a) * std::sin(a - angle) - fromAxis; };
+                std::vector<double> expected;
+                bool touches = (std::fabs(beside(0.0)) < 0.02) || (std::fabs(beside(8.0 * M_PI)) < 0.02); // meets an end of the sheet
+                const double step = 1e-3;
+                for (double a = step; a + step < 8.0 * M_PI; a += step)
+                {
+                    const double before = beside(a - step), here = beside(a), after = beside(a + step);
+                    if ((here < 0.0) != (after < 0.0))
+                        expected.push_back(3.0 + SpiralRadius(a) * std::cos(a - angle));
+                    if ((here - before) * (after - here) <= 0.0)
+                        touches = touches || (std::fabs(here) < 0.02); // runs along the sheet for a while, or just misses it
+                }
+                if (touches)
+                    continue;
+                std::sort(expected.begin(), expected.end());
+
+                const Vector3d origin = sideways * fromAxis - forwards * 3.0 + Vector3d(0.0, 0.0, 0.2);
+                const std::vector<double> found = ReportedDepths(*spiral, origin, forwards, *world.thread);
+                bool right = (found.size() == expected.size());
+                for (size_t k = 0; right && k < found.size(); k++)
+                    right = (std::fabs(found[k] - expected[k]) < 0.02);
+                if (!right)
+                {
+                    wrong++;
+                    example = "expected:" + List(expected) + ", reported:" + List(found);
+                }
+            }
+            BOOST_CHECK_MESSAGE(wrong == 0, wrong << " of 100 rays do not meet each wall once, the last of them " << example);
         }
     }
 }
