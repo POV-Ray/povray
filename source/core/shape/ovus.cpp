@@ -359,12 +359,25 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
     DBL Depth1, Depth2, Depth3, Depth4, Depth5, Depth6;
     DBL len, horizontal;
     Vector3d P,D;
+    DBL closer;
 
     Thread->Stats()[Ray_Ovus_Tests]++;
     MInvTransPoint(P, ray.Origin, Trans);
     MInvTransDirection(D, ray.Direction, Trans);
     len = D.length();
     D /= len;
+
+    // The further away a ray starts, the less precise are the intersections found, until they are taken for wrong ones and
+    // dropped. So the start is first moved up to near the ovus, but never into it (as with the torus and the lemon).
+    const DBL top = VerticalSpherePosition + TopRadius;
+    const DBL bottom = (BottomRadius > 0.0) ? -BottomRadius : VerticalSpherePosition - TopRadius;
+    const DBL width = std::max(ConnectingRadius - HorizontalPosition, std::max(BottomRadius, TopRadius));
+    const DBL reach = sqrt(Sqr(width) + Sqr(0.5 * (top - bottom)));
+    closer = (P - Vector3d(0.0, 0.5 * (top + bottom), 0.0)).length() - 2.0 * reach;
+    if (closer > 0.0)
+        P += closer * D;
+    else
+        closer = 0.0;
 
     Intersect_Ovus_Spheres(P, D, &Depth1, &Depth2, &Depth3,
                            &Depth4, &Depth5, &Depth6, Thread->Stats());
@@ -379,7 +392,7 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
                 INormal = IPoint / BottomRadius;
                 MTransNormal(Real_Normal, INormal, Trans);
                 Real_Normal.normalize();
-                Depth_Stack->push(Intersection(Depth1/len, Real_Pt, Real_Normal, this));
+                Depth_Stack->push(Intersection((Depth1 + closer)/len, Real_Pt, Real_Normal, this));
                 Found = true;
             }
         }
@@ -397,7 +410,7 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
                 INormal = IPoint / BottomRadius;
                 MTransNormal(Real_Normal, INormal, Trans);
                 Real_Normal.normalize();
-                Depth_Stack->push(Intersection(Depth2/len, Real_Pt, Real_Normal, this));
+                Depth_Stack->push(Intersection((Depth2 + closer)/len, Real_Pt, Real_Normal, this));
                 Found = true;
             }
         }
@@ -417,7 +430,7 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
                 INormal /= TopRadius;
                 MTransNormal(Real_Normal, INormal, Trans);
                 Real_Normal.normalize();
-                Depth_Stack->push(Intersection(Depth3/len, Real_Pt, Real_Normal, this));
+                Depth_Stack->push(Intersection((Depth3 + closer)/len, Real_Pt, Real_Normal, this));
                 Found = true;
             }
         }
@@ -436,7 +449,7 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
                 INormal /= TopRadius;
                 MTransNormal(Real_Normal, INormal, Trans);
                 Real_Normal.normalize();
-                Depth_Stack->push(Intersection(Depth4/len, Real_Pt, Real_Normal, this));
+                Depth_Stack->push(Intersection((Depth4 + closer)/len, Real_Pt, Real_Normal, this));
                 Found = true;
             }
         }
@@ -458,7 +471,7 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
             INormal.normalize();
             MTransNormal(Real_Normal, INormal, Trans);
             Real_Normal.normalize();
-            Depth_Stack->push(Intersection(Depth5/len, Real_Pt, Real_Normal, this));
+            Depth_Stack->push(Intersection((Depth5 + closer)/len, Real_Pt, Real_Normal, this));
             Found = true;
         }
     }
@@ -478,7 +491,7 @@ bool Ovus::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadDat
             MTransNormal(Real_Normal, INormal, Trans);
             Real_Normal.normalize();
 
-            Depth_Stack->push(Intersection(Depth6/len, Real_Pt, Real_Normal, this));
+            Depth_Stack->push(Intersection((Depth6 + closer)/len, Real_Pt, Real_Normal, this));
             Found = true;
         }
     }
