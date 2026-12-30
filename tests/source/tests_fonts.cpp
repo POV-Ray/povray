@@ -1074,6 +1074,15 @@ BOOST_AUTO_TEST_SUITE( Fonts )
             { "a pair without an entry",    Text("II"), "#..#|#..#" },
             { "the other way round",        Text("_I"), ".....#|###..#" },
         });
+
+        // A letter that has its width from one of its parts still has pairs of its own.
+        const Characters text = { '_', 0xCC };
+        font.glyphs[kStemGrave].parts[0].flags |= kUseMetrics;
+        CheckAll(font.Make(), { { "a letter with the width of a part", text, "....#|.....#||......#|###...#" } });
+        font.kerning = { { kBar, kStem, -1 }, { kBar, kStemGrave, 1 } };
+        CheckAll(font.Make(), { { "both have a pair", text, "....#|.....#||......#|###...#" }, { "the part alone", Text("_I"), "....#|###.#" } });
+        font.kerning = { { kBar, kStem, -1 } };
+        CheckAll(font.Make(), { { "only the part has a pair", text, "...#|....#||.....#|###..#" } });
     }
 
     BOOST_AUTO_TEST_CASE( ExtraGap )

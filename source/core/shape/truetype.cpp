@@ -597,7 +597,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                 for (k = 0; k < table[j].nPairs; k++)
                 {
                     if (table[j].kern_pairs[k].left == last_index &&
-                        table[j].kern_pairs[k].right == ttf->glyph->myMetrics)
+                        table[j].kern_pairs[k].right == glyph_index)
                     {
 #ifdef TTF_DEBUG2
                         Debug_Info("Found a kerning for <%d, %d> = %d\n",
