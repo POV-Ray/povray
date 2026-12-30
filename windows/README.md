@@ -105,10 +105,17 @@ Build Steps
     if you do not do this you will get compile errors.
 
     Note: If you are building in a Git local workspace, we recommend you run
-    `git update-index --skip-workspace source/base/build.h`. This will keep
+    `git update-index --skip-worktree source/base/build.h`. This will keep
     your changes to the file from being included in a commit, or overwritten
     in a pull or reset, while still allowing you to pull non-conflicting
     updates to the file).
+
+    Between releases, the version of your build says which commit it was
+    built from (see `source-doc/versioning.md`), and ends in `modified` if
+    you have changed a file of that commit other than `build.h`. The project
+    'Generic POV-Ray > build_id' asks Git in each build. To have some other
+    identifier there, also for a release, set the environment variable
+    `POV_RAY_BUILD_ID` before you start Visual Studio.
 
     By default, the GUI project is built, and the Console project is
     excluded. If you wish to generate a simple console version of

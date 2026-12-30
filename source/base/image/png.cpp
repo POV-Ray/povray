@@ -740,33 +740,39 @@ void Write (OStream *file, const Image *image, const ImageWriteOptions& options)
 #endif // PNG_WRITE_oFFs_SUPPORTED
 
 #if defined(PNG_WRITE_tIME_SUPPORTED)
-    png_time timestamp;
-    timestamp.year   = meta.getYear();
-    timestamp.month  = meta.getMonth();
-    timestamp.day    = meta.getDay();
-    timestamp.hour   = meta.getHour();
-    timestamp.minute = meta.getMin();
-    timestamp.second = meta.getSec();
-    png_set_tIME(png_ptr, info_ptr, &timestamp);
+    if (options.metadata)
+    {
+        png_time timestamp;
+        timestamp.year   = meta.getYear();
+        timestamp.month  = meta.getMonth();
+        timestamp.day    = meta.getDay();
+        timestamp.hour   = meta.getHour();
+        timestamp.minute = meta.getMin();
+        timestamp.second = meta.getSec();
+        png_set_tIME(png_ptr, info_ptr, &timestamp);
+    }
 #endif // PNG_WRITE_tIME_SUPPORTED
 
 #if defined(PNG_WRITE_TEXT_SUPPORTED)
-    /* Line feed is "local" */
-    std::string comment = std::string("Render Date: ") + meta.getDateTime() + "\n";
-    if (!meta.getComment1().empty())
-        comment += meta.getComment1() + "\n";
-    if (!meta.getComment2().empty())
-        comment += meta.getComment2() + "\n";
-    if (!meta.getComment3().empty())
-        comment += meta.getComment3() + "\n";
-    if (!meta.getComment4().empty())
-        comment += meta.getComment4() + "\n";
-    std::string soft (meta.getSoftware());
-    png_text p_text[2] = {
-        { PNG_TEXT_COMPRESSION_NONE, const_cast<char *>("Software"), const_cast<char *>(soft.c_str()),    soft.length() },
-        { PNG_TEXT_COMPRESSION_NONE, const_cast<char *>("Comment"),  const_cast<char *>(comment.c_str()), comment.length() },
-    };
-    png_set_text(png_ptr, info_ptr, p_text, 2);
+    if (options.metadata)
+    {
+        /* Line feed is "local" */
+        std::string comment = std::string("Render Date: ") + meta.getDateTime() + "\n";
+        if (!meta.getComment1().empty())
+            comment += meta.getComment1() + "\n";
+        if (!meta.getComment2().empty())
+            comment += meta.getComment2() + "\n";
+        if (!meta.getComment3().empty())
+            comment += meta.getComment3() + "\n";
+        if (!meta.getComment4().empty())
+            comment += meta.getComment4() + "\n";
+        std::string soft (meta.getSoftware());
+        png_text p_text[2] = {
+            { PNG_TEXT_COMPRESSION_NONE, const_cast<char *>("Software"), const_cast<char *>(soft.c_str()),    soft.length() },
+            { PNG_TEXT_COMPRESSION_NONE, const_cast<char *>("Comment"),  const_cast<char *>(comment.c_str()), comment.length() },
+        };
+        png_set_text(png_ptr, info_ptr, p_text, 2);
+    }
 #endif // PNG_WRITE_TEXT_SUPPORTED
 
     png_write_info(png_ptr, info_ptr);

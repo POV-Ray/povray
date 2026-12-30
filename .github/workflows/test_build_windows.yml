@@ -55,7 +55,6 @@ jobs:
     - name: 'Build'
       uses: ./.github/actions/windows_build
       with:
-        pov-ray-build-id: ghvs${{matrix.visual-studio}}${{github.run_number}}${{matrix.compatibility}}
         solution: ${{matrix.solution}}
         configuration: ${{matrix.configuration}}
         platform: ${{matrix.platform}}

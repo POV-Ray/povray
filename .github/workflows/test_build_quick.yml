@@ -39,6 +39,31 @@ permissions:
   contents: read
 
 jobs:
+  check_version:
+    # A version such as 3.8.0-beta.3 or 3.8.0 belongs to the one commit that has it as its tag. Builds of any other
+    # commit with that version would pass for the release.
+    name: 'Version Check'
+    runs-on: ubuntu-24.04
+    steps:
+
+    - name: 'Check out Repository'
+      uses: actions/checkout@v7
+
+    - name: 'Extract Source Version Information'
+      uses: ./.github/actions/get_source_version
+
+    - name: 'Check that the Version is not that of Another Commit'
+      shell: bash
+      run: |
+        tag="v${POV_RAY_FULL_VERSION}"
+        # (for an annotated tag, the second of these lines has the commit)
+        tagged=$( git ls-remote --tags origin "${tag}" "${tag}^{}" | tail -n 1 | cut -f 1 )
+        if test -n "${tagged}" && test "${tagged}" != "$( git rev-parse HEAD )" ; then
+          echo "::error file=source/base/version.h::Version ${POV_RAY_FULL_VERSION} is that of commit ${tagged}, which has the tag ${tag}. Change POV_RAY_PRERELEASE to the one for untagged commits (see source-doc/versioning.md)."
+          exit 1
+        fi
+        echo "No other commit has the tag ${tag}."
+
   build_unix:
     name: 'Unix Build Test'
     runs-on: ubuntu-24.04
@@ -46,6 +71,9 @@ jobs:
 
     - name: 'Check out Repository'
       uses: actions/checkout@v7
+
+    - name: 'Set Build Identifier'
+      uses: ./.github/actions/set_build_id
 
     - name: 'Install Prerequisites'
       uses: ./.github/actions/unix_getlibs
@@ -112,6 +140,9 @@ jobs:
     - name: 'Check out Repository'
       uses: actions/checkout@v7
 
+    - name: 'Set Build Identifier'
+      uses: ./.github/actions/set_build_id
+
     - name: 'Install Prerequisites'
       uses: ./.github/actions/unix_getlibs
 
@@ -172,13 +203,15 @@ jobs:
     - name: 'Check out Repository'
       uses: actions/checkout@v7
 
+    - name: 'Set Build Identifier'
+      uses: ./.github/actions/set_build_id
+
     - name: 'Add MSBuild to PATH'
       uses: microsoft/setup-msbuild@v3
 
     - name: 'Build'
       uses: ./.github/actions/windows_build
       with:
-        pov-ray-build-id: gh${{github.run_number}}
         solution: vs2015
         configuration: Release
         platform: x64
@@ -193,7 +226,6 @@ jobs:
     - name: 'Build and Run Unit Tests'
       uses: ./.github/actions/windows_build
       with:
-        pov-ray-build-id: gh${{github.run_number}}
         solution: vs2015
         project: tests.vcxproj
         target: Build

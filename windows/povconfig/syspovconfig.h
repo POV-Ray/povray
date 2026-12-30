@@ -106,6 +106,9 @@
   #define POV_BUILD_INFO POV_COMPILER_VER "." POVRAY_PLATFORM_NAME
 #endif
 
+// Written by windows/vs2015/build_id.vcxproj in each build.
+#define POV_BUILD_ID_H "build_id.h"
+
 /////////////////////////////////////////////////////////////
 
 #ifdef __INTEL_COMPILER

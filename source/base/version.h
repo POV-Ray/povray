@@ -93,6 +93,7 @@
 /// following:
 ///   - `alpha` to denote an untagged development version;
 ///   - `alpha.TIME` to denote and identify a tagged development version;
+///   - `dev` to denote an untagged version between betas or release candidates;
 ///   - `beta.N` to denote and identify a beta release;
 ///   - `rc.N` to denote and identify a release candidates;
 ///   - `x.FEATURE` to denote an untagged experimental version;
@@ -100,6 +101,10 @@
 /// where `N` is a serial number starting at 1 in each phase, `TIME` is the number of minutes
 /// since 2000-01-01 00:00, and `FEATURE` is an arbitrary alphanumeric moniker for a particular
 /// experimental feature.
+///
+/// A version that ends in a number, or has no pre-release identifier, stands for the one commit
+/// that has its tag, and a build of it does not show a commit. So change this definition again
+/// with the very next commit, for example back to `dev` (see `unix/write-build-id.sh`).
 #define POV_RAY_PRERELEASE          "alpha"
 
 #if defined(DOXYGEN) && !defined(POV_RAY_PRERELEASE)
@@ -110,7 +115,8 @@
 
 /// @def POVRAY_IS_BETA
 /// Whether this version is a beta.
-/// Leave undefined for pre-beta, release candidate or final releases.
+/// Leave undefined for pre-beta, release candidate or final releases. Keep defined between two
+/// betas: this also decides which folder has the settings.
 //#define POVRAY_IS_BETA
 
 #if defined(DOXYGEN) && !defined(POVRAY_IS_BETA)

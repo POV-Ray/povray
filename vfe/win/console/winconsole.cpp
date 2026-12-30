@@ -38,7 +38,7 @@
 #include <cstring>
 
 #include "base/builtinfiles.h"
-#include "base/version_info.h"
+#include "base/version_build.h"
 
 #include "backend/povray.h"
 

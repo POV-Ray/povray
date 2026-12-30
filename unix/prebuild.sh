@@ -617,10 +617,11 @@ SUBDIRS = source vfe platform unix tests
 EXTRA_DIST = \\
   bootstrap kde_install.sh \\
   doc icons include ini scenes scripts \\
-  povray.conf povray.ini.in changes.txt revision.txt
+  povray.conf povray.ini.in changes.txt revision.txt \\
+  source/povms/povms.c unix/povconfig unix/write-build-id.sh
 
 # Additional files to clean with 'make distclean'.
-DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini
+DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini \$(top_builddir)/unix/build_id.h
 CONFIG_CLEAN_FILES = 
 
 # Build and run the unit tests (tests/source) for 'make unit-tests' and 'make check'.
@@ -666,8 +667,11 @@ dist_man_MANS = povray.1
 
 # Remove all unwanted files for 'make dist(check)'.
 # Make all files user read-writeable.
+# Say which commit this is, as the package has no repository to ask (a release says so in its version).
 dist-hook:
 	chmod -R u+rw \$(distdir)
+	id=\`POV_RAY_BUILD_ID='\$(POV_RAY_BUILD_ID)' \$(SHELL) \$(top_srcdir)/unix/write-build-id.sh \$(top_srcdir)\` || exit 1; \\
+	if test x"\$\$id" != x""; then echo "\$\$id" > \$(distdir)/VERSION_BUILD; fi
 	chmod 755 \$(distdir)/scripts/*
 	rm -f    \`find \$(distdir) -name "*.h.in~"\`
 	rm -f -r \`find \$(distdir) -name autom4te.cache\`
@@ -864,6 +868,13 @@ case "$1" in
 
 # Makefile.am for the source distribution of POV-Ray $pov_version_base for UNIX
 # Please report bugs to $pov_config_bugreport
+
+# Find out which commit this is, for the version that the program shows. This is done in each build, before anything is
+# compiled, but the header is only written if the answer has changed.
+BUILT_SOURCES = build-id
+.PHONY: build-id
+build-id:
+	@POV_RAY_BUILD_ID='\$(POV_RAY_BUILD_ID)' \$(SHELL) \$(top_srcdir)/unix/write-build-id.sh \$(top_srcdir) \$(top_builddir)/unix/build_id.h
 
 # Libraries to build.
 noinst_LIBRARIES = libpovray.a

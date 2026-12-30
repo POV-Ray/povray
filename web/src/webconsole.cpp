@@ -67,6 +67,7 @@
 
 // from directory "source"
 #include "backend/povray.h"
+#include "base/version_build.h"
 
 namespace pov_frontend
 {

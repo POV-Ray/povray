@@ -97,7 +97,8 @@ ImageWriteOptions::ImageWriteOptions() :
     alphaMode(ImageAlphaMode::None),
     bitsPerChannel(8),
     compression(-1),
-    grayscale(false)
+    grayscale(false),
+    metadata(true)
 {}
 
 GammaCurvePtr ImageWriteOptions::GetTranscodingGammaCurve(GammaCurvePtr defaultEncodingGamma) const
