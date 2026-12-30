@@ -517,6 +517,11 @@ Performance Improvements
     ray has been tested against is no longer cleared in full for every ray,
     which took about half of the render time in scenes of a million objects.
 
+  - A `parametric` surface with a spherical container often takes only half
+    the time. One with a box takes 0.7 to 1.7 times as long as before, as the
+    surface is now found where it is (see below). Its functions are no longer
+    evaluated several times at the same point for the same ray.
+
 
 Fixed or Mitigated Bugs
 -----------------------
@@ -563,6 +568,11 @@ Reported via GitHub:
     needed that is gone, there is now an error which says so; this includes
     using a macro parameter whose array element has been undefined, even in
     `#undef`.
+
+  - #70 ("parametric with clipped_by or in intersection has holes"): only the
+    nearest wall of a `parametric` that a ray meets was looked at. If that was
+    clipped away, or taken away by another object in CSG, the walls behind it
+    were missing. They are there now, which can take more time.
 
 Miscellaneous:
 
@@ -618,6 +628,30 @@ Miscellaneous:
     parts of the surface behind its start first, and then passed through
     everything in front of it. Much of the shadow that such a surface casts on
     itself was missing. It is there now.
+
+  - `trace()` could miss an `isosurface` that was in its way, if another one
+    had been made and was gone again before. This happened, for example, to a
+    macro that makes an isosurface only to look at it with `trace()`, and is
+    called several times.
+
+  - A ray could pass through an `isosurface` without meeting it, because the
+    ray before had just missed it. This left wrong pixels in a few pictures,
+    most of them close to the edge of the surface.
+
+  - A `parametric` surface is now found where it is. So far it was found too
+    early, by up to several hundred times its `accuracy`, and the more so the
+    higher its `max_gradient`. This made much of what is seen through a
+    transparent one wrong, as a ray met the same wall several times, or passed
+    through a wall. And the front of a surface was missing where it was close
+    to its container, most of all to a spherical one. Now the depth is right
+    to a small part of the `accuracy`, so a larger value may do, and a
+    `max_gradient` that is higher than it needs to be only takes time.
+    Pictures of these surfaces change slightly. One that has no area, such as
+    a mere line, is no longer visible. It used to look like a thread.
+
+  - A `parametric` with a function that is undefined in a part of the range of
+    `u` and `v`, such as `sqrt(1-u*u-v*v)`, no longer appears as a white box.
+    There is no surface where one of its functions is undefined.
 
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
@@ -1311,6 +1345,12 @@ Miscellaneous:
     cannot find the file specified." Previously the render went on without a
     message, or, where a return action was set, showed only that action's
     message, as if the program had run.
+
+  - Windows: a shell-out that named a file which is no program, such as a
+    Python or PowerShell script, crashed POV-Ray. It now gives a warning as
+    above, e.g. "'cleanup.py' is not a valid Win32 application.", and the
+    render goes on. To run a script, name the program that runs it, and give
+    it the script as its first parameter.
 
   - On Unix, a mistake in an INI file or on the command line stopped the
     program without saying what it was. The message is now shown, for an INI
