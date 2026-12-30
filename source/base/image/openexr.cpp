@@ -255,7 +255,8 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
         width = dw.max.x - dw.min.x + 1;
         height = dw.max.y - dw.min.y + 1;
         pixels.resizeErase(height, width);
-        rif.setFrameBuffer(&pixels[0][0] - dw.min.x - dw.min.y * width, 1, width);
+        // (the image can begin above or left of 0, 0, and far from it, so this needs signed numbers of the size of a pointer)
+        rif.setFrameBuffer(&pixels[0][0] - dw.min.x - ptrdiff_t(dw.min.y) * ptrdiff_t(width), 1, width);
         rif.readPixels(dw.min.y, dw.max.y);
 
         if(imagetype == Image::Undefined)

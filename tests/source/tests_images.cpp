@@ -1523,6 +1523,24 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( DataWindow )
+        {
+            // changes.txt: "OpenEXR pictures that begin above row 0 can now be read."
+            // The upper left corner can be anywhere. It says where the picture belongs in a larger one, which POV-Ray does not use.
+            const Indices rows = { "01230", "32101", "00112" };
+            const std::string expected = Expected(rows, kColours);
+            struct { int left, top; } table[] = {
+                { 0, -1 }, { -3, -2 }, { 4, -3 }, { -100000, -200000 }, { 100000, -1000000000 }, { -1000000000, -1000000000 },
+                { 0, 1000000000 }, { 1000000000, 1000000000 }, { -1000000000, 1000000000 },
+            };
+            for (const auto& corner : table)
+                BOOST_TEST_CONTEXT(corner.left << ", " << corner.top)
+                {
+                    BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(rows, kColours).At(corner.left, corner.top).Make()), expected);
+                    BOOST_CHECK_EQUAL(Read(Image::EXR, ExrFile(rows, kColours).At(corner.left, corner.top).Tiles(2, 2).Make()), expected);
+                }
+        }
+
         BOOST_AUTO_TEST_CASE( CutShort )
         {
             // If only the last block of pixels is cut short and it is not compressed, newer versions of the OpenEXR library (such as 3.4) fill
