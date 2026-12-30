@@ -49,6 +49,7 @@
 ///
 //******************************************************************************
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -618,6 +619,28 @@ private:
     void Count(POVMS_Message& msg, POVMS_Message&, int) { picture.traced += msg.GetLong(kPOVAttrib_Pixels); }
 };
 
+/// Takes what a render reports about its progress.
+class ProgressReceiver : public POVMS_MessageReceiver
+{
+public:
+    Ints all;       ///< Of each report: the pixels of the image, or of the part that is rendered.
+    Ints restored;  ///< Of each report: those that the state file held (-1 if nothing is said about them).
+    Ints done;      ///< Of each report: these and what has been rendered.
+
+    explicit ProgressReceiver(POVMSContext c) : POVMS_MessageReceiver(c)
+    {
+        InstallFront(kPOVMsgClass_ViewOutput, kPOVMsgIdent_Progress, this, &ProgressReceiver::Take);
+    }
+
+private:
+    void Take(POVMS_Message& msg, POVMS_Message&, int)
+    {
+        all.push_back(msg.GetInt(kPOVAttrib_Pixels));
+        restored.push_back(msg.TryGetInt(kPOVAttrib_PixelsRestored, -1));
+        done.push_back(msg.GetInt(kPOVAttrib_PixelsCompleted) + msg.TryGetInt(kPOVAttrib_PixelsRestored, 0));
+    }
+};
+
 /// Renders a picture. All its messages have been handled then.
 /// @param  more    Sets further options.
 /// @return         What has kept the render from being started; empty if nothing has.
@@ -940,6 +963,59 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
         POVMS_Message block = Block(0, 0, 9, 5, 0.6f, 4);
         BOOST_CHECK_NO_THROW(ImageMessageHandler().HandleMessage(scene, view, block.GetIdentifier(), block));
         BOOST_CHECK_EQUAL(Text(*view.image), "6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n");
+    }
+
+    // The finished blocks are not rendered again, but the progress is that of the whole image.
+    BOOST_AUTO_TEST_CASE( Progress )
+    {
+        const BlockSettings settings = { 40, 21, 8, 0, 0, 1, 1, 40, 21 }; // 5 x 3 blocks, those of the last row 5 pixels high
+        bool parsed = false;
+        pov_tests::Parse(pov_tests::kVersion + pov_tests::kObject, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+        {
+            parsed = true;
+            Ints blocks, finished;
+            BOOST_CHECK_EQUAL(Render(scene, context, settings, Ints(), blocks), "");
+            for (size_t i = 0; i < blocks.size(); i += 5)
+                if ((blocks[i] < 5) || (blocks[i] == 7) || (blocks[i] == 11))
+                    finished.insert(finished.end(), blocks.begin() + i, blocks.begin() + i + 5);
+            const int finishedPixels = 6 * 8 * 8 + 8 * 5;
+
+            for (bool continued : { false, true })
+            {
+                for (int preview : { 1, 8 })
+                {
+                    BOOST_TEST_CONTEXT((continued ? "continued" : "from the start") << ", largest square " << preview)
+                    {
+                        ProgressReceiver progress(context);
+                        BOOST_CHECK_EQUAL(Render(scene, context, settings, [&](POVMS_Object& options)
+                        {
+                            options.SetInt(kPOVAttrib_PreviewStartSize, preview);
+                            options.SetInt(kPOVAttrib_PreviewEndSize, 1);
+                            if (continued)
+                            {
+                                Ints others = { 7, 11 };
+                                options.SetInt(kPOVAttrib_PixelId, 5); // (all before this one)
+                                options.SetIntVector(kPOVAttrib_PixelSkipList, others);
+                                options.SetIntVector(kPOVAttrib_PixelBlockList, finished);
+                            }
+                        }), "");
+                        const Ints& done = progress.done;
+                        BOOST_REQUIRE(!done.empty());
+                        BOOST_CHECK_EQUAL(std::count(progress.all.begin(), progress.all.end(), 40 * 21), done.size());
+                        BOOST_CHECK_EQUAL(std::count(progress.restored.begin(), progress.restored.end(), continued ? finishedPixels : -1), done.size());
+                        BOOST_CHECK_GT(*std::min_element(done.begin(), done.end()), continued ? finishedPixels : 0);
+                        BOOST_CHECK_EQUAL(*std::max_element(done.begin(), done.end()), 40 * 21);
+
+                        // each pass begins anew, and each gets to the end
+                        int passes = 0;
+                        for (size_t i = 0; i < done.size(); ++i)
+                            passes += (done[i] == 40 * 21) && ((i + 1 == done.size()) || (done[i + 1] < done[i]));
+                        BOOST_CHECK_EQUAL(passes, preview == 1 ? 1 : 4);
+                    }
+                }
+            }
+        });
+        BOOST_CHECK(parsed);
     }
 
 BOOST_AUTO_TEST_SUITE_END()

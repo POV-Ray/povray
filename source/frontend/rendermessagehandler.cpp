@@ -158,7 +158,7 @@ void RenderMessageHandler::Progress(Console *console, POVMS_Object& obj, bool ve
         {
             int pt(obj.GetInt(kPOVAttrib_Pixels));
             int pp(obj.GetInt(kPOVAttrib_PixelsPending));
-            int pc(obj.GetInt(kPOVAttrib_PixelsCompleted));
+            int pc(obj.GetInt(kPOVAttrib_PixelsCompleted) + obj.TryGetInt(kPOVAttrib_PixelsRestored, 0));
             int percent = 0;
 
             if(pt > 0)

@@ -265,6 +265,8 @@ void ViewData::CheckFinishedBlocks(const vector<POVMSInt>& blocks)
             // column or row, the first or last pixel can be one of them.
             if((same == false) && ((rect.GetWidth() == 1) || (rect.GetHeight() == 1)))
                 same = (finished.left >= rect.left) && (finished.top >= rect.top) && (finished.right <= rect.right) && (finished.bottom <= rect.bottom);
+
+            pixelsRestored += rect.GetArea();
         }
 
         if(same == false)
@@ -617,6 +619,8 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, floa
             obj.SetInt(kPOVAttrib_Pixels, renderArea.GetArea());
             obj.SetInt(kPOVAttrib_PixelsPending, pixelsPending - pixelsCompleted + rect.GetArea());
             obj.SetInt(kPOVAttrib_PixelsCompleted, pixelsCompleted);
+            if(pixelsRestored > 0)
+                obj.SetInt(kPOVAttrib_PixelsRestored, pixelsRestored);
             RenderBackend::SendViewOutput(viewId, sceneData->frontendAddress, kPOVMsgIdent_Progress, obj);
         }
 
@@ -932,6 +936,7 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     viewData.pixelsPending = 0;
     viewData.pixelsCompleted = 0;
+    viewData.pixelsRestored = 0;
 
     // continue trace
     if(renderOptions.Exist(kPOVAttrib_PixelBlockList) == true)

@@ -1176,6 +1176,10 @@ Miscellaneous:
     refused in the same way. (If only the height is larger, this is noticed
     only if the render had reached its last row of blocks.)
 
+  - The progress of a continued render (`+C`) began at 0% and did not reach
+    100%, because what had been rendered before was left out. It is now the
+    progress of the whole image.
+
   - With a mosaic preview down to single pixels and no anti-aliasing (for
     example `-A +SP8 +EP1`), some pixels of the image could keep the colour of
     a larger preview square. This happened when only a part of the image was
