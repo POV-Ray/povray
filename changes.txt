@@ -1061,6 +1061,10 @@ Miscellaneous:
     identifier 'N'"), or counted a wrong number of values if the scene had a
     variable `N` of its own.
 
+  - The macros `Round_Conic_Torus` and `Round_Conic_Prism` of `shapes3.inc`
+    made a `union` if their last parameter asked for a `merge`, so transparent
+    objects showed their inner surfaces.
+
   - On Unix, Ctrl-C pressed while a shell-out command was running did not
     cancel the render, which went on without a message. The interrupt was
     lost whenever another signal followed it closely, here the one that
