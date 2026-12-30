@@ -734,6 +734,10 @@ Miscellaneous:
     there and a gap next to it, for example "(" in the font Caladea Bold, and
     could lose parts of their side walls, in v3.7 as well.
 
+  - Some letters of `text` objects stuck out at one place of a curve and were
+    cut short beside it, for example "0" in the font Dubai Light, in v3.7 as
+    well.
+
   - IFF (ILBM) pictures can be read again; in v3.7, too, every one of them
     ended in "Cannot access data in file". HAM pictures with 7 or 8 planes and
     "extra half-brite" pictures are now supported as well. Damaged IFF files
