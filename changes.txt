@@ -1347,6 +1347,10 @@ Miscellaneous:
     axis from afar: a disc 0.00001 units thick did from 100 units on, in v3.7
     as well.
 
+  - A `mesh`, `mesh2`, `polygon` or `prism` that was modelled large and scaled
+    down no longer vanishes, or loses its faces, if it is seen from afar. A
+    model scaled by 0.001 did from 10,000 units on, in v3.7 as well.
+
   - A ray that passes through very many transparent surfaces with the same
     medium on both sides no longer crashes POV-Ray: after 512 such surfaces it
     ends as a ray does at `max_trace_level`.
