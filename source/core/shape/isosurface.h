@@ -145,6 +145,11 @@ class IsoSurface final : public ObjectBase
     private:
 
         boost::intrusive_ptr<ISO_Max_Gradient> mginfo; // global, but just a statistic (read: not thread safe but we don't care) [trf]
+
+        /// Tells this isosurface from all others, even from one that had the same address before.
+        POV_ULONG id;
+
+        static POV_ULONG NewId();
 };
 
 /// @}

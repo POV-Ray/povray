@@ -50,9 +50,9 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <new>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 // configbase.h must always be the first POV file included; tests.h must follow suite.
@@ -214,11 +214,7 @@ void CheckWallsAtScale(double scale, const std::function<Shape(World&)>& make, c
 void CheckWalls(const std::function<Shape(World&)>& make, const std::vector<Crossing>& crossings, const Precision& precision = Precision())
 {
     for (double scale : { 1.0, 0.05, 40.0 })
-    {
-        // Each shape gets a thread of its own: an isosurface remembers per thread which ray missed it last, and tells
-        // itself from others only by its address, which can be that of a shape that is gone.
-        std::thread([&]() { CheckWallsAtScale(scale, make, crossings, precision); }).join();
-    }
+        CheckWallsAtScale(scale, make, crossings, precision);
 }
 
 /// As @ref CheckWalls, for a shape on its own and for the same shape as part of a CSG object.
@@ -317,6 +313,7 @@ class NativeFunction : public GenericScalarFunction
 };
 
 double DistanceFromUnitSphere(const std::vector<double>& p) { return std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 1.0; }
+double DistanceFromSmallSphere(const std::vector<double>& p) { return DistanceFromUnitSphere(p) + 0.7; }
 double XCoordinate(const std::vector<double>& p)            { return p[0]; }
 double AlwaysInside(const std::vector<double>&)             { return -1.0; }
 double ThinLayers(const std::vector<double>& p)             { return std::sin(p[0] * 1e5); }
@@ -328,19 +325,25 @@ double V(const std::vector<double>& p)                      { return p[1]; }
 /// take a ray to lie on the surface, so with the default, 0.001, they never report an intersection that is too close.
 const double kFineAccuracy = 0.00001;
 
+/// Makes a new isosurface the volume in which a function is negative, contained by a box.
+void SetUpIsosurface(IsoSurface& isosurface, NativeFunction::Code code, double boxSize, int maxTrace)
+{
+    std::shared_ptr<ContainedByBox> box(new ContainedByBox());
+    box->corner1 = Vector3d(-boxSize);
+    box->corner2 = Vector3d(boxSize);
+    isosurface.container = box;
+    isosurface.Function = new NativeFunction(code);
+    isosurface.accuracy = kFineAccuracy;
+    isosurface.max_trace = maxTrace;
+    isosurface.Compute_BBox();
+}
+
 /// The volume in which a function is negative, contained by a box.
 Shape MakeIsosurface(NativeFunction::Code code, double boxSize, int maxTrace)
 {
     IsoSurface *isosurface = new IsoSurface();
     Shape shape(isosurface);
-    std::shared_ptr<ContainedByBox> box(new ContainedByBox());
-    box->corner1 = Vector3d(-boxSize);
-    box->corner2 = Vector3d(boxSize);
-    isosurface->container = box;
-    isosurface->Function = new NativeFunction(code);
-    isosurface->accuracy = kFineAccuracy;
-    isosurface->max_trace = maxTrace;
-    isosurface->Compute_BBox();
+    SetUpIsosurface(*isosurface, code, boxSize, maxTrace);
     return shape;
 }
 
@@ -760,6 +763,38 @@ BOOST_AUTO_TEST_CASE( IsosurfaceOfThinLayers )
     const std::vector<double> depths = ReportedDepths(*thinLayers, Vector3d(-0.5, 0.0, 0.0), Vector3d(1.0, 0.0, 0.0), *world.thread);
     BOOST_CHECK_GE(depths.size(), 1);
     BOOST_CHECK_LE(depths.size(), 1 + ISOSURFACE_MAXTRACE);
+}
+
+BOOST_AUTO_TEST_CASE( IsosurfaceMissedByTheSameRayAsAnother )
+{
+    // An isosurface remembers the last ray that missed it, and is done sooner with the next one if that is close by. Another
+    // isosurface must not take this for its own, not even if it has the same address because the first one is gone. (That happens
+    // if a macro makes one isosurface after the other and looks at each of them with `trace()`.)
+    World world;
+    const Vector3d origin(0.5, 0.0, -1.4), direction(0.0, 0.0, 1.0);
+    const double depth = 1.4 - std::sqrt(0.75);
+    alignas(IsoSurface) unsigned char place[sizeof(IsoSurface)];
+
+    IsoSurface *small = new (place) IsoSurface();
+    SetUpIsosurface(*small, DistanceFromSmallSphere, 1.5, 1);
+    BOOST_CHECK(ReportedDepths(*small, origin, direction, *world.thread).empty());
+    small->~IsoSurface();
+
+    IsoSurface *large = new (place) IsoSurface();
+    SetUpIsosurface(*large, DistanceFromUnitSphere, 1.5, 1);
+    const std::vector<double> inItsPlace = ReportedDepths(*large, origin, direction, *world.thread);
+    large->~IsoSurface();
+    BOOST_CHECK_MESSAGE(std::fabs(FirstBeyond(SMALL_TOLERANCE, inItsPlace) - depth) < 1e-4,
+                        "in the place of one that the ray missed: expected at " << depth << ", reported:" << List(inItsPlace));
+
+    // A copy is another isosurface, too. (This one gets a higher threshold, which makes it as large as the ball above.)
+    Shape original(MakeIsosurface(DistanceFromSmallSphere, 1.5, 1));
+    Shape copy(original->Copy());
+    static_cast<IsoSurface *>(copy.get())->threshold = 0.7;
+    BOOST_CHECK(ReportedDepths(*original, origin, direction, *world.thread).empty());
+    const std::vector<double> ofTheCopy = ReportedDepths(*copy, origin, direction, *world.thread);
+    BOOST_CHECK_MESSAGE(std::fabs(FirstBeyond(SMALL_TOLERANCE, ofTheCopy) - depth) < 1e-4,
+                        "a copy of one that the ray missed: expected at " << depth << ", reported:" << List(ofTheCopy));
 }
 
 BOOST_AUTO_TEST_CASE( ParametricSurface )
