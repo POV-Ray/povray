@@ -38,6 +38,7 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "core/shape/truetype.h"
 
+#include <algorithm>
 #include <map>
 
 #include "base/fileinputoutput.h"
@@ -2269,15 +2270,36 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
 
         /* Copy the coordinate information into the glyph */
 
-        glyph->contours[i].x.reserve(j + 1);
-        glyph->contours[i].y.reserve(j + 1);
-        glyph->contours[i].flags.reserve(j + 1);
-        glyph->contours[i].x.assign(ttglyph->x.cbegin() + last_j, ttglyph->x.cbegin() + last_j + j);
-        glyph->contours[i].y.assign(ttglyph->y.cbegin() + last_j, ttglyph->y.cbegin() + last_j + j);
-        glyph->contours[i].flags.assign(ttglyph->flags.cbegin() + last_j, ttglyph->flags.cbegin() + last_j + j);
-        glyph->contours[i].x.push_back(ttglyph->x[last_j]);
-        glyph->contours[i].y.push_back(ttglyph->y[last_j]);
-        glyph->contours[i].flags.push_back(ttglyph->flags[last_j]);
+        std::vector<DBL>& x = glyph->contours[i].x;
+        std::vector<DBL>& y = glyph->contours[i].y;
+        std::vector<BYTE>& contourFlags = glyph->contours[i].flags;
+
+        x.reserve(j + 2);
+        y.reserve(j + 2);
+        contourFlags.reserve(j + 2);
+        x.assign(ttglyph->x.cbegin() + last_j, ttglyph->x.cbegin() + last_j + j);
+        y.assign(ttglyph->y.cbegin() + last_j, ttglyph->y.cbegin() + last_j + j);
+        contourFlags.assign(ttglyph->flags.cbegin() + last_j, ttglyph->flags.cbegin() + last_j + j);
+
+        // Inside_Glyph() and GlyphIntersect() rely on a contour that starts on the curve. The font may start it with a point that
+        // only shapes a curve. Then we start with the last point, or if that is of the same kind, halfway between the two.
+        if (!contourFlags.empty() && !(contourFlags.front() & ONCURVE))
+        {
+            if (contourFlags.back() & ONCURVE)
+            {
+                std::rotate(x.begin(), x.end() - 1, x.end());
+                std::rotate(y.begin(), y.end() - 1, y.end());
+                std::rotate(contourFlags.begin(), contourFlags.end() - 1, contourFlags.end());
+            }
+            else
+            {
+                const DBL startX = 0.5 * (x.front() + x.back());
+                const DBL startY = 0.5 * (y.front() + y.back());
+                x.insert(x.begin(), startX);
+                y.insert(y.begin(), startY);
+                contourFlags.insert(contourFlags.begin(), ONCURVE);
+            }
+        }
 
         /* Figure out if this is an inside or outside contour */
 
@@ -2285,7 +2307,14 @@ GlyphPtr ConvertOutlineToGlyph(TrueTypeFont *ffile, const GlyphOutline *ttglyph)
 
         /* Plug in the reset of the contour components into the glyph */
 
-        glyph->contours[i].count = j;
+        glyph->contours[i].count = USHORT(x.size());
+
+        // The first point once more, to close the contour. (There may be none in a damaged font.)
+        const DBL closingX = x.empty() ? 0.0 : x.front();
+        const DBL closingY = y.empty() ? 0.0 : y.front();
+        x.push_back(closingX);
+        y.push_back(closingY);
+        contourFlags.push_back(ONCURVE);
 
         /*
          * Set last_j to point to the beginning of the next contour's coordinate

@@ -82,6 +82,10 @@ Bytes Be32(unsigned v) { return Be16(int(v >> 16)) + Be16(int(v & 0xFFFF)); }
 /// A filled rectangle, from the lower left to the upper right corner, in cells.
 struct Box { int x0, y0, x1, y1; };
 
+/// A point of an outline, in font units. It lies on the outline, or it shapes the curve between its neighbours.
+struct Point { int x, y; bool on; };
+typedef std::vector<Point> Outline;
+
 /// A part of a glyph that is made up of others.
 struct Part
 {
@@ -103,12 +107,14 @@ struct Glyph
 {
     std::vector<Box> boxes;
     std::vector<Part> parts;
+    std::vector<Outline> outlines;  ///< reaching from cell to cell, as boxes do
     int advance;        ///< from the start of this glyph to that of the next one, in cells
     bool curves;        ///< whether the sides of the boxes are given as curves; they are straight all the same
 
     Glyph(int a) : advance(a), curves(false) {}                     ///< nothing to be seen, just a gap
     Glyph(int a, const std::vector<Box>& b, bool c = false) : boxes(b), advance(a), curves(c) {}
     Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a), curves(false) {}
+    Glyph(int a, const std::vector<Outline>& o) : outlines(o), advance(a), curves(false) {}
 };
 
 /// One of a font's tables from characters to glyphs.
@@ -137,6 +143,9 @@ struct Font
         Box result = { 1000, 1000, -1000, -1000 };
         for (const Box& b : glyphs[n].boxes)
             Add(result, b, 0, 0);
+        for (const Outline& o : glyphs[n].outlines)
+            for (const Point& p : o)
+                Add(result, { p.x / kCell, p.y / kCell, p.x / kCell, p.y / kCell }, 0, 0);
         for (const Part& p : glyphs[n].parts)
             if (size_t(p.glyph) < glyphs.size())
             {
@@ -155,7 +164,7 @@ struct Font
         for (int n = 0; n < int(glyphs.size()); ++n)
         {
             locations += Location(outlines.size());
-            Bytes data = Outline(n);
+            Bytes data = GlyphData(n);
             while (data.size() % 4 != 0)
                 data += Byte(0);
             outlines += data;
@@ -221,13 +230,28 @@ private:
         return longLocations ? Be32(unsigned(position)) : Be16(int(position / 2));
     }
 
-    Bytes Outline(int n) const
+    Bytes GlyphData(int n) const
     {
         const Glyph& glyph = glyphs[n];
-        if (glyph.boxes.empty() && glyph.parts.empty())
+        if (glyph.boxes.empty() && glyph.outlines.empty() && glyph.parts.empty())
             return Bytes();
+
+        std::vector<Outline> outlines = glyph.outlines;
+        for (const Box& b : glyph.boxes)
+        {
+            const Point corners[] = { { b.x0 * kCell, b.y0 * kCell, true }, { b.x0 * kCell, b.y1 * kCell, true }, { b.x1 * kCell, b.y1 * kCell, true }, { b.x1 * kCell, b.y0 * kCell, true } };
+            Outline box;
+            for (int i = 0; i < 4; ++i)
+            {
+                box.push_back(corners[i]);
+                if (glyph.curves)                                   // the middle of the side
+                    box.push_back({ (corners[i].x + corners[(i + 1) % 4].x) / 2, (corners[i].y + corners[(i + 1) % 4].y) / 2, false });
+            }
+            outlines.push_back(box);
+        }
+
         const Box e = Extent(n);
-        Bytes result = Be16(glyph.parts.empty() ? int(glyph.boxes.size()) : -1) +
+        Bytes result = Be16(glyph.parts.empty() ? int(outlines.size()) : -1) +
                        Be16(e.x0 * kCell) + Be16(e.y0 * kCell) + Be16(e.x1 * kCell) + Be16(e.y1 * kCell);
         for (size_t i = 0; i < glyph.parts.size(); ++i)
         {
@@ -245,28 +269,21 @@ private:
         if (!glyph.parts.empty())
             return result;
 
-        const int points = glyph.curves ? 8 : 4;                    // for each rectangle: its corners, and the middle of each side
-        for (size_t i = 0; i < glyph.boxes.size(); ++i)
-            result += Be16(int(points * (i + 1) - 1));              // the last point of each rectangle
-        result += Be16(0);                                          // no instructions
-        for (int i = 0; i < points * int(glyph.boxes.size()); ++i)
-            result += Byte((glyph.curves && (i % 2 != 0)) ? 0 : 1); // 1 for a corner, 0 for the point that shapes a curve
-        Bytes xs, ys;
+        Bytes flags, xs, ys;
         int x = 0, y = 0;
-        for (const Box& b : glyph.boxes)
+        for (const Outline& o : outlines)
         {
-            const int px[] = { b.x0, b.x0, b.x1, b.x1 }, py[] = { b.y0, b.y1, b.y1, b.y0 };
-            for (int i = 0; i < points; ++i)
+            for (const Point& p : o)
             {
-                const int from = i * 4 / points, to = (glyph.curves && (i % 2 != 0)) ? (from + 1) % 4 : from;
-                const int nextX = (px[from] + px[to]) * kCell / 2, nextY = (py[from] + py[to]) * kCell / 2;
-                xs += Be16(nextX - x);
-                ys += Be16(nextY - y);
-                x = nextX;
-                y = nextY;
+                flags += Byte(p.on ? 1 : 0);
+                xs += Be16(p.x - x);
+                ys += Be16(p.y - y);
+                x = p.x;
+                y = p.y;
             }
+            result += Be16(int(flags.size() - 1));                  // the last point of each outline
         }
-        return result + xs + ys;
+        return result + Be16(0) + flags + xs + ys;                  // no instructions
     }
 
     Bytes Characters() const
@@ -792,6 +809,34 @@ BOOST_AUTO_TEST_SUITE( Fonts )
                         seen += CheckSameShape(file, "c", "o", { 1, bottom, 3 + width, bottom + height });
                 }
         BOOST_CHECK_GT(seen, 10000);
+    }
+
+    BOOST_AUTO_TEST_CASE( StartOfAnOutline )
+    {
+        // An outline is closed, so it doesn't matter with which of its points it starts, or whether that one lies on it. Between two points
+        // that only shape a curve there is one on the outline, halfway, which the font need not give.
+        const Outline full = { { 10, 30, true }, { 10, 60, false }, { 40, 60, true }, { 70, 60, false }, { 70, 30, true }, { 70, 0, false }, { 40, 0, true }, { 10, 0, false } };
+        const Outline brief = { { 10, 60, false }, { 70, 60, false }, { 70, 0, false }, { 10, 0, false } };
+        const Outline drop = { { 10, 0, true }, { 10, 60, false }, { 70, 60, false }, { 70, 0, true } };
+        const Outline dropInFull = { { 10, 0, true }, { 10, 60, false }, { 40, 60, true }, { 70, 60, false }, { 70, 0, true } };
+        const struct { const char *name; Outline same, reference; } shapes[] = {
+            { "every second point on the outline", full, full }, { "no point on the outline", brief, full }, { "two points on the outline", drop, dropInFull } };
+        for (const auto& shape : shapes)
+            for (size_t first = 0; first < shape.same.size(); ++first)
+            {
+                Outline turned = shape.same;
+                std::rotate(turned.begin(), turned.begin() + first, turned.end());
+                Font font;
+                font.glyphs = { Glyph(4), Glyph(8, std::vector<Outline>{ shape.reference }), Glyph(8, std::vector<Outline>{ turned }), Glyph(1) };
+                font.encodings = { { 3, 1, 4, { { 'c', 1 }, { 'o', 2 } } } };
+                const Bytes file = font.Make();
+                BOOST_TEST_CONTEXT(shape.name << ", starting with point " << first)
+                {
+                    BOOST_CHECK_GT(CheckSameShape(file, "c", "o", { 1, 0, 7, 6 }), 100);
+                    if (&shape != &shapes[2])
+                        BOOST_CHECK_EQUAL(Draw(file, Text("o")), ".####|######|######|######|######|.####");
+                }
+            }
     }
 
     BOOST_AUTO_TEST_CASE( AccentsAndSpacing )
