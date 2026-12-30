@@ -254,7 +254,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
     DBL Intervals_Low[2][32];
     DBL Intervals_Hi[2][32];
     int SectorNum[32];
-    PatchValues Value[3];
+    PatchValues Value[3][32];
 
     GenericScalarFunctionInstance fn0(Function[0], Thread);
     GenericScalarFunctionInstance fn1(Function[1], Thread);
@@ -304,7 +304,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             hi = PData->Hi[0][SectorNum[i]];
         }
         else
-            Evaluate_Function_Interval_UV(fn0, low_vect, hi_vect, max_gradient, Value[X], low, hi);
+            Evaluate_Function_Interval_UV(fn0, low_vect, hi_vect, max_gradient, Value[X][i], low, hi);
         /* fabs(D[X] *(T2-T1)) is not OK with new method */
 
         if (close(D[X], 0))
@@ -349,7 +349,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             hi = PData->Hi[1][SectorNum[i]];
         }
         else
-            Evaluate_Function_Interval_UV(fn1, low_vect, hi_vect, max_gradient, Value[Y], low, hi);
+            Evaluate_Function_Interval_UV(fn1, low_vect, hi_vect, max_gradient, Value[Y][i], low, hi);
 
         if (close(D[Y], 0))
         {
@@ -399,7 +399,7 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             hi = PData->Hi[2][SectorNum[i]];
         }
         else
-            Evaluate_Function_Interval_UV(fn2, low_vect, hi_vect, max_gradient, Value[Z], low, hi);
+            Evaluate_Function_Interval_UV(fn2, low_vect, hi_vect, max_gradient, Value[Z][i], low, hi);
 
         if (close(D[Z], 0))
         {
@@ -456,17 +456,17 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
         if ((Len < accuracy) || (i >= 31))
         {
             // (The values at the corners are still missing where the precomputed bounds have been used.)
-            if (SectorNum[i] < MaxPrecompX)
-                Evaluate_Function_Interval_UV(fn0, low_vect, hi_vect, max_gradient, Value[X], low, hi);
-            if (SectorNum[i] < MaxPrecompY)
-                Evaluate_Function_Interval_UV(fn1, low_vect, hi_vect, max_gradient, Value[Y], low, hi);
-            if (SectorNum[i] < MaxPrecompZ)
-                Evaluate_Function_Interval_UV(fn2, low_vect, hi_vect, max_gradient, Value[Z], low, hi);
+            if (!Value[X][i].known)
+                Evaluate_Function_Interval_UV(fn0, low_vect, hi_vect, max_gradient, Value[X][i], low, hi);
+            if (!Value[Y][i].known)
+                Evaluate_Function_Interval_UV(fn1, low_vect, hi_vect, max_gradient, Value[Y][i], low, hi);
+            if (!Value[Z][i].known)
+                Evaluate_Function_Interval_UV(fn2, low_vect, hi_vect, max_gradient, Value[Z][i], low, hi);
 
-            const Vector3d Corner(Value[X].f_0_0, Value[Y].f_0_0, Value[Z].f_0_0);
-            const Vector3d Side[2] = { Vector3d(Value[X].f_1_0, Value[Y].f_1_0, Value[Z].f_1_0) - Corner,
-                                       Vector3d(Value[X].f_0_1, Value[Y].f_0_1, Value[Z].f_0_1) - Corner };
-            const Vector3d Across = Vector3d(Value[X].f_1_1, Value[Y].f_1_1, Value[Z].f_1_1) - Corner;
+            const Vector3d Corner(Value[X][i].f_0_0, Value[Y][i].f_0_0, Value[Z][i].f_0_0);
+            const Vector3d Side[2] = { Vector3d(Value[X][i].f_1_0, Value[Y][i].f_1_0, Value[Z][i].f_1_0) - Corner,
+                                       Vector3d(Value[X][i].f_0_1, Value[Y][i].f_0_1, Value[Z][i].f_0_1) - Corner };
+            const Vector3d Across = Vector3d(Value[X][i].f_1_1, Value[Y][i].f_1_1, Value[Z][i].f_1_1) - Corner;
 
             for (int along : { U, V }) // the triangle with a side along u, then the one with a side along v
             {
@@ -506,6 +506,9 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
             temp = (Intervals_Hi[split][i] + Intervals_Low[split][i]) / 2.0;
             Intervals_Hi[split][i] = temp;
             Intervals_Low[split][i - 1] = temp;
+            Split_Patch_Values(fn0, split, temp, low_vect, hi_vect, Value[X][i - 1], Value[X][i]);
+            Split_Patch_Values(fn1, split, temp, low_vect, hi_vect, Value[Y][i - 1], Value[Y][i]);
+            Split_Patch_Values(fn2, split, temp, low_vect, hi_vect, Value[Z][i - 1], Value[Z][i]);
         }
     }
 
@@ -1143,6 +1146,37 @@ void Parametric::Destroy_PrecompParVal()
 }
 
 
+/// Works out the values at the corners of the two halves of a patch. They have them from the patch, apart from the two in the middle.
+///
+/// @param[in]      fn                      Function.
+/// @param[in]      split                   Whether the patch is split in u or in v (INDEX_U or INDEX_V).
+/// @param[in]      middle                  Where it is split.
+/// @param[in]      fnvec_low, fnvec_hi     The patch.
+/// @param[in,out]  Upper                   The values of the patch, then those of its upper half.
+/// @param[out]     Lower                   The values of its lower half.
+///
+void Parametric::Split_Patch_Values(GenericScalarFunctionInstance& fn, int split, DBL middle, const Vector2d& fnvec_low, const Vector2d& fnvec_hi, PatchValues& Upper, PatchValues& Lower)
+{
+    if (!Upper.known)
+    {
+        Lower.known = false;
+        return;
+    }
+
+    Lower = Upper;
+    if (split == INDEX_U)
+    {
+        Lower.f_1_0 = Upper.f_0_0 = fn.Evaluate(middle, fnvec_low[V]);
+        Lower.f_1_1 = Upper.f_0_1 = fn.Evaluate(middle, fnvec_hi[V]);
+    }
+    else
+    {
+        Lower.f_0_1 = Upper.f_0_0 = fn.Evaluate(fnvec_low[U], middle);
+        Lower.f_1_1 = Upper.f_1_0 = fn.Evaluate(fnvec_hi[U],  middle);
+    }
+}
+
+
 /*****************************************************************************
  *
  * FUNCTION
@@ -1213,12 +1247,17 @@ void Parametric::Evaluate_Function_Interval_UV(GenericScalarFunctionInstance& fn
     DBL f_1_min, f_1_max;
     DBL junk;
 
-    /* Calculate the values at each corner */
+    /* Calculate the values at each corner, unless they are known already */
 
-    const DBL f_0_0 = Value.f_0_0 = fn.Evaluate(fnvec_low[U], fnvec_low[V]);
-    const DBL f_0_1 = Value.f_0_1 = fn.Evaluate(fnvec_low[U], fnvec_hi[V]);
-    const DBL f_1_0 = Value.f_1_0 = fn.Evaluate(fnvec_hi[U],  fnvec_low[V]);
-    const DBL f_1_1 = Value.f_1_1 = fn.Evaluate(fnvec_hi[U],  fnvec_hi[V]);
+    if (!Value.known)
+    {
+        Value.f_0_0 = fn.Evaluate(fnvec_low[U], fnvec_low[V]);
+        Value.f_0_1 = fn.Evaluate(fnvec_low[U], fnvec_hi[V]);
+        Value.f_1_0 = fn.Evaluate(fnvec_hi[U],  fnvec_low[V]);
+        Value.f_1_1 = fn.Evaluate(fnvec_hi[U],  fnvec_hi[V]);
+        Value.known = true;
+    }
+    const DBL f_0_0 = Value.f_0_0, f_0_1 = Value.f_0_1, f_1_0 = Value.f_1_0, f_1_1 = Value.f_1_1;
 
     /* Determine a min and a max along the left edge of the patch */
     Interval( fnvec_hi[V]-fnvec_low[V], f_0_0, f_0_1, max_gradient, &f_0_min, &f_0_max);

@@ -449,6 +449,11 @@ Performance Improvements
     `#if(false) ... #end`), especially for blocks containing few directives
     (stuff that begins with `#`).
 
+  - A `parametric` surface with a spherical container often takes only half
+    the time. One with a box takes 0.7 to 1.7 times as long as before, as the
+    surface is now found where it is (see below). Its functions are no longer
+    evaluated several times at the same point for the same ray.
+
 Miscellaneous Improvements
 --------------------------
 
