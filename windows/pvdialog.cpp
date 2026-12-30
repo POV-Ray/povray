@@ -51,6 +51,7 @@
 #include "pvguiext.h"
 #include "pvdisplay.h"
 #include "pvdialog.h"
+#include "pvsections.h"
 #include "base/builtinfiles.h"
 
 // this must be the last file included
@@ -79,7 +80,7 @@ extern char             RegionStr [128] ;
 extern char             TempRegionStr [128] ;
 extern char             command_line [_MAX_PATH * 3] ;
 extern char             old_command_line [_MAX_PATH * 3] ;
-extern char             SecondaryRenderIniFileSection [64] ;
+extern char             SecondaryRenderIniFileSection [SectionNameSize] ;
 extern char             source_file_name [_MAX_PATH] ;
 extern char             render_complete_sound [_MAX_PATH] ;
 extern char             parse_error_sound [_MAX_PATH] ;
@@ -338,7 +339,7 @@ INT_PTR CALLBACK PovCommandLineDialogProc (HWND hDlg, UINT message, WPARAM wPara
              SetDlgItemText (hDlg, IDC_INIFILEPATH, str1) ;
              SetDlgItemText (hDlg, IDC_INIFILENAME, str2) ;
              extract_ini_sections (SecondaryRenderIniFileName, GetDlgItem (hDlg, IDC_INIFILESECTION)) ;
-             SendMessage (toolbar_combobox, CB_GETLBTEXT, SendMessage (toolbar_combobox, CB_GETCURSEL, 0, 0), (LPARAM) SecondaryRenderIniFileSection) ;
+             ChosenText (toolbar_combobox, SecondaryRenderIniFileSection, sizeof (SecondaryRenderIniFileSection)) ;
              SendDlgItemMessage (hDlg, IDC_INIFILESECTION, CB_SELECTSTRING, -1, (LPARAM) SecondaryRenderIniFileSection) ;
              strcpy (lastIniFilename, SecondaryRenderIniFileName) ;
              stat (SecondaryRenderIniFileName, &statbuf1) ;

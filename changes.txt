@@ -1167,6 +1167,12 @@ Miscellaneous:
     render goes on. To run a script, name the program that runs it, and give
     it the script as its first parameter.
 
+  - POV-Ray for Windows: a preset, a section of the INI file whose sections
+    are in the list on the toolbar, can now have a name of up to 253
+    characters. A name of more than 62 characters was cut, so that the render
+    did not find the section, and the end of a very long one took the place of
+    the render options that the user had typed.
+
   - On Unix, a mistake in an INI file or on the command line stopped the
     program without saying what it was. The message is now shown, for an INI
     file with its name and the line.

@@ -56,6 +56,7 @@
 
 #include "pvengine.h"
 #include "pvedit.h"
+#include "pvsections.h"
 #include "resource.h"
 #include "pvguiext.h"
 #include "base/version_build.h"
@@ -97,7 +98,7 @@ extern char                                 lastBitmapPath [_MAX_PATH] ;
 extern char                                 lastQueuePath [_MAX_PATH] ;
 extern char                                 lastSecondaryIniFilePath [_MAX_PATH] ;
 extern char                                 SecondaryRenderIniFileName [_MAX_PATH] ;
-extern char                                 SecondaryRenderIniFileSection [64] ;
+extern char                                 SecondaryRenderIniFileSection [SectionNameSize] ;
 extern char                                 background_file [_MAX_PATH ] ;
 extern char                                 tool_commands [MAX_TOOLCMD] [MAX_TOOLCMDTEXT] ;
 extern char                                 tool_help [MAX_TOOLCMD] [MAX_TOOLHELPTEXT] ;
@@ -1405,7 +1406,7 @@ char *clean (char *s)
 
 void extract_ini_sections (char *filename, HWND hwnd)
 {
-  char                  str [256] ;
+  char                  str [SectionNameSize] ;
   char                  *s1 ;
   char                  *s2 ;
   FILE                  *inF ;
@@ -1439,7 +1440,7 @@ void extract_ini_sections (char *filename, HWND hwnd)
 int select_combo_item_ex (HWND hwnd, char *s)
 {
   int         i ;
-  char        str [256] ;
+  char        str [SectionNameSize] ;
 
   if ((i = SendMessage (hwnd, CB_GETCOUNT, 0, 0)) < 0)
     return (i) ;
