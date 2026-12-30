@@ -10523,14 +10523,14 @@ Parser::POV_ARRAY::POV_ARRAY(const POV_ARRAY& obj)
         Mags[i] = obj.Mags[i];
     }
     DataPtrs.append(obj.DataPtrs.size(), nullptr);
-    for (int i = 0; i < obj.DataPtrs.size(); i++)
+    for (size_t i = 0; i < obj.DataPtrs.size(); i++)
         DataPtrs[i] = SymbolTable::Copy_Identifier(obj.DataPtrs[i], obj.ElementType(i));
     Types = obj.Types;
 }
 
 Parser::POV_ARRAY::~POV_ARRAY()
 {
-    for (int i = 0; i < this->DataPtrs.size(); ++i)
+    for (size_t i = 0; i < this->DataPtrs.size(); ++i)
         SymbolTable::Destroy_Ident_Data(this->DataPtrs[i], this->ElementType(i));
 }
 

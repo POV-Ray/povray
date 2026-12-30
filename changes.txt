@@ -707,6 +707,9 @@ Miscellaneous:
   - Negative counts in `mesh2` and `mesh_camera` are now errors. They could
     crash the parser or start a render that never ended.
 
+  - Negative array dimensions, and dimensions for more elements than can be
+    counted, are now errors. Some of them could crash the parser.
+
   - A `text` object with a character that the font does not have, or a font
     that refers to a glyph which it does not contain, could make the program
     read past the end of the font's tables, and so crash.

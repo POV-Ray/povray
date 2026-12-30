@@ -385,6 +385,31 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
         // changes.txt, the entries about arrays, dictionaries, macros and their parameters, among them the one for GitHub issue #266
 
+        BOOST_AUTO_TEST_CASE( Sizes )
+        {
+            // changes.txt: "Negative array dimensions, and dimensions for more elements than can be counted, are now errors."
+            CheckAll({
+                // these worked before
+                { kPrint + "#declare A = array[2][3]; #declare A[1][2] = 5; N(A[1][2]) N(dimensions(A)) N(dimension_size(A, 1)) N(dimension_size(A, 2))", "5 2 2 3" },
+                { kPrint + "#declare A = array[2.7]; N(dimension_size(A, 1))", "2" },
+                { kPrint + "#declare A = array[2.99999999999]; N(dimension_size(A, 1))", "3" }, // a rounding error does not cost an element
+                { kPrint + "#declare A = array[1][1][1][1][3] { { { { { 1, 2, 3 } } } } } N(A[0][0][0][0][2])", "3" },
+                { kPrint + "#declare A = array mixed[2] { 1, <1,2,3> } N(A[1].z)", "3" },
+            });
+            for (const char *size : { "[0]", "[0.5]", "[-1]", "[2][0]", "[0][2]", "[-1][2]",
+                                      // these were accepted, or ended with another error
+                                      "[-2]", "[-2][-3]", "[2][-2]", "[-2][-3][4]", "[2147483648]", "[4294967297]", "[2][4294967297]", "[1e300]", "[-1e300]" })
+                BOOST_TEST_CONTEXT(size)
+                {
+                    CheckError("#declare A = array" + std::string(size) + ";", "Invalid dimension size for an array");
+                    CheckError("#declare A = array mixed" + std::string(size) + ";", "Invalid dimension size for an array");
+                }
+            // 2^64 + 4 elements, 2^64 elements, and fewer, but more than there can be addresses for
+            for (const char *size : { "[384773][49477][8681][5581][20]", "[65536][65536][65536][65536]", "[2147483647][2147483647]" })
+                BOOST_TEST_CONTEXT(size)
+                    CheckError("#declare A = array" + std::string(size) + ";", "Too many array elements");
+        }
+
         BOOST_AUTO_TEST_CASE( Growing )
         {
             CheckAll({
