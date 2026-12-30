@@ -84,9 +84,11 @@ jobs:
           --exclude="unix/prebuild*"        \
           --exclude="unix/scripts*"         \
           --exclude="platform/windows"      \
+          --exclude="tests/windows"         \
           --exclude="vfe/win"               \
           --transform "s,^,${tarbase}/,"    \
-          doc platform source unix vfe      \
+          doc platform source tests         \
+          unix vfe                          \
           LICENSE README.md changes.txt revision.txt
         # Add everything created by the prebuild process, except for some
         # interim products created by the prebuild process.
