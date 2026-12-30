@@ -178,7 +178,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
     unsigned int width;     // length of a scanline (the height of the image if stored by columns)
     unsigned int height;    // number of scanlines (the width of the image if stored by columns)
     Orientation orientation;
-    Image *image = nullptr;
+    std::unique_ptr<Image> image;                       // (freed when the file turns out to be damaged)
     Image::ImageDataType imagetype = options.itype;
 
     // Radiance HDR files store linear color values by default, so never convert unless the user overrides
@@ -227,9 +227,9 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
         imagetype = Image::RGBFT_Float;
 
     if(orientation.byColumns)
-        image = Image::Create(height, width, imagetype);
+        image.reset(Image::Create(height, width, imagetype));
     else
-        image = Image::Create(width, height, imagetype);
+        image.reset(Image::Create(width, height, imagetype));
     // NB: HDR files don't use alpha, so premultiplied vs. non-premultiplied is not an issue
 
     std::unique_ptr<unsigned char[]> scanline(new unsigned char[4 * width]);
@@ -239,7 +239,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
         if((width < MINELEN) | (width > MAXELEN))
         {
             ReadOldLine(scanline.get(), width, file);
-            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+            SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
 
@@ -251,7 +251,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
             file->UnRead_Byte(b);
 
             ReadOldLine(scanline.get(), width, file);
-            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+            SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
 
@@ -267,7 +267,7 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
             scanline[3] = b;
 
             ReadOldLine(scanline.get() + 4, width - 1, file);
-            SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+            SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
             continue;
         }
 
@@ -311,10 +311,10 @@ Image *Read(IStream *file, const Image::ReadOptions& options)
             }
         }
 
-        SetRGBE(scanline.get(), image, row, width, gamma, orientation);
+        SetRGBE(scanline.get(), image.get(), row, width, gamma, orientation);
     }
 
-    return image;
+    return image.release();
 }
 
 void Write(OStream *file, const Image *image, const Image::WriteOptions& options)
