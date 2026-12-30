@@ -1318,6 +1318,24 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 8\n" + Hex("02050588 01010107")), "8x1: 5 5 5 5 5 5 5 5");      // begins like the newer way
         }
 
+        BOOST_AUTO_TEST_CASE( RepeatMarksInARow )
+        {
+            // several of these marks in a row form one number, its lowest 8 bits first; no scanline is wide enough for the fourth mark or a later one
+            const Bytes head = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n";
+            const std::string p = "05050588", q = "06060688", zero = "01010100";
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex(p + zero + zero + zero + "01010180" + q + q + q)), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex(p + zero + zero + zero + "01010101" + q + q + q)), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex(p + zero + zero + zero + zero + "01010103")), "error");
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex(p + zero + zero + zero + zero + zero + "01010103")), "error");
+
+            // these worked before
+            std::string wide = "261x1:";
+            for (int x = 0; x < 261; ++x)
+                wide += " 5";
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 261\n" + Hex(p + "01010104" + "01010101")), wide);              // 4 + 256 times
+            BOOST_CHECK_EQUAL(ReadHdr(head + "-Y 1 +X 4\n" + Hex(p + zero + zero + zero + zero + zero + q + q + q)), "4x1: 5 6 6 6");
+        }
+
         BOOST_AUTO_TEST_CASE( FirstByte )
         {
             // the pixels start right behind the line with the size, whatever their first byte is

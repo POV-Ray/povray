@@ -42,6 +42,7 @@
 #include "base/image/hdr.h"
 
 // Standard C++ header files
+#include <algorithm>
 #include <memory>
 #include <string>
 
@@ -147,18 +148,21 @@ void ReadOldLine(unsigned char *scanline, int width, IStream *file, bool atStart
 
         if((scanline[0] == 1) && (scanline[1] == 1) && (scanline[2] == 1))
         {
-            if((scanline[3] << rshift) > width)
+            // Several of these in a row form one number, its lowest 8 bits first.
+            const POV_ULONG count = static_cast<POV_ULONG>(scanline[3]) << rshift;
+
+            if(count > static_cast<POV_ULONG>(width))
                 throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run exceeds line width)");
-            if(atStart && (scanline[3] != 0))
+            if(atStart && (count != 0))
                 throw POV_EXCEPTION(kFileDataErr, "Invalid HDR file (run without a pixel to repeat)");
 
-            for(int i = scanline[3] << rshift; i > 0; i--)
+            for(POV_ULONG i = count; i > 0; i--)
             {
                 memcpy(scanline, scanline - 4, 4);
                 scanline += 4;
                 width--;
             }
-            rshift += 8;
+            rshift = std::min(rshift + 8, 32); // no scanline is wide enough for more
         }
         else
         {
