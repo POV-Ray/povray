@@ -123,12 +123,22 @@ sphere {
     return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(sec).padStart(2, '0')}.${tenths}`;
   }
 
+  // POV-Ray ends an unquoted name at a space, and at some other characters. It
+  // takes quotes around a name of its own, or around the value of an option
+  // (+I"my scene.pov", Output_File_Name="my picture.png").
+  function quoteName(name) {
+    const quote = name.includes('"') ? "'" : '"';
+    return quote + name + quote;
+  }
+
+  // Splits the text at its spaces, except for those in quotes. The quotes stay
+  // for POV-Ray, unless they enclose a whole option.
   function splitArgs(text) {
-    const args = [];
-    const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-    let m;
-    while ((m = re.exec(text))) args.push(m[1] ?? m[2] ?? m[3]);
-    return args;
+    const words = text.match(/(?:"[^"]*"|'[^']*'|\S)+/g) || [];
+    return words.map((word) => {
+      const m = /^(["'])((?:[+-]|\w+=).*)\1$/.exec(word);
+      return m ? m[2] : word;
+    });
   }
 
   function storageGet() {
@@ -954,9 +964,9 @@ sphere {
 
     const args = [];
     const ini = isExample ? $('opt-ini').value : '';
-    if (ini) args.push(ini);
-    if (ext(mainName) === 'ini') args.push(mainName);
-    else args.push('+I' + mainName);
+    if (ini) args.push(quoteName(ini));
+    if (ext(mainName) === 'ini') args.push(quoteName(mainName));
+    else args.push('+I' + quoteName(mainName));
     args.push('+O/out/');
 
     const w = parseInt($('opt-width').value, 10);
