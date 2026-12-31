@@ -138,6 +138,7 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
 
     {
         int token = 0;
+        bool foundsection = (sectionname == nullptr);
 
         // skip a UTF-8 signature (byte order mark), which some editors write at the start of the file
         ITextStream::FilePos startpos = file->tellg();
@@ -168,7 +169,10 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                 if ((sectionname != nullptr) && (currentsection != nullptr))
                 {
                     if(pov_stricmp(currentsection, sectionname) == 0)
+                    {
                         section = obj; // named section matches specified section name, apply options
+                        foundsection = true;
+                    }
                     else
                         section = nullptr; // named section does not match specified section name, ignore options
                 }
@@ -284,6 +288,9 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                              filename, currentline);
             }
         }
+        // the options in front of the sections apply anyway, so this is no error
+        else if(!foundsection)
+            ParseErrorAt(file, "There is no section '%s' in INI file '%s'. Only the options before its first section are used.", sectionname, filename);
 
         if (currentsection != nullptr)
             delete[] currentsection;
