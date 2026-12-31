@@ -235,6 +235,14 @@ bool SameBox(const BoundingBox& a, const BoundingBox& b)
     return true;
 }
 
+/// Asks an object whether a ray meets its box, as is done before each search for intersections.
+bool MeetsBox(const ObjectBase& object, const Vector3d& origin, const Vector3d& direction)
+{
+    const BBoxVector3d inverse(1.0 / direction[X], 1.0 / direction[Y], 1.0 / direction[Z]);
+    const int variant = (int(inverse[X] < 0.0) << 2) | (int(inverse[Y] < 0.0) << 1) | int(inverse[Z] < 0.0);
+    return object.Intersect_BBox(BBoxDirection(variant), BBoxVector3d(origin), inverse);
+}
+
 /// Adds an object to a scene, which owns it from then on. As in the parser, it counts as infinite if the volume of its box is above a limit.
 ObjectPtr AddObject(SceneData& scene, ObjectPtr object)
 {
@@ -763,6 +771,39 @@ BOOST_AUTO_TEST_SUITE( Bounds )
         Shape shape(MakeCSG(new CSGIntersection(false), { MakeSphere(Vector3d(0.0, 0.0, 0.0), 2.0),
                     MakeCSG(new CSGUnion(), { MakeSphere(Vector3d(0.0, 0.0, 0.0), 0.5), MakeSphere(Vector3d(1.0, 0.0, 0.0), 0.5) }) }));
         BOOST_CHECK(SameBox(shape->BBox, static_cast<CSG *>(shape.get())->children[1]->BBox));
+    }
+
+    BOOST_AUTO_TEST_CASE( RaysAlongTheSidesOfABox )
+    {
+        // The box reaches from 0 to 1 in x, from 2 to 4 in y, and from -3 to 0 in z. A ray that runs in one of its sides meets it.
+        const Shape shape(new Quadric());
+        Make_BBox(shape->BBox, 0.0, 2.0, -3.0, 1.0, 2.0, 3.0);
+        const std::vector<double> places[3] = { { -0.001, 0.0, 0.5, 1.0, 1.001 }, { 1.999, 2.0, 3.0, 4.0, 4.001 }, { -3.001, -3.0, -1.0, 0.0, 0.001 } };
+        const double low[3] = { 0.0, 2.0, -3.0 }, high[3] = { 1.0, 4.0, 0.0 };
+        for (int axis = X; axis <= Z; axis++)
+            for (double a : places[(axis + 1) % 3])
+                for (double b : places[(axis + 2) % 3])
+                    for (double sign : { 1.0, -1.0 })
+                        for (double zero : { 0.0, -0.0 })
+                        {
+                            const int first = (axis + 1) % 3, second = (axis + 2) % 3;
+                            Vector3d origin, direction;
+                            origin[axis] = -20.0 * sign;    direction[axis] = sign;
+                            origin[first] = a;              direction[first] = zero;
+                            origin[second] = b;             direction[second] = zero;
+                            const bool expected = (a >= low[first]) && (a <= high[first]) && (b >= low[second]) && (b <= high[second]);
+                            BOOST_TEST_CONTEXT("from <" << origin[X] << ", " << origin[Y] << ", " << origin[Z] << "> along axis " << axis << ", sign " << sign)
+                            {
+                                BOOST_CHECK_EQUAL(MeetsBox(*shape, origin, direction), expected);
+                                direction[axis] = -sign; // now the box is behind
+                                BOOST_CHECK(!MeetsBox(*shape, origin, direction));
+                                // Not parallel to the sides of the second pair any more, but still to those of the first.
+                                direction[axis] = sign;
+                                direction[second] = 0.25;
+                                origin[second] = 0.5 * (low[second] + high[second]) - 0.25 * (20.0 + 0.5 * sign * (low[axis] + high[axis]));
+                                BOOST_CHECK_EQUAL(MeetsBox(*shape, origin, direction), (a >= low[first]) && (a <= high[first]));
+                            }
+                        }
     }
 
     BOOST_AUTO_TEST_CASE( SubsurfaceRaysNearASideOfABox )
