@@ -1268,6 +1268,13 @@ Miscellaneous:
     with a message about something else, such as `bad_alloc`. v3.7 did it right
     (GitHub issue #465).
 
+  - Comparing a vector or colour with a number, as in `White = 1`, works for
+    all components again if the vector comes first. The same goes for `&` and
+    `|`, and for a vector with fewer components on the right. All components
+    but the first ones were compared with random values, so the result could
+    change from one time to the next. v3.7 did it right for numbers (GitHub
+    issue #486).
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.

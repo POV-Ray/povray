@@ -1633,6 +1633,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (LEFT_ANGLE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(Express[i] < Local_Express[i]);
@@ -1641,6 +1642,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (REL_LE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)((Express[i] <= Local_Express[i]) || (!FTRUE(Express[i]-Local_Express[i])));
@@ -1649,6 +1651,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (EQUALS_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(!FTRUE(Express[i]-Local_Express[i]));
@@ -1657,6 +1660,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (REL_NE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)FTRUE(Express[i]-Local_Express[i]);
@@ -1665,6 +1669,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (REL_GE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)((Express[i] >= Local_Express[i]) || (!FTRUE(Express[i]-Local_Express[i])));
@@ -1673,6 +1678,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (RIGHT_ANGLE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(Express[i] > Local_Express[i]);
@@ -1700,6 +1706,7 @@ void Parser::Parse_Logical (EXPRESS& Express,int *Terms)
         CASE (AMPERSAND_TOKEN)
             Parse_Rel_Term(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(FTRUE(Express[i]) && FTRUE(Local_Express[i]));
@@ -1708,6 +1715,7 @@ void Parser::Parse_Logical (EXPRESS& Express,int *Terms)
         CASE (BAR_TOKEN)
             Parse_Rel_Term(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(FTRUE(Express[i]) || FTRUE(Local_Express[i]));
