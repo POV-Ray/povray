@@ -1222,6 +1222,10 @@ Miscellaneous:
   - If a dictionary was given the same key twice (`{ .a: 1, .a: 2 }`), a copy
     of it had the first of the two values and not the last.
 
+  - The variable of a `#for` loop can now be a parameter of the macro the loop
+    is in, whatever the macro was called with. If that was an identifier, the
+    loop ended with an error after its first round.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
