@@ -9469,30 +9469,30 @@ void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
     }
 }
 
-bool Parser::PassParameterByReference (int callingContext)
+bool Parser::PassParameterByReference (const Reference& value, int callingContext)
 {
-    if (Token.is_dictionary_elem)
+    if (value.isDictionaryElement)
     {
         return true;
     }
     else
     {
-        return (Token.context <= callingContext);
+        return (value.context <= callingContext);
     }
 }
 
-/// Makes a macro parameter that refers to the value the current token refers to.
+/// Makes a macro parameter that refers to a value of the caller's.
 ///
 /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
-Parser::POV_PARAM *Parser::Create_Parameter ()
+Parser::POV_PARAM *Parser::Create_Parameter (const Reference& value)
 {
     POV_PARAM *New = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
 
-    New->NumberPtr = Token.NumberPtr;
-    New->DataPtr   = Token.DataPtr;
-    New->entry     = Token.entry;
-    New->array     = Token.array;
-    New->arrayIndex = Token.arrayIndex;
+    New->NumberPtr = value.NumberPtr;
+    New->DataPtr   = value.DataPtr;
+    New->entry     = value.entry;
+    New->array     = value.array;
+    New->arrayIndex = value.arrayIndex;
     Acquire_Entry_Reference (New->entry);
     if (New->array != nullptr)
         ++New->array->holders;
@@ -9516,6 +9516,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
     InteriorPtr* Local_Interior;
     MATERIAL *Local_Material;
     void *Temp_Data;
+    Reference first;
     bool Found=true;
     int Temp_Count=3000000;
     bool Old_Ok=Ok_To_Declare;
@@ -9536,11 +9537,11 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
         CASE4 (PIGMENT_MAP_ID_TOKEN, MEDIA_ID_TOKEN,INTERIOR_ID_TOKEN,DENSITY_ID_TOKEN)
         CASE4 (DENSITY_MAP_ID_TOKEN, RAINBOW_ID_TOKEN, FOG_ID_TOKEN, SKYSPHERE_ID_TOKEN)
         CASE3 (MATERIAL_ID_TOKEN, STRING_ID_TOKEN, DICTIONARY_ID_TOKEN)
-            if ((ParFlag) && PassParameterByReference (old_table_index))
+            if ((ParFlag) && PassParameterByReference (Token, old_table_index))
             {
                 // pass by reference
                 *NumberPtr = PARAMETER_ID_TOKEN;
-                *DataPtr   = reinterpret_cast<void *>(Create_Parameter());
+                *DataPtr   = reinterpret_cast<void *>(Create_Parameter(Token));
             }
             else
             {
@@ -9630,6 +9631,10 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 symbol_entry = nullptr;
             }
 
+            // To see where the expression ends, the parser reads one token too many. So if it is a single identifier, what that refers to
+            // has to be taken from here.
+            first = Token;
+
             // parse the expression and determine if it was a callable identifier
             Terms = Parse_Unknown_Vector (Local_Express, true, &had_callable_identifier);
 
@@ -9645,14 +9650,14 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 Error("Identifier expected, incomplete function call or spline call found instead.");
 
             // only one identifier token has been found so pass it by reference
-            if (((Temp_Count==-1) || (Temp_Count==TOKEN_OVERFLOW_RESET_COUNT)) && PassParameterByReference (old_table_index))
+            if (((Temp_Count==-1) || (Temp_Count==TOKEN_OVERFLOW_RESET_COUNT)) && PassParameterByReference (first, old_table_index))
             {
                 // It is important that functions are passed by value and not by reference! [trf]
                 if(!(ParFlag) || (ParFlag && function_identifier))
                 {
                     // pass by value
-                    Temp_Data  = reinterpret_cast<void *>(Copy_Identifier(reinterpret_cast<void *>(*Token.DataPtr),*Token.NumberPtr));
-                    *NumberPtr = *Token.NumberPtr;
+                    Temp_Data  = reinterpret_cast<void *>(Copy_Identifier(reinterpret_cast<void *>(*first.DataPtr),*first.NumberPtr));
+                    *NumberPtr = *first.NumberPtr;
                     Test_Redefine(Previous,NumberPtr,*DataPtr, allow_redefine);
                     *DataPtr   = Temp_Data;
                 }
@@ -9660,7 +9665,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 {
                     // pass by reference
                     *NumberPtr = PARAMETER_ID_TOKEN;
-                    *DataPtr   = reinterpret_cast<void *>(Create_Parameter());
+                    *DataPtr   = reinterpret_cast<void *>(Create_Parameter(first));
                 }
             }
             else // an expression has been found, so create a new identifier

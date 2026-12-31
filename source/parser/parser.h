@@ -438,6 +438,23 @@ class Parser : public SceneTask
 
         typedef Hold<POV_ARRAY, ARRAY_ID_TOKEN> ArrayHold;
 
+        /// What an identifier, or an element of an array or a dictionary, refers to.
+        struct Reference
+        {
+            int *NumberPtr = nullptr;
+            void **DataPtr = nullptr;
+            SYM_ENTRY *entry = nullptr;     ///< Symbol table entry these lead into, if any.
+            POV_ARRAY *array = nullptr;     ///< Array these lead into, if any.
+            size_t arrayIndex = 0;          ///< Which of the array's elements they lead to.
+            int context = 0;                ///< Table index of the symbol.
+            bool isDictionaryElement = false;
+            Reference() = default;
+            Reference(const Token_Struct& token) :
+                NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
+                context(token.context), isDictionaryElement(token.is_dictionary_elem)
+            {}
+        };
+
         struct POV_PARAM
         {
             int *NumberPtr;
@@ -502,8 +519,8 @@ class Parser : public SceneTask
         void Parse_Declare (bool is_local, bool after_hash);
         void Parse_Matrix (MATRIX Matrix);
         void Destroy_Ident_Data (void *Data, int Type);
-        bool PassParameterByReference (int oldTableIndex);
-        POV_PARAM *Create_Parameter ();
+        bool PassParameterByReference (const Reference& value, int oldTableIndex);
+        POV_PARAM *Create_Parameter (const Reference& value);
         bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target = nullptr);
         const char *Get_Token_String (TOKEN Token_Id);
         void Test_Redefine(TOKEN Previous, TOKEN *NumberPtr, void *Data, bool allow_redefine = true);
