@@ -112,10 +112,10 @@
    #if(Alpha<=0 | Beta<=0)
        #error "Alpha and Beta should be bigger than 0"
    #end
-   #local Ainv=sqrt(2*Alpha-1);
-   #local BBB=Alpha-ln(4);
-   #local CCC=Alpha+Ainv;
    #if (Alpha>1)
+      #local Ainv=sqrt(2*Alpha-1);
+      #local BBB=Alpha-ln(4);
+      #local CCC=Alpha+Ainv;
       #local Loop = true;
       #while (Loop)
          #local R1=rand(Stream);
