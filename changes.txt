@@ -1350,8 +1350,13 @@ Miscellaneous:
   - Continuing (`+C`) a render with a larger image size, another part of the
     image (`+SC`, `+EC`, `+SR`, `+ER`) or other blocks (`+BS`, `+RP`, `+RS`)
     than it was begun with gave a wrong image without a message. This is now
-    refused in the same way. (If only the height is larger, this is noticed
-    only if the render had reached its last row of blocks.)
+    refused in the same way.
+
+  - The state file of a render (`.pov-state`) now tells the size of the image,
+    so that it is not continued (`+C`) with another one even if what has been
+    rendered would fit into both. In a state file of an earlier version,
+    including v3.7, a larger height is only noticed if the render had reached
+    its last row of blocks. Earlier versions can use the new files.
 
   - The progress of a continued render (`+C`) began at 0% and did not reach
     100%, because what had been rendered before was left out. It is now the
