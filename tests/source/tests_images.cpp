@@ -1807,6 +1807,29 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                 }
         }
 
+        BOOST_AUTO_TEST_CASE( NoWorkingGamma )
+        {
+            // The options for writing name no working gamma unless the caller gives one. The colours are linear then.
+            std::unique_ptr<Image> image(Image::Create(2, 1, ImageDataType::RGBFT_Float));
+            image->SetRGBValue(0, 0, 1.0f, 0.0f, 0.0f);
+            image->SetRGBValue(1, 0, 0.0f, 1.0f, 1.0f);
+            Bytes files[2];
+            for (int given = 0; given < 2; ++given)
+            {
+                WriteOptions options;
+                if (given)
+                    options.workingGamma = pov_base::NeutralGammaCurve::Get();
+                TemporaryFile output;
+                Image::Write(Image::PNG, &output, image.get(), options);
+                files[given] = output.Content();
+                BOOST_CHECK_EQUAL(Read(Image::PNG, files[given]), "2x1: ff0000 00ffff");
+            }
+            const size_t at[2] = { files[0].find("gAMA"), files[1].find("gAMA") };
+            BOOST_REQUIRE_NE(at[0], Bytes::npos);
+            BOOST_REQUIRE_NE(at[1], Bytes::npos);
+            BOOST_CHECK(files[0].substr(at[0], 8) == files[1].substr(at[1], 8));
+        }
+
         BOOST_AUTO_TEST_CASE( KindsOfPixels )
         {
             // these worked before

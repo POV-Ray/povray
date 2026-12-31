@@ -776,7 +776,8 @@ void Write (OStream *file, const Image *image, const Image::WriteOptions& option
 #endif // PNG_WRITE_sBIT_SUPPORTED
 
 #if defined(PNG_WRITE_gAMA_SUPPORTED)
-    png_set_gAMA(png_ptr, info_ptr, 1.0f / (options.workingGamma->ApproximateDecodingGamma() * gamma->ApproximateDecodingGamma()));
+    float workingGamma = options.workingGamma ? options.workingGamma->ApproximateDecodingGamma() : 1.0f; // (no curve means linear)
+    png_set_gAMA(png_ptr, info_ptr, 1.0f / (workingGamma * gamma->ApproximateDecodingGamma()));
 #endif // PNG_WRITE_gAMA_SUPPORTED
 
 #if defined(PNG_WRITE_sRGB_SUPPORTED)
