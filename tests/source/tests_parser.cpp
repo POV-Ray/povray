@@ -328,6 +328,28 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Interiors )
+
+        BOOST_AUTO_TEST_CASE( Copies )
+        {
+            // The manual, "Interior": an interior can be declared, and used wherever one is allowed.
+            // What was copied used to be the memory behind a pointer to the interior. So each one stands between two texts here, which make no sense as an interior.
+            const std::string start = kPrint + "#declare L = array[60]; #declare Texts = array[60]; #for (I, 0, 59) #declare Texts[I] = \"1234567\"; "
+                                      "#declare L[I] = interior { ior 1.5 fade_distance 1 fade_power 2 media { emission 1 } } #end ";
+            const std::string use = " sphere { 0, 1 hollow interior { B } } ";
+            CheckAll({
+                { start + "#for (I, 0, 59) #declare B = L[I]; #end" + use + "N(1)", "1" },
+                { start + "#declare B = L[30]; #undef L" + use + use + "N(1)", "1" },
+                { start + "#declare M = L; #undef L #for (I, 0, 59) #declare B = M[I];" + use + "#end N(1)", "1" },
+                { start + "#declare D = dictionary { .a: L[30] } #declare E = D; #undef D #declare B = E.a;" + use + "N(1)", "1" },
+                // these worked before
+                { start + "#declare B = interior { L[30] } #undef L" + use + "N(1)", "1" },
+                { start + "#macro Ball(I) sphere { 0, 1 hollow interior { I } } #end Ball(L[30]) Ball(L[30]) N(1)", "1" },
+            });
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Splines )
 
         // The manual, "Splines": an entry is a value and a vector. changes.txt: "A spline entry with fewer components than the entry before it no
