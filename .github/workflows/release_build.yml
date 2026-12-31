@@ -36,7 +36,8 @@ jobs:
           echo "::error::Tag '${tag_name}' already exists, or conflicts with some other moniker."
           exit 1
         fi
-        if ! echo "${tag_name}" | egrep '[.][1-9][0-9]*$' >/dev/null 2>&1 ; then
+        # (A final version may end in 0, such as v3.8.0. The number of a beta version or release candidate may not.)
+        if ! echo "${tag_name}" | egrep '^v[0-9]+[.][0-9]+[.][0-9]+$|[.][1-9][0-9]*$' >/dev/null 2>&1 ; then
           echo "::error::Tag '${tag_name}' does not end in a numeric field."
           exit 1
         fi
