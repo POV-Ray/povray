@@ -682,6 +682,45 @@ std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings&
     return error;
 }
 
+const int kFrameSize = 8;
+
+/// Takes the frames of a real-time render, and the pixels that it says it has rendered so far.
+class FrameReceiver : public POVMS_MessageReceiver
+{
+public:
+    int frames = 0;
+    std::vector<long long> counts;
+
+    explicit FrameReceiver(POVMSContext c) : POVMS_MessageReceiver(c)
+    {
+        InstallFront(kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet, this, &FrameReceiver::TakeFrame);
+        InstallFront(kPOVMsgClass_ViewOutput, kPOVMsgIdent_Progress, this, &FrameReceiver::TakeCount);
+    }
+
+private:
+    void TakeFrame(POVMS_Message&, POVMS_Message&, int)     { ++frames; }
+    void TakeCount(POVMS_Message& msg, POVMS_Message&, int) { counts.push_back(msg.GetLong(kPOVAttrib_PixelsCompleted)); }
+};
+
+/// Renders frames as fast as possible and handles the messages, until there have been enough or after ten seconds.
+void RenderFrames(pov::Scene& scene, POVMSContext context, const std::function<bool()>& enough)
+{
+    const std::shared_ptr<pov::View> view = scene.NewView(kFrameSize, kFrameSize, kViewId);
+    POVMS_Object options(kPOVObjectClass_RenderOptions);
+    options.SetBool(kPOVAttrib_RealTimeRaytracing, true);
+    options.SetFloat(kPOVAttrib_RealTimeFrameRate, 0);
+    view->StartRender(options);
+    for (int i = 0; (i < 10000) && !enough(); ++i)
+    {
+        Delay(1);
+        while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
+    }
+    view->StopRender();
+    while (view->IsRendering())
+        Delay(1);
+    while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
+}
+
 /// Renders a picture of which the given blocks are said to be finished. The blocks that have been rendered are in `rendered` then.
 std::string Render(pov::Scene& scene, POVMSContext context, const BlockSettings& settings, Ints finished, Ints& rendered)
 {
@@ -1043,6 +1082,26 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
                     }
                 }
             }
+        });
+        BOOST_CHECK(parsed);
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE( RealTime )
+
+    // The pixels of all frames together are soon more than an `int` can hold.
+    BOOST_AUTO_TEST_CASE( PixelCount )
+    {
+        bool parsed = false;
+        pov_tests::Parse(pov_tests::kVersion + pov_tests::kObject, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+        {
+            parsed = true;
+            FrameReceiver receiver(context);
+            RenderFrames(scene, context, [&] { return receiver.counts.size() >= 3; });
+            BOOST_REQUIRE_GE(receiver.counts.size(), 3);
+            for (size_t i = 0; i < 3; ++i)
+                BOOST_CHECK_EQUAL(receiver.counts[i], (long long)(i + 1) * kFrameSize * kFrameSize);
         });
         BOOST_CHECK(parsed);
     }

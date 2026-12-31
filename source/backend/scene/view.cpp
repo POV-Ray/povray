@@ -1819,7 +1819,7 @@ const Camera *RTRData::CompletedFrame()
                 numRTRframes++;
                 event.notify_all();
 
-                numPixelsCompleted += width * height;
+                numPixelsCompleted += static_cast<POV_LONG>(width) * height;
 
                 // with a mailbox, progress is reported a few times a second, not once per frame
                 // (the last test is for a clock that has been set back)
@@ -1830,7 +1830,7 @@ const Camera *RTRData::CompletedFrame()
                     POVMS_Object obj(kPOVObjectClass_RenderProgress);
                     obj.SetInt(kPOVAttrib_Pixels, width * height);
                     obj.SetInt(kPOVAttrib_PixelsPending, 0);
-                    obj.SetInt(kPOVAttrib_PixelsCompleted, numPixelsCompleted);
+                    obj.SetLong(kPOVAttrib_PixelsCompleted, numPixelsCompleted); // (other renders send an int)
                     RenderBackend::SendViewOutput(viewData.GetViewId(), viewData.GetSceneData()->frontendAddress, kPOVMsgIdent_Progress, obj);
                 }
 

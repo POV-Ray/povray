@@ -477,10 +477,10 @@ void vfeRenderMessageHandler::Progress(Console *Con, POVMS_Object& Obj, bool ver
     case kPOVObjectClass_RenderProgress:
     {
       int pc (Obj.GetInt (kPOVAttrib_Pixels)) ;
-      int cc (Obj.GetInt (kPOVAttrib_PixelsCompleted)) ;
 
       if (m_Session->GetRealTimeRaytracing() == false)
       {
+        int cc (Obj.GetInt (kPOVAttrib_PixelsCompleted)) ;
         // what a continued render has found in its state file is done, but it has not been rendered by this
         // session, whose speed is worked out from the pixels that it has rendered.
         int done = cc + Obj.TryGetInt (kPOVAttrib_PixelsRestored, 0) ;
@@ -492,10 +492,12 @@ void vfeRenderMessageHandler::Progress(Console *Con, POVMS_Object& Obj, bool ver
       }
       else
       {
-        m_Session->SetPixelsRendered(cc % pc, pc);
+        // the pixels of all frames so far
+        POVMSLong cc (Obj.GetLong (kPOVAttrib_PixelsCompleted)) ;
+        m_Session->SetPixelsRendered(int(cc % pc), pc);
         float elapsed = m_Session->GetElapsedTime() / 1000.0f;
-        float frames = (float) cc / pc;
-        float fps = frames / elapsed;
+        double frames = double(cc) / pc;
+        double fps = frames / elapsed;
         if (verbose == true || m_Session->m_OptimizeForConsoleOutput == false)
           m_Session->AppendStatusMessage (format ("Rendered %g frames over %g seconds (%g FPS)") % frames % elapsed % fps, 250) ;
       }
