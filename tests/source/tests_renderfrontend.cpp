@@ -1106,6 +1106,45 @@ BOOST_AUTO_TEST_SUITE( RealTime )
         BOOST_CHECK(parsed);
     }
 
+    // While the front end has not dealt with the last two frames, no other is sent.
+    BOOST_AUTO_TEST_CASE( FramesLeftOut )
+    {
+        bool parsed = false;
+        pov_tests::Parse(pov_tests::kVersion + pov_tests::kObject, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+        {
+            parsed = true;
+            const std::shared_ptr<FrameReceipt> receipt(new FrameReceipt);
+            FrameReceipt::Register(kViewId, receipt);
+            {
+                FrameReceiver receiver(context);
+                RenderFrames(scene, context, [&] { return !receiver.counts.empty() && (receiver.counts.back() >= 20 * kFrameSize * kFrameSize); });
+                BOOST_CHECK_GE(receiver.counts.back(), 20 * kFrameSize * kFrameSize);
+                BOOST_CHECK_EQUAL(receiver.frames, 2);
+                receipt->Acknowledge();
+                receipt->Acknowledge();
+            }
+            {
+                FrameReceiver receiver(context);
+                int handled = 0;
+                RenderFrames(scene, context, [&]
+                {
+                    for (; handled < receiver.frames; ++handled)
+                        receipt->Acknowledge();
+                    return receiver.frames >= 10;
+                });
+                BOOST_CHECK_GE(receiver.frames, 10);
+            }
+            FrameReceipt::Unregister(kViewId);
+            BOOST_CHECK(FrameReceipt::Find(kViewId) == nullptr);
+            {
+                FrameReceiver receiver(context);
+                RenderFrames(scene, context, [&] { return receiver.counts.size() >= 20; });
+                BOOST_CHECK_EQUAL(receiver.frames, receiver.counts.size());
+            }
+        });
+        BOOST_CHECK(parsed);
+    }
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE( MosaicPreview )

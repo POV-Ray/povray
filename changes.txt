@@ -1145,6 +1145,12 @@ Miscellaneous:
     of frames after some minutes (at 640x480 and 60 frames per second, after
     about two), and later began to count from zero again.
 
+  - A real-time raytracing render that finished frames faster than they could
+    be shown used more and more memory, and took long to stop. This happened
+    with `+SM` where there is no preview window (at 640x480, 200 MB for every
+    second), and with larger pictures on Windows. Frames that there is no time
+    for are now left out.
+
   - A real-time raytracing render could stop completing frames for good, when
     a render thread's wait for the others ended by its time limit just as the
     frame was completed. A real-time render in which a render thread fails

@@ -191,6 +191,8 @@ struct ViewData
 
     mutable shared_ptr<Image> image;
     mutable shared_ptr<Display> display;
+    /// In a real-time render whose frames come as messages: tells the back end that one has been dealt with.
+    shared_ptr<FrameReceipt> frameReceipt;
     mutable shared_ptr<OStream> imageBackup;
     GammaCurvePtr displayGamma;
     /// Gamma curve the pixel values from the back end are encoded with, as far as the display
@@ -362,6 +364,9 @@ class RenderFrontend : public RenderFrontendBase
         void PauseRender(ViewId vid);
         void ResumeRender(ViewId vid);
         void StopRender(ViewId vid);
+        /// For a real-time render whose frames come as messages and that is about to be stopped: no more frames are
+        /// asked for. At most two are still on their way then, so that the message queue becomes empty.
+        void TakeNoMoreFrames(ViewId vid);
 
         virtual shared_ptr<Console> GetConsole(SceneId sid);
         virtual shared_ptr<Image> GetImage(ViewId vid);
@@ -632,6 +637,13 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
             // sent each of them as a message; the back end finds the mailbox by the view's identifier
             // (under which none must be left from an earlier view that was not closed properly)
             FrameMailbox::Unregister(vid.GetIdentifier());
+            FrameReceipt::Unregister(vid.GetIdentifier());
+            if (obj.TryGetBool(kPOVAttrib_RealTimeRaytracing, false))
+            {
+                // for the frames that are sent as messages after all
+                viewhandler[vid].data.frameReceipt = shared_ptr<FrameReceipt>(new FrameReceipt());
+                FrameReceipt::Register(vid.GetIdentifier(), viewhandler[vid].data.frameReceipt);
+            }
             if ((viewhandler[vid].data.display != nullptr) && obj.TryGetBool(kPOVAttrib_RealTimeRaytracing, false) &&
                 viewhandler[vid].data.display->WantsFrameMailbox())
             {
@@ -681,6 +693,7 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::CloseView(ViewId v
         RenderFrontendBase::CloseView(data, vid);
 
         FrameMailbox::Unregister(vid.GetIdentifier());
+        FrameReceipt::Unregister(vid.GetIdentifier());
 
         scene2views[view2scene[vid]].erase(vid);
         if(scene2views[view2scene[vid]].empty() == true)
@@ -831,6 +844,14 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StopRender(ViewId 
 }
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
+void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::TakeNoMoreFrames(ViewId vid)
+{
+    typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
+    if(vhi != viewhandler.end())
+        vhi->second.data.frameReceipt.reset(); // (the back end has its own reference)
+}
+
+template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
 shared_ptr<Console> RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::GetConsole(SceneId sid)
 {
     typename SceneHandlerMap::iterator shi(scenehandler.find(sid));
@@ -936,7 +957,13 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::HandleImageMessage
 {
     typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
     if(vhi != viewhandler.end())
+    {
         vhi->second.image.HandleMessage(scenehandler[view2scene[vid]].data, vhi->second.data, ident, msg);
+
+        // (in a real-time render only a whole frame is sent this way)
+        if((ident == kPOVMsgIdent_PixelBlockSet) && (vhi->second.data.frameReceipt != nullptr))
+            vhi->second.data.frameReceipt->Acknowledge();
+    }
 }
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>

@@ -104,6 +104,9 @@ class RTRData
         /// the mailbox the display takes finished frames from, if it has registered one;
         /// the frames are then written straight into it, and no pixels are sent as messages
         shared_ptr<FrameMailbox> mailbox;
+        /// without a mailbox: tells whether the front end has dealt with the frames sent to it,
+        /// if it has registered one
+        shared_ptr<FrameReceipt> receipt;
         /// the number of render threads to wait for
         int numRenderThreads;
         /// the number of render threads that have completed the current RTR frame
