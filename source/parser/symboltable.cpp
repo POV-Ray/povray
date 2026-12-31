@@ -83,14 +83,14 @@ SymbolTable::SymbolTable(const SymbolTable& obj) : Holdable()
 {
     for (int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
-        SYM_ENTRY* oldEntry = obj.mapHashTable[i];
+        // The order has to stay: if a name is there twice, the first one is the one that counts.
         mapHashTable[i] = nullptr;
-        while (oldEntry)
+        SYM_ENTRY** end = &(mapHashTable[i]);
+        for (const SYM_ENTRY* oldEntry = obj.mapHashTable[i]; oldEntry != nullptr; oldEntry = oldEntry->next)
         {
-            SYM_ENTRY* newEntry = Copy_Entry(oldEntry);
-            newEntry->next = mapHashTable[i];
-            mapHashTable[i] = newEntry;
-            oldEntry = oldEntry->next;
+            *end = Copy_Entry(oldEntry);
+            (*end)->next = nullptr;
+            end = &((*end)->next);
         }
     }
 }
