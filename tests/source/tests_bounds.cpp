@@ -2,7 +2,7 @@
 ///
 /// @file tests/source/tests_bounds.cpp
 ///
-/// Tests for the bounding boxes of planes and polynomials, and of what planes limit.
+/// Tests for the bounding boxes of planes and polynomials, and of intersections.
 ///
 /// @copyright
 /// @parblock
@@ -49,6 +49,7 @@
 #include "core/scene/scenedata.h"
 #include "core/scene/tracethreaddata.h"
 #include "core/shape/csg.h"
+#include "core/shape/disc.h"
 #include "core/shape/plane.h"
 #include "core/shape/polynomial.h"
 #include "core/shape/quadric.h"
@@ -175,6 +176,25 @@ ObjectPtr MakeSphere(const Vector3d& center, double radius, bool inverted = fals
     sphere->Radius = radius;
     sphere->Compute_BBox();
     return inverted ? sphere->Invert() : sphere;
+}
+
+/// A disc in the plane y = 0, which faces up.
+ObjectPtr MakeDisc(double radius)
+{
+    Disc *disc = new Disc();
+    disc->center = Vector3d(0.0, 0.0, 0.0);
+    disc->normal = Vector3d(0.0, 1.0, 0.0);
+    disc->iradius2 = 0.0;
+    disc->oradius2 = radius * radius;
+    disc->Compute_Disc();
+    return disc;
+}
+
+ObjectPtr MakeCSG(CSG *csg, const std::vector<ObjectPtr>& members)
+{
+    csg->children = members;
+    csg->Compute_BBox();
+    return csg;
 }
 
 bool Contains(const BoundingBox& box, const Vector3d& point)
@@ -417,6 +437,50 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                     if (partner != kDifference) // some of the planes take the whole sphere away
                         BOOST_CHECK_GT(inside, 100);
                 }
+    }
+
+    BOOST_AUTO_TEST_CASE( IntersectionsWithEndlessInsides )
+    {
+        // The inside of some objects goes on beyond the box around their surface. Manual, "Disc": "The inside of a disc is the inside
+        // of the plane that contains the disc. Also note that it is not constrained by the radius of the disc."
+        World world;
+        const Vector3d o(0.0, 0.0, 0.0), aside(1.0, 0.0, 0.0);
+        const std::vector<std::pair<const char *, ObjectPtr>> partners = {
+            { "a disc",                                    MakeDisc(1.0) },
+            { "an inverted disc",                          MakeDisc(1.0)->Invert() },
+            { "a union with a disc",                       MakeCSG(new CSGUnion(), { MakeSphere(aside, 0.5), MakeDisc(1.0) }) },
+            { "a union with an inverted sphere",           MakeCSG(new CSGUnion(), { MakeSphere(aside, 0.5), MakeSphere(o, 1.0, true) }) },
+            { "a merge with an inverted sphere",           MakeCSG(new CSGMerge(), { MakeSphere(aside, 0.5), MakeSphere(o, 1.0, true) }) },
+            { "a union in a union with an inverted sphere", MakeCSG(new CSGUnion(), { MakeSphere(aside, 0.5),
+                                                            MakeCSG(new CSGUnion(), { MakeSphere(o, 1.0, true) }) }) },
+            { "an intersection of a disc and an inverted sphere", MakeCSG(new CSGIntersection(false), { MakeDisc(1.0), MakeSphere(o, 1.0, true) }) },
+        };
+        for (const auto& partner : partners)
+            BOOST_TEST_CONTEXT("intersection of a sphere and " << partner.first)
+            {
+                Shape shape(MakeCSG(new CSGIntersection(false), { MakeSphere(o, 2.0), partner.second }));
+                int inside = 0, lost = 0;
+                for (double x = -1.95; x < 2.0; x += 0.3)
+                    for (double y = -1.95; y < 2.0; y += 0.3)
+                        for (double z = -1.95; z < 2.0; z += 0.3)
+                        {
+                            const Vector3d point(x, y, z);
+                            if (!shape->Inside(point, world.thread.get()))
+                                continue;
+                            inside++;
+                            lost += Contains(shape->BBox, point) ? 0 : 1;
+                        }
+                BOOST_CHECK_EQUAL(lost, 0);
+                BOOST_CHECK_GT(inside, 100);
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( IntersectionWithUnionStaysTight )
+    {
+        // A union of members that are not inverted does limit an intersection, and its box is used.
+        Shape shape(MakeCSG(new CSGIntersection(false), { MakeSphere(Vector3d(0.0, 0.0, 0.0), 2.0),
+                    MakeCSG(new CSGUnion(), { MakeSphere(Vector3d(0.0, 0.0, 0.0), 0.5), MakeSphere(Vector3d(1.0, 0.0, 0.0), 0.5) }) }));
+        BOOST_CHECK(SameBox(shape->BBox, static_cast<CSG *>(shape.get())->children[1]->BBox));
     }
 
     BOOST_AUTO_TEST_CASE( HalfSphere )
