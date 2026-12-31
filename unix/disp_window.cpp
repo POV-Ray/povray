@@ -186,7 +186,8 @@ namespace pov_frontend
         m_PictureWidth(w),
         m_PictureHeight(h),
         m_Scaled(false),
-        m_Scale(1.0f),
+        m_ScaleX(1.0f),
+        m_ScaleY(1.0f),
         m_Shown(false),
         m_Paused(false),
         m_Dirty(false),
@@ -217,8 +218,9 @@ namespace pov_frontend
         if ((m_PictureWidth != w) || (m_PictureHeight != h))
         {
             m_Scaled = true;
-            // the same factor both ways, and the smaller of the two so that no pixel lands outside the picture
-            m_Scale = std::min(float(m_PictureWidth) / float(w), float(m_PictureHeight) / float(h));
+            // one factor for each direction, so that the image fills the picture both ways
+            m_ScaleX = float(m_PictureWidth) / float(w);
+            m_ScaleY = float(m_PictureHeight) / float(h);
         }
 
         try
@@ -323,12 +325,12 @@ namespace pov_frontend
 
     inline unsigned int UnixWindowDisplay::ToPictureX(unsigned int x) const
     {
-        return m_Scaled ? std::min((unsigned int)(x * m_Scale), m_PictureWidth - 1) : x;
+        return m_Scaled ? std::min((unsigned int)(x * m_ScaleX), m_PictureWidth - 1) : x;
     }
 
     inline unsigned int UnixWindowDisplay::ToPictureY(unsigned int y) const
     {
-        return m_Scaled ? std::min((unsigned int)(y * m_Scale), m_PictureHeight - 1) : y;
+        return m_Scaled ? std::min((unsigned int)(y * m_ScaleY), m_PictureHeight - 1) : y;
     }
 
     inline void UnixWindowDisplay::Put(unsigned int x, unsigned int y, const RGBA8& colour)
@@ -665,7 +667,7 @@ namespace pov_frontend
         char scale[40] = "";
 
         if (m_Scaled)
-            snprintf(scale, sizeof(scale), " (scaled at %.0f%%)", m_Scale * 100);
+            snprintf(scale, sizeof(scale), " (scaled at %.0f%%)", std::max(m_ScaleX, m_ScaleY) * 100); // (the longer side is rounded less)
 
         std::string title = std::string(PACKAGE_NAME " " VERSION_BASE " ") + sBackend->Name() + " display" + scale + (paused ? " [paused]" : "");
 

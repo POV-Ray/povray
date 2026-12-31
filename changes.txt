@@ -1177,6 +1177,10 @@ Miscellaneous:
   - In the SDL preview window on Unix, a turn of the mouse wheel ended the pause
     at the end of a render (`+P`), as if a button had been clicked.
 
+  - When a picture is scaled down to fit into the preview window on Unix, it now
+    fills the window. Black columns or rows were left at the edge, up to 3 of
+    them in ordinary pictures, and many in very wide or very high ones.
+
   - A stored bounding box could end short of its object by a rounding step.
     With the default bounding method, a nearer object could then be skipped
     in favour of one behind it, and with either method an object reaching
