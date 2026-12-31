@@ -290,7 +290,7 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
         }
         // the options in front of the sections apply anyway, so this is no error
         else if(!foundsection)
-            ParseErrorAt(file, "There is no section '%s' in INI file '%s'. Only the options before its first section are used.", sectionname, filename);
+            ParseWarning("There is no section '%s' in INI file '%s'. Only the options before its first section are used.", sectionname, filename);
 
         if (currentsection != nullptr)
             delete[] currentsection;
@@ -879,6 +879,30 @@ void ProcessOptions::ParseErrorAt(ITextStream *file, const char *format, ...)
     fprintf(stderr, "%s\nFile '%s' at line '%u'", error_buffer, UCS2toSysString(file->name()).c_str(), (unsigned int) file->line());
 }
 
+void ProcessOptions::ParseWarning(const char *format, ...)
+{
+    va_list marker;
+    char message_buffer[1024];
+
+    va_start(marker, format);
+    std::vsnprintf(message_buffer, sizeof(message_buffer), format, marker);
+    va_end(marker);
+
+    fprintf(stderr, "%s\n", message_buffer);
+}
+
+void ProcessOptions::ParseWarningAt(ITextStream *file, const char *format, ...)
+{
+    va_list marker;
+    char message_buffer[1024];
+
+    va_start(marker, format);
+    std::vsnprintf(message_buffer, sizeof(message_buffer), format, marker);
+    va_end(marker);
+
+    fprintf(stderr, "%s\nFile '%s' at line '%u'\n", message_buffer, UCS2toSysString(file->name()).c_str(), (unsigned int) file->line());
+}
+
 void ProcessOptions::WriteError(const char *format, ...)
 {
     va_list marker;
@@ -1167,7 +1191,7 @@ int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
     }
 
     if(table->key == 0)
-        ParseErrorAt(file, "INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
+        ParseWarningAt(file, "INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
     else
         err = Process_INI_Option(table, value, obj);
 
@@ -1417,14 +1441,14 @@ char *ProcessOptions::Parse_Raw_INI_String(ITextStream *file)
         {
             case EOF:
                 if (inSQ || inDQ)
-                    ParseErrorAt(file, msg);
+                    ParseWarningAt(file, "%s", msg);
                 return str;
 
             case '\r':
             case '\n':
                 file->ungetchar(ch);
                 if (inSQ || inDQ)
-                    ParseErrorAt(file, msg);
+                    ParseWarningAt(file, "%s", msg);
                 return str;
 
             case ';':
@@ -1455,7 +1479,7 @@ char *ProcessOptions::Parse_Raw_INI_String(ITextStream *file)
     }
 
     if (inSQ || inDQ)
-        ParseErrorAt(file, msg);
+        ParseWarningAt(file, "%s", msg);
     return str;
 }
 
@@ -1513,10 +1537,10 @@ bool ProcessOptions::Parse_INI_String_Smartmode(ITextStream *file)
                 if (table->keyword == nullptr)
                 {
                     result = true; // return true, this is most likely an unquoted path
-                    ParseErrorAt(file,
-                                 "Most likely detected an unquoted string with spaces in INI file. Assuming string ends at the of the line.\n"
-                                 "Make sure all strings with spaces are properly quoted in the INI file.\n"
-                                 "Use either \" or \' to quote strings. For details, please check the user manual!");
+                    ParseWarningAt(file,
+                                   "Most likely detected an unquoted string with spaces in INI file. Assuming string ends at the end of the line.\n"
+                                   "Make sure all strings with spaces are properly quoted in the INI file.\n"
+                                   "Use either \" or \' to quote strings. For details, please check the user manual!");
                 }
 
                 delete[] key;
@@ -1712,7 +1736,7 @@ int ProcessOptions::Parse_CL_Option(const char *&commandline, POVMSObjectPtr obj
     }
 
     if(table->key == 0)
-        ParseError("INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
+        ParseWarning("INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
     else
         err = Process_INI_Option(table, value, obj);
     delete[] value;

@@ -169,6 +169,11 @@ class ProcessOptions
         virtual void ParseErrorAt(ITextStream *, const char *, ...);
         virtual void WriteError(const char *, ...);
 
+        /// Called for something that is probably a mistake but does not keep the settings from being used,
+        /// so that a render goes on. (What ends the processing is reported by the functions above.)
+        virtual void ParseWarning(const char *, ...);
+        virtual void ParseWarningAt(ITextStream *, const char *, ...);
+
         /// The home folder of a user, without a separator at its end.
         /// @param  user    The name of the account, or empty for the user who runs the program.
         /// @return         `false` if there is no such account, or if it cannot be found out.

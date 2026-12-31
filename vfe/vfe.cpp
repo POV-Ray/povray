@@ -633,6 +633,31 @@ void vfeProcessRenderOptions::WriteError(const char *format, ...)
   m_Session->SetFailed();
 }
 
+// The settings are used in spite of what these two report, so the session has not failed.
+void vfeProcessRenderOptions::ParseWarning(const char *format, ...)
+{
+  char str[1024];
+  va_list marker;
+
+  va_start(marker, format);
+  std::vsnprintf(str, sizeof(str), format, marker);
+  va_end(marker);
+
+  m_Session->AppendWarningMessage (str);
+}
+
+void vfeProcessRenderOptions::ParseWarningAt(ITextStream *file, const char *format, ...)
+{
+  char str[1024];
+  va_list marker;
+
+  va_start(marker, format);
+  std::vsnprintf(str, sizeof(str), format, marker);
+  va_end(marker);
+
+  m_Session->AppendWarningMessage (str, file->name(), file->line(), 0);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 //
 // class VirtualFrontEnd

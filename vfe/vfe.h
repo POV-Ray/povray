@@ -192,6 +192,8 @@ namespace vfe
       virtual void ParseError (const char *, ...) override;
       virtual void ParseErrorAt (ITextStream *, const char *, ...) override;
       virtual void WriteError (const char *, ...) override;
+      virtual void ParseWarning (const char *, ...) override;
+      virtual void ParseWarningAt (ITextStream *, const char *, ...) override;
 
     protected:
       vfeSession* m_Session;

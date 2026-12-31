@@ -82,21 +82,39 @@ class RecordingOptions : public ProcessRenderOptions
         std::vector<std::string> opened;
         /// Every error or warning message, in order.
         std::vector<std::string> errors;
+        /// For each of them the line of the INI file it names, or 0 for none, behind a `W` for a warning and an `E` for an error.
+        std::vector<std::string> kinds;
 
     protected:
         virtual void ParseError(const char *format, ...)
         {
             va_list marker;
             va_start(marker, format);
-            Record(format, marker);
+            Record("E0", format, marker);
             va_end(marker);
         }
 
-        virtual void ParseErrorAt(ITextStream *, const char *format, ...)
+        virtual void ParseErrorAt(ITextStream *file, const char *format, ...)
         {
             va_list marker;
             va_start(marker, format);
-            Record(format, marker);
+            Record("E" + std::to_string((long long)file->line()), format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseWarning(const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record("W0", format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseWarningAt(ITextStream *file, const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record("W" + std::to_string((long long)file->line()), format, marker);
             va_end(marker);
         }
 
@@ -142,11 +160,12 @@ class RecordingOptions : public ProcessRenderOptions
         }
 
     private:
-        void Record(const char *format, va_list marker)
+        void Record(const std::string& kind, const char *format, va_list marker)
         {
             char buffer[1024];
             std::vsnprintf(buffer, sizeof(buffer), format, marker);
             errors.push_back(buffer);
+            kinds.push_back(kind);
         }
 };
 
@@ -183,6 +202,16 @@ class Parsed
         int Error() const { return err; }
         bool Ok() const { return err == kNoErr; }
         const std::vector<std::string>& Messages() const { return options.errors; }
+
+        /// Whether each message is an error (`E`) or a warning (`W`), with the line it names, such as `W3 E0`.
+        std::string Kinds() const
+        {
+            std::string all;
+            for (const std::string& kind : options.kinds)
+                all += (all.empty() ? "" : " ") + kind;
+            return all;
+        }
+
         const std::vector<std::string>& Opened() const { return options.opened; }
 
         bool Has(POVMSType key) { return result->Exist(key); }
@@ -664,6 +693,8 @@ BOOST_AUTO_TEST_SUITE( Options )
                     BOOST_CHECK(line.Messages()[0].find("is no longer used") != std::string::npos);
                     BOOST_CHECK(file.Ok());
                     BOOST_CHECK(file.Messages() == line.Messages());
+                    BOOST_CHECK_EQUAL(line.Kinds(), "W0");
+                    BOOST_CHECK_EQUAL(file.Kinds(), "W1");
                 }
             }
         }
@@ -1160,9 +1191,37 @@ BOOST_AUTO_TEST_SUITE( Options )
                     BOOST_CHECK_EQUAL(missing.Int(kPOVAttrib_Width), 100);
                     BOOST_REQUIRE_EQUAL(missing.Messages().size(), 1u);
                     BOOST_CHECK(missing.Messages()[0].find("There is no section '") == 0);
+                    BOOST_CHECK_EQUAL(missing.Kinds(), "W0");
                 }
             }
             BOOST_CHECK_EQUAL(Parsed::IniFile("Width=100\n", "test.ini[x]").Messages().size(), 1u);
+        }
+
+        // What the settings are used in spite of is a warning, all else is an error. Both name the line they are about.
+        BOOST_AUTO_TEST_CASE( WarningsAndErrors )
+        {
+            const struct { const char *line; const char *kinds; int width; } cases[] = {
+                { "Input_File_Name=my scene.pov", "W3", 320 },
+                { "Input_File_Name=my scene.pov  ; a comment", "W3", 320 },
+                { "Input_File_Name=my very long scene.pov", "W3", 320 },
+                { "Buffer_Size=128", "W3", 320 },
+                { "Buffer_Size=a b", "W3 W3", 320 },
+                { "Pre_Scene_Command=say \"it", "W3", 320 },
+                { "Pre_Scene_Return=x", "W0", 320 },
+                { "Input_File_Name=\"my scene.pov\"", "", 320 },
+                { "Quality=high", "E0 E3", 160 },
+                { "+ZZ5", "E3 E3", 160 } };
+            for (const auto& c : cases)
+                for (const std::string end : { "\n", "\r\n" })
+                {
+                    BOOST_TEST_CONTEXT( c.line << (end.size() > 1 ? " (CR LF)" : "") )
+                    {
+                        Parsed file = Parsed::IniFile("Width=160" + end + end + c.line + end + "Width=320" + end);
+                        BOOST_CHECK_EQUAL(file.Kinds(), c.kinds);
+                        BOOST_CHECK_EQUAL(file.Int(kPOVAttrib_Width), c.width);
+                        BOOST_CHECK_EQUAL(file.Ok(), c.width == 320);
+                    }
+                }
         }
 
         // The name of a settings file is taken as it is, and names no section.
