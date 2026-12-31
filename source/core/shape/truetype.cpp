@@ -228,7 +228,8 @@ struct GlyphHeader
     SHORT yMin;
     SHORT xMax;
     SHORT yMax;
-    GlyphHeader() : numContours(0), xMin(0), yMin(0), xMax(0), yMax(0) {}
+    SHORT leftEdge;     ///< xMin as the font gives it, which goes with the left side bearing; the others are corrected to hold all points
+    GlyphHeader() : numContours(0), xMin(0), yMin(0), xMax(0), yMax(0), leftEdge(0) {}
 };
 
 struct GlyphOutline
@@ -515,7 +516,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
         if (i == 0) /* Ignore spacing on the left for the first character only */
         {
             /* Shift the glyph to start at the origin */
-            total_offset[X] = -ttf->glyph->header.xMin * funit_size;
+            total_offset[X] = -ttf->glyph->header.leftEdge * funit_size;
 
             Compute_Translation_Transform(&Trans, total_offset);
 
@@ -625,7 +626,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
              */
             local_offset[X] = total_offset[X] +
                               (DBL)(ffile->info->hmtx_table[ttf->glyph->glyph_index].lsb -
-                                    ttf->glyph->header.xMin + kern_value_x) * funit_size;
+                                    ttf->glyph->header.leftEdge + kern_value_x) * funit_size;
             local_offset[Y] = total_offset[Y] + (DBL)kern_value_y * funit_size;
             // The Z part of the offset steps each character back ("any extra translation between each character").
             local_offset[Z] = total_offset[Z];
@@ -1861,6 +1862,7 @@ std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, unsigned 
         ttglyph->header.yMin = READFWORD(ffile->fp);   /* unreliable in */
         ttglyph->header.xMax = READFWORD(ffile->fp);   /* some fonts.   */
         ttglyph->header.yMax = READFWORD(ffile->fp);
+        ttglyph->header.leftEdge = ttglyph->header.xMin;
     }
 
 #ifdef TTF_DEBUG

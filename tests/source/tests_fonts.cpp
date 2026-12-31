@@ -112,11 +112,12 @@ struct Glyph
     std::vector<int> ends;          ///< what the font says which points are the last ones of the outlines, if that is not true
     int advance;        ///< from the start of this glyph to that of the next one, in cells
     bool curves;        ///< whether the sides of the boxes are given as curves; they are straight all the same
+    int hidden;         ///< how many cells on the left are only reached by points that shape a curve, which the font leaves out of its left edge
 
-    Glyph(int a) : advance(a), curves(false) {}                     ///< nothing to be seen, just a gap
-    Glyph(int a, const std::vector<Box>& b, bool c = false) : boxes(b), advance(a), curves(c) {}
-    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a), curves(false) {}
-    Glyph(int a, const std::vector<Outline>& o) : outlines(o), advance(a), curves(false) {}
+    Glyph(int a) : advance(a), curves(false), hidden(0) {}                     ///< nothing to be seen, just a gap
+    Glyph(int a, const std::vector<Box>& b, bool c = false) : boxes(b), advance(a), curves(c), hidden(0) {}
+    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a), curves(false), hidden(0) {}
+    Glyph(int a, const std::vector<Outline>& o, int h = 0) : outlines(o), advance(a), curves(false), hidden(h) {}
 };
 
 /// One of a font's tables from characters to glyphs.
@@ -176,7 +177,7 @@ struct Font
             const Box extent = Extent(n);
             if (n < withWidth)
                 metrics += Be16(glyphs[n].advance * kCell);
-            metrics += Be16((extent.x0 <= extent.x1) ? extent.x0 * kCell : 0);
+            metrics += Be16((extent.x0 <= extent.x1) ? (extent.x0 + glyphs[n].hidden) * kCell : 0);
         }
         if (lastLocation)
             locations += Location(outlines.size()); // one more than there are glyphs
@@ -264,9 +265,11 @@ private:
             outlines.push_back(box);
         }
 
-        const Box e = Extent(n);
+        Box e = Extent(n);
+        if (e.x0 > e.x1)
+            e = { 0, 0, 0, 0 };                                     // nothing in it, or only at a depth that is not counted
         Bytes result = Be16(glyph.parts.empty() ? int(outlines.size()) : -1) +
-                       Be16(e.x0 * kCell) + Be16(e.y0 * kCell) + Be16(e.x1 * kCell) + Be16(e.y1 * kCell);
+                       Be16((e.x0 + glyph.hidden) * kCell) + Be16(e.y0 * kCell) + Be16(e.x1 * kCell) + Be16(e.y1 * kCell);
         for (size_t i = 0; i < glyph.parts.size(); ++i)
         {
             const Part& p = glyph.parts[i];
@@ -651,6 +654,30 @@ BOOST_AUTO_TEST_SUITE( Fonts )
                     font.encodings[0].glyphs['b'] = 4;
                     BOOST_CHECK_EQUAL(Draw(font.Make(), Text("b")), row.expected);
                 }
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( LeftEdge )
+    {
+        // A letter whose left side is a flat curve from (2, 0) to (2, 2). The point between them that shapes it is further left than the curve ever
+        // gets, and the font does not count it, neither in the letter's left edge nor in its left side bearing.
+        const Outline bulge = { { 20, 0, true }, { 11, 10, false }, { 20, 20, true }, { 40, 20, true }, { 40, 0, true } };
+        Font font = Letters();
+        font.glyphs.push_back(Glyph(5, std::vector<Outline>{ bulge }, 1));
+        font.glyphs.push_back(Glyph(5, std::vector<Part>{ { kLast + 1, 0, 0, kOffsets } }));
+        font.glyphs.back().hidden = 1;
+        font.encodings[0].glyphs['B'] = kLast + 1;
+        font.encodings[0].glyphs['b'] = kLast + 2;
+        for (const char *letter : { "B", "b" })
+            BOOST_TEST_CONTEXT((letter == std::string("B") ? "a letter with an outline" : "a letter made up of others"))
+            {
+                const std::string l = letter;
+                CheckAll(font.Make(), {
+                    { "alone",                  Text(letter), "##|##" },
+                    { "behind another",         Text(("I" + l).c_str()), "#...##|#...##" },
+                    { "in front of another",    Text((l + "I").c_str()), "##..#|##..#" },
+                    { "twice",                  Text((l + l).c_str()), "##...##|##...##" },
+                });
             }
     }
 
