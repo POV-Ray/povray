@@ -705,9 +705,15 @@ sphere {
     return null;
   }
 
-  async function saveActive(saveAs) {
+  function saveActive(saveAs) {
     const file = project && project.files.get(activeName);
     if (!file || file.text === undefined) return;
+    // One after the other, or an older text could be written last.
+    file.saving = Promise.resolve(file.saving).then(() => saveFile(file, saveAs));
+  }
+
+  async function saveFile(file, saveAs) {
+    const text = file.text;
     const blob = new Blob([encodeText(file)], { type: 'text/plain' });
     try {
       if (!saveAs && file.handle && file.handle.createWritable) {
@@ -721,7 +727,7 @@ sphere {
         if (handle === null && window.showSaveFilePicker) return;  // cancelled
         if (handle) file.handle = handle;
       }
-      file.dirty = false;
+      file.dirty = file.text !== text;  // typing goes on while the file is written
       renderTabs();
       scheduleSave();
       log(`Saved ${file.name}.`, 'note');
