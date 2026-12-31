@@ -126,7 +126,7 @@ bool IFileStream::UnRead_Byte(int c)
 bool IFileStream::seekg(POV_OFF_T pos, unsigned int whence)
 {
     if(!fail)
-        fail = fseek(f, pos, whence) != 0;
+        fail = POV_FSEEK(f, pos, whence) != 0;
     return !fail;
 }
 
@@ -287,7 +287,7 @@ OStream& OStream::flush()
 bool OStream::seekg(POV_OFF_T pos, unsigned int whence /* = seek_set */)
 {
     if(!fail)
-        fail = fseek(f, pos, whence) != 0;
+        fail = POV_FSEEK(f, pos, whence) != 0;
     return !fail;
 }
 
@@ -460,8 +460,8 @@ POV_OFF_T GetFileLength(const Path& p)
 
     if (tempf != nullptr)
     {
-        fseek(tempf, 0, SEEK_END);
-        result = ftell(tempf);
+        POV_FSEEK(tempf, 0, SEEK_END);
+        result = POV_FTELL(tempf);
         fclose(tempf);
     }
 

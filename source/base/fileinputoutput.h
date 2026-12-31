@@ -153,7 +153,7 @@ class IFileStream : public IStream
 
         virtual bool eof() const { return(fail ? true : feof(f) != 0); }
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set);
-        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : POV_FTELL(f)); }
         virtual bool clearstate() { if (f != nullptr) fail = false; return !fail; }
 
         virtual bool read(void *buffer, size_t count);
@@ -212,7 +212,7 @@ class OStream : public IOBase
         ~OStream();
 
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set);
-        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : POV_FTELL(f)); }
         inline bool clearstate() { if (f != nullptr) fail = false; return !fail; }
         virtual bool eof() const { return(fail ? true : feof(f) != 0); }
 

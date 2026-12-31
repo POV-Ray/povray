@@ -93,6 +93,9 @@
     <ClCompile Include="..\..\tests\source\windows_hooks.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\tests\windows\tests_largefiles.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\tests\windows\tests_startupfiles.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
