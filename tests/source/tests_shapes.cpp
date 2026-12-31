@@ -80,6 +80,7 @@
 #include "core/shape/sor.h"
 #include "core/shape/sphere.h"
 #include "core/shape/superellipsoid.h"
+#include "core/shape/triangle.h"
 #include "core/support/imageutil.h"
 
 // this must be the last file included
@@ -1533,6 +1534,41 @@ BOOST_AUTO_TEST_SUITE_END()
 //******************************************************************************
 // Shapes in a CSG object
 //******************************************************************************
+
+BOOST_AUTO_TEST_SUITE( TexturesOfTriangles )
+
+    BOOST_AUTO_TEST_CASE( SharesOfTheCorners )
+    {
+        // How much of the texture of each corner is seen at a point: 1 at the corner itself, 0 on the opposite side.
+        const auto check = [](const Vector3d& a, const Vector3d& b, const Vector3d& c, double tolerance) {
+            const double shares[][3] = { { 0.1, 0.3, 0.6 }, { 0.6, 0.1, 0.3 }, { 0.3, 0.6, 0.1 }, { 0.98, 0.01, 0.01 }, { 0.01, 0.01, 0.98 }, { 1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0 } };
+            for (const auto& share : shares)
+            {
+                const Vector3d point = a * share[0] + b * share[1] + c * share[2];
+                BOOST_CHECK_SMALL(1.0 - SmoothTriangle::Calculate_Smooth_T(point, a, b, c) - share[0], tolerance);
+                BOOST_CHECK_SMALL(1.0 - SmoothTriangle::Calculate_Smooth_T(point, b, c, a) - share[1], tolerance);
+                BOOST_CHECK_SMALL(1.0 - SmoothTriangle::Calculate_Smooth_T(point, c, a, b) - share[2], tolerance);
+            } };
+
+        const Vector3d axes[] = { Vector3d(1.0, 0.0, 0.0), Vector3d(0.0, 1.0, 0.0), Vector3d(0.0, 0.0, 1.0), Vector3d(0.6, 0.8, 0.0), Vector3d(2.0, -1.0, 2.0) / 3.0 };
+        for (const Vector3d& along : axes)
+            for (const Vector3d& across : { cross(along, Vector3d(0.3, 0.1, 0.9)).normalized(), cross(along, Vector3d(0.1, 0.9, 0.3)).normalized() })
+                for (double length : { 1.0e-6, 1.0, 20000.0, 1.0e7 })
+                    for (double narrow : { 1.0, 1.0e-3, 1.0e-5, 5.0e-8, 1.0e-9 })
+                        BOOST_TEST_CONTEXT("along <" << along[X] << ", " << along[Y] << ", " << along[Z] << ">, " << length << " long, height " << narrow << " of that")
+                        {
+                            const Vector3d height = across * (length * narrow);
+                            check(Vector3d(0.0, 0.0, 0.0), along * (0.5 * length) + height, along * length + height, 1.0e-6);
+                            check(Vector3d(0.0, 0.0, 0.0), along * (0.5 * length) + height, along * length, 1.0e-6);
+                        }
+
+        // A triangle without any area has no shares that make sense, but gives numbers.
+        const Vector3d a(0.0, 0.0, 0.0), b(1.0, 1.0, 0.0), c(3.0, 3.0, 0.0);
+        BOOST_CHECK_EQUAL(SmoothTriangle::Calculate_Smooth_T(Vector3d(2.0, 2.0, 0.0), a, b, c), 0.0);
+        BOOST_CHECK_EQUAL(SmoothTriangle::Calculate_Smooth_T(a, a, a, a), 0.0);
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE( InCSG )
 
