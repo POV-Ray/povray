@@ -35,12 +35,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <vector>
 
 // configbase.h must always be the first POV file included; tests.h must follow suite.
 #include "base/configbase.h"
 #include "tests.h"
+#include "parsing.h"
 
 #include "core/coretypes.h"
 #include "core/bounding/boundingbox.h"
@@ -322,6 +324,68 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                     BOOST_CHECK(SameBox(floor->BBox, floor->Clip[0]->BBox));
                     BOOST_CHECK_EQUAL(PointsLost(floor.get(), transformation.steps, world.thread.get()), 0);
                 }
+    }
+
+    BOOST_AUTO_TEST_CASE( FloorCutByObjectsWithEndlessInsides )
+    {
+        // The same objects as in `IntersectionsWithEndlessInsides` limit a floor no more than an intersection.
+        World world;
+        const Vector3d o(0.0, 0.0, 0.0), aside(1.0, 0.0, 0.0), up(0.0, 1.0, 0.0);
+        const auto raisedDisc = [&]() { ObjectPtr disc = MakeDisc(1.0); Translate_Object(disc, up, Steps().Move(0.0, 1.0, 0.0).Get()); return disc; };
+        const std::vector<std::pair<const char *, std::function<ObjectPtr()>>> partners = {
+            { "a disc above it",                 raisedDisc },
+            { "a union with a disc",             [&]() { return MakeCSG(new CSGUnion(), { MakeSphere(aside, 0.5), raisedDisc() }); } },
+            { "a union with an inverted sphere", [&]() { return MakeCSG(new CSGUnion(), { MakeSphere(aside, 0.5), MakeSphere(o, 1.0, true) }); } },
+            { "a merge with an inverted sphere", [&]() { return MakeCSG(new CSGMerge(), { MakeSphere(aside, 0.5), MakeSphere(o, 1.0, true) }); } },
+            { "an ordinary union",               [&]() { return MakeCSG(new CSGUnion(), { MakeSphere(aside, 0.5), MakeSphere(o, 1.0) }); } },
+        };
+        for (const auto& partner : partners)
+            for (const char *kind : { "plane", "polynomial", "quadric" })
+                BOOST_TEST_CONTEXT(kind << " clipped by " << partner.first)
+                {
+                    const bool isQuadric = (std::string(kind) == "quadric");
+                    Shape floor(isQuadric ? new Quadric() : MakeFloor(std::string(kind) == "polynomial"));
+                    floor->Clip.push_back(partner.second());
+                    if (isQuadric)
+                    {
+                        Quadric& quadric = dynamic_cast<Quadric&>(*floor);
+                        Vector3d low(-BOUND_HUGE), high(BOUND_HUGE);
+                        quadric.Square_Terms = o;
+                        quadric.Terms = up;
+                        quadric.Constant = 0.0;
+                        quadric.Compute_BBox(low, high);
+                    }
+                    else
+                        floor->Compute_BBox();
+                    int seen = 0;
+                    BOOST_CHECK_EQUAL(PointsLost(floor.get(), Steps(), world.thread.get(), &seen), 0);
+                    if (std::string(partner.first) == "an ordinary union")
+                        BOOST_CHECK(SameBox(floor->BBox, floor->Clip[0]->BBox)); // this one does limit it
+                    else
+                        BOOST_CHECK_GE(seen, 6 * 8);
+                }
+    }
+
+    BOOST_AUTO_TEST_CASE( ClippedAndBoundedByObjectsWithEndlessInsides )
+    {
+        // The same in a scene, with `clipped_by` and `bounded_by`: the ordinary union gives its box to the ball, and so does a height field. All
+        // that is below one is inside it as well, but scenes rely on its box cutting off what it clips (scenes/objects/csg/hfclip.pov).
+        const std::vector<std::pair<std::string, std::string>> partners = {
+            { "union { box { -1, 1 inverse } box { <-0.5, -4, -0.5>, <0.5, 4, 0.5> } }", "2.5 2.5" },
+            { "disc { 0, y, 1 }",                                                        "2.5 2.5" },
+            { "union { sphere { 0, 1 } disc { 0, y, 1 } }",                              "2.5 2.5" },
+            { "height_field { function 4, 4 { x } inverse }",                            "2.5 2.5" },
+            { "height_field { function 4, 4 { x } }",                                    "1.0 1.0" },
+            { "union { sphere { 0, 0.5 } height_field { function 4, 4 { x } } }",        "1.0 1.0" },
+            { "union { box { -1, 1 } box { <-0.5, -4, -0.5>, <0.5, 4, 0.5> } }",         "1.0 4.0" },
+        };
+        for (const auto& partner : partners)
+            for (const char *modifier : { "clipped_by { Limit }", "bounded_by { Limit }", "bounded_by { Limit } clipped_by { bounded_by }" })
+                BOOST_TEST_CONTEXT(modifier << " with " << partner.first)
+                    BOOST_CHECK_EQUAL(pov_tests::Debug("#declare Limit = " + partner.first + "\n"
+                                                       "#declare Ball = sphere { 0, 2.5 " + modifier + " }\n"
+                                                       "#debug concat(str(max_extent(Ball).x, 0, 1), \" \", str(max_extent(Ball).y, 0, 1))"),
+                                      partner.second);
     }
 
     BOOST_AUTO_TEST_CASE( SeveralClipObjects )
