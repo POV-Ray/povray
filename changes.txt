@@ -1478,7 +1478,8 @@ Miscellaneous:
 
   - A mesh without `inside_vector` no longer vanishes, in part or altogether,
     in a union that is clipped so that the front of the mesh is cut away. It
-    did in v3.7 as well.
+    did in v3.7 as well. A mesh in such a union, or in a `merge`, now takes up
+    to twice as long to render.
 
   - A very thin `cylinder` or `cone` no longer vanishes if it is seen along its
     axis from afar: a disc 0.00001 units thick did from 100 units on, in v3.7
@@ -1518,7 +1519,10 @@ Miscellaneous:
     `merge` that contains a `disc` or an inverted object, is intersected with
     it or used in its `clipped_by` or `bounded_by`. Of a ball cut in half by a
     `disc`, for example, most was missing. v3.7 has the same fault. The part
-    for intersections was contributed by Matt Lawless.
+    for intersections was contributed by Matt Lawless. If the other members of
+    such an intersection have no bounding box of their own, for example planes
+    that are not parallel to an axis, it now has none either, and can take
+    much longer to render. A `bounded_by` with a box helps.
 
   - Objects with `subsurface` light transport no longer lose a part of their
     light at surfaces that lie in a side of their bounding box, for example at
