@@ -611,7 +611,9 @@ Miscellaneous:
 
   - On Unix, an animation rendered with `+P` and without a preview window
     (`-D`, or a build without SDL) stopped after its first frame and waited
-    for a key that no window could take. It now carries on.
+    for a key that no window could take. It now carries on, however long the
+    post-frame command and the end of the frame take. With a preview window,
+    the key is now asked for when these are done; one pressed before was lost.
 
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and

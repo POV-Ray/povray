@@ -777,6 +777,11 @@ int main (int argc, char **argv)
     if (session->RenderingAnimation() && session->GetBoolOption("Pause_When_Done", false))
         session->PauseWhenDone(true);
 
+    // for that pause: whether a frame has been completed that is followed by another, which has not
+    // been started yet, and whether the user has asked for the next one
+    bool frameCompleted = false;
+    bool nextFrameWanted = false;
+
     // main render loop
     session->SetEventMask(stBackendStateChanged);  // immediately notify this event
     // with a preview window open, look after it often enough for the picture and the keys to feel
@@ -814,17 +819,26 @@ int main (int argc, char **argv)
         }
 
         // inter-frame pause
-        if (session->GetCurrentFrame() < session->GetTotalFrames()
+        if (flags & stAnimationStatus)
+            frameCompleted = nextFrameWanted = false;
+        if (((flags & stAnimationFrameCompleted) != 0) && (session->GetCurrentFrame() < session->GetTotalFrames()))
+            frameCompleted = true;
+        // A completed frame is reported before its post-frame command is run and its scene is
+        // closed, either of which can take long. The pause begins only after that, and a request
+        // to resume that comes too early is given up after a few seconds.
+        if (frameCompleted
         && session->GetPauseWhenDone()
-        && (flags & stAnimationFrameCompleted) != 0
+        && session->GetBackendState() == kPausedRendering
         && session->Failed() == false)
         {
             // The backend now waits to be resumed. Without a render window there is no key to
             // wait for, so the animation goes on at once rather than stopping after this frame.
-            if (window != nullptr)
+            if ((window != nullptr) && !nextFrameWanted)
                 PauseWhenDone(session, window.get());
-            if (! gCancelRender)
-                session->Resume();
+            nextFrameWanted = true;
+            // (if it could not be resumed, it is tried again in the next round)
+            if (! gCancelRender && session->Resume())
+                frameCompleted = nextFrameWanted = false;
         }
     }
 
