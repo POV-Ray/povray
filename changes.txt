@@ -1289,6 +1289,10 @@ Miscellaneous:
   - On Unix, POV-Ray ended with "std::bad_alloc" when it was started in a
     directory that had been deleted.
 
+  - On Unix, a setting in the `[General]` or `[Display]` section of
+    `povray.conf` was ignored if there was a blank before its equal sign, as in
+    `temppath = /scratch`.
+
   - An image width or height below 1 (`+W0`, `+H-100`) is now refused when the
     options are read. A negative value used to be taken as a size of thousands
     of millions of pixels.
