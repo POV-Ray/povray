@@ -43,6 +43,7 @@
 ///
 //******************************************************************************
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <map>
@@ -808,6 +809,14 @@ BOOST_AUTO_TEST_SUITE( Shellout )
                     BOOST_CHECK_EQUAL(sp.RawParameters(SP::preScene), c.parameters);
                 }
             }
+        }
+        // the longest command that there is room for, and what is longer; the next line is read as usual
+        for (size_t length : { 65534, 65535, 65536, 70000 })
+        {
+            std::shared_ptr<POVMS_Object> opts = ParseIni("Pre_Scene_Command=" + std::string(length, 'x') + "\nWidth=320\n");
+            StandIn sp(*opts);
+            BOOST_CHECK_EQUAL(sp.Command(SP::preScene).size(), std::min(length, size_t(65535)));
+            BOOST_CHECK_EQUAL(opts->TryGetInt(kPOVAttrib_Width, -1), 320);
         }
         // no command given at all
         std::shared_ptr<POVMS_Object> none = ParseIni("Width=320\n");

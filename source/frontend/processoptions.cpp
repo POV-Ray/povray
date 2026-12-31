@@ -1403,7 +1403,7 @@ char *ProcessOptions::Parse_Raw_INI_String(ITextStream *file)
     const char *msg = "Possible unbalanced quotes detected in INI option being parsed in raw mode";
 
     str[0] = 0;
-    for (int i = 0; i < 65536; i++, *pos = 0)
+    for (int i = 0; i < 65535; i++, *pos = 0) // (the last byte is for the zero at the end)
     {
         int ch = file->getchar();
         if (hadEscape && (ch == '"' || ch == '\'' || ch == '\\'))
