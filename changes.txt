@@ -1391,6 +1391,11 @@ Miscellaneous:
     transparent object standing on it, and light from below came through the
     plane there.
 
+  - Two objects that meet at the same x coordinate no longer have a gap there
+    for rays that run exactly between them. The gap was one line of pixels
+    wide, or let a line of light through, if the camera or the light was at
+    that x coordinate as well. v3.7 has the same fault.
+
   - Parts of an object are no longer missing if a `disc`, or a `union` or
     `merge` that contains a `disc` or an inverted object, is intersected with
     it or used in its `clipped_by` or `bounded_by`. Of a ball cut in half by a
