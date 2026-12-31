@@ -851,6 +851,10 @@ Miscellaneous:
     before it. In Arial, Times and Verdana, such letters are now farther from a
     "T" or "V". v3.7 has the same fault.
 
+  - A `text` object no longer shows letters as missing that the font has, but
+    not in the first of its character tables, as in Microsoft Uighur without a
+    `charset`. v3.7 has the same fault.
+
   - The space between letters of `text` objects no longer ignores most of what
     the font says about pairs of letters if its list is not sorted, as in
     Elephant. v3.7 has the same fault.

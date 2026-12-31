@@ -729,6 +729,27 @@ BOOST_AUTO_TEST_SUITE( Fonts )
         BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), true), "#|#");
         BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), false), "###");
 
+        // If the first choice does not have the character, the others are asked. All agree on the characters below 128. Above that, the number means
+        // another character in the Macintosh table, so only the Unicode ones are asked, unless there is no other.
+        const Encoding few = { 1, 0, 6, { { '1', kStem }, { 0xCC, kLast } } }, more = { 3, 1, 4, { { 'I', kBar }, { 0xCB, kStemGrave } } }, symbols = { 3, 0, 4, { { 0xF000 + 'v', kGrave }, { 0xF0CA, kGrave } } };
+        for (const std::vector<Encoding>& all : { std::vector<Encoding>{ few, more, symbols }, std::vector<Encoding>{ more, symbols, few }, std::vector<Encoding>{ symbols, more, few } })
+            for (bool ascii : { false, true })
+            {
+                font.encodings = all;
+                CheckAll(font.Make(), {
+                    { "in one table",           Text("1"), "#|#" },
+                    { "in another one",         Text("I"), "###" },
+                    { "in the last one",        Text("v"), "#|.#" },
+                    { "one from each, twice",   Text("1Iv1I"), "#......#...#|#..###..#..#..###" },
+                    { "nowhere",                Text("Q"), "###|#.#" },
+                    { "above 127, in a Unicode table", { 0xCB }, "#|.#||..#|..#" },
+                }, ascii);
+            }
+        font.encodings = { more, few };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), { 0xCC }), "###|#.#");
+        font.encodings = { few };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), { 0xCC }), "#.#|.#");
+
         // a table without any entries, as in a damaged font, has nothing for any character
         font.encodings = { { 3, 1, 4, { } } };
         BOOST_CHECK_EQUAL(Draw(font.Make(), Text("III")), "###..###..###|#.#..#.#..#.#");

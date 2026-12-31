@@ -1322,6 +1322,8 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
     sfnt_platformEntry cmapEntry;
     sfnt_mappingTable encodingTable;
     int i, j, table_count;
+    USHORT glyph_index;
+    bool searched = false;
 
     /* Move to the start of the character map, skipping the 2 byte version */
     ffile->fp->seekg (ffile->info->cmap_table_offset + 2);
@@ -1335,6 +1337,9 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
     /*
      * Search the tables until we find the glyph index for the search character.
      * Just return the first one we find...
+     *
+     * NB: The numbers of the characters are taken as they are, whatever the table. All tables agree on those below 128. Above
+     * that, only a Unicode table can help if a character is not in the first one; another would give a wrong glyph.
      */
 
     initial_table_offset = ffile->fp->tellg (); /* Save the initial position */
@@ -1360,6 +1365,11 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
              * The search is done according to user preference.
              */
             if ( ffile->info->platformID[j] != cmapEntry.platformID ) /* [JAC 01/99] */
+            {
+                continue;
+            }
+            if (searched && (search_char > 127) &&
+                (cmapEntry.platformID != 0) && ((cmapEntry.platformID != 3) || (cmapEntry.specificID != 1)))
             {
                 continue;
             }
@@ -1389,7 +1399,10 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
                 Debug_Info("Apple standard index mapping\n");
                 #endif
 
-                return(ProcessFormat0Glyph(ffile, search_char));
+                glyph_index = ProcessFormat0Glyph(ffile, search_char);
+                if (glyph_index != 0)
+                    return glyph_index;
+                searched = true;
             }
             #if 0  /* Want to get the rest of these working first */
             else if (encodingTable.format == 2)
@@ -1409,7 +1422,10 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
                 Debug_Info("Microsoft standard index mapping\n");
                 #endif
 
-                return(ProcessFormat4Glyph(ffile, search_char));
+                glyph_index = ProcessFormat4Glyph(ffile, search_char);
+                if (glyph_index != 0)
+                    return glyph_index;
+                searched = true;
             }
             else if (encodingTable.format == 6)
             {
@@ -1417,7 +1433,10 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
                 Debug_Info("Trimmed table mapping\n");
                 #endif
 
-                return(ProcessFormat6Glyph(ffile, search_char));
+                glyph_index = ProcessFormat6Glyph(ffile, search_char);
+                if (glyph_index != 0)
+                    return glyph_index;
+                searched = true;
             }
             #ifdef TTF_DEBUG
             else
@@ -1431,9 +1450,8 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
     }
 
     /*
-     * No character mapping was found - very odd, we should really have had the
-     * character in at least one table.  Perhaps getting here means we didn't
-     * have any character mapping tables.  '0' means no mapping.
+     * The font does not have the character, or it doesn't have any character
+     * mapping tables that we can read.  '0' means no mapping.
      */
 
     return 0;
