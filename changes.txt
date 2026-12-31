@@ -696,6 +696,9 @@ Miscellaneous:
     ray before had just missed it. This left wrong pixels in a few pictures,
     most of them close to the edge of the surface.
 
+  - A pause or a stop no longer has to wait until all photons are sorted. This
+    takes several seconds if there are many millions of them.
+
   - A `parametric` surface is now found where it is. So far it was found too
     early, by up to several hundred times its `accuracy`, and the more so the
     higher its `max_gradient`. This made much of what is seen through a

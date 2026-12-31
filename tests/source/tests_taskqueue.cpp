@@ -52,6 +52,7 @@
 #include "base/pov_err.h"
 #include "backend/support/task.h"
 #include "backend/support/taskqueue.h"
+#include "core/lighting/photons.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -416,6 +417,42 @@ BOOST_AUTO_TEST_CASE( EndedWhilePaused )
     queue.AppendFunction([&called](TaskQueue&) { ++called; });
     worker.Work();
     BOOST_CHECK_EQUAL(called, 2);
+}
+
+/// Lets a task go on, but not more often than a given number of times.
+class ThrowsAfter : public pov::Trace::CooperateFunctor
+{
+public:
+    explicit ThrowsAfter(int limit) : calls(0), mLimit(limit) {}
+    void operator()() override { if (++calls > mLimit) throw POV_EXCEPTION_STRING("The test wants to stop here."); }
+    int calls;
+private:
+    const int mLimit;
+};
+
+BOOST_AUTO_TEST_CASE( StoppedWhilePhotonsAreSorted )
+{
+    // A task can be stopped or paused only where it asks for that. Sorting takes seconds if there are many photons, so it has to ask again and again.
+    const int count = 200000;
+    pov::PhotonMap map;
+    unsigned int number = 1;
+    for (int i = 0; i < count; ++i)
+    {
+        pov::Photon *photon = map.AllocatePhoton();
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            number = number * 1103515245u + 12345u;
+            photon->Loc[axis] = float((number >> 8) & 0xffff) * float(axis + 1);
+        }
+    }
+
+    ThrowsAfter stopped(20);
+    BOOST_CHECK_THROW(map.buildTree(stopped), pov_base::Exception);
+    BOOST_CHECK_EQUAL(stopped.calls, 21);
+
+    ThrowsAfter goesOn(count);
+    map.buildTree(goesOn);
+    BOOST_CHECK_GT(goesOn.calls, 200);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

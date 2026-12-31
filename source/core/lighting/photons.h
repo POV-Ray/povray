@@ -205,9 +205,9 @@ class PhotonMap final
         void swapPhotons(int a, int b);
         void insertSort(int start, int end, int d);
         void quickSortRec(int left, int right, int d);
-        void halfSortRec(int left, int right, int d, int mid);
-        void sortAndSubdivide(int start, int end, int /*sorted*/);
-        void buildTree();
+        void halfSortRec(int left, int right, int d, int mid, Trace::CooperateFunctor& cooperate);
+        void sortAndSubdivide(int start, int end, int /*sorted*/, Trace::CooperateFunctor& cooperate);
+        void buildTree(Trace::CooperateFunctor& cooperate);
 
         void setGatherOptions(ScenePhotonSettings& photonSettings, bool mediaMap);
 

@@ -1688,16 +1688,21 @@ void PhotonMap::quickSortRec(int left, int right, int d)
     'right' is the index of the last photon
     'd' is the dimension to sort on (X, Y, or Z)
     'mid' is the index where the median will end up
+    'cooperate' is called again and again; what it throws ends the sorting
 
   Postconditions:
     the photon at the midpoint (mid) is the median of the photons
     when sorted on dimension d.
 ******************************************************************************/
-void PhotonMap::halfSortRec(int left, int right, int d, int mid)
+void PhotonMap::halfSortRec(int left, int right, int d, int mid, Trace::CooperateFunctor& cooperate)
 {
     int j,k;
     if(left<right)
     {
+        // give a pause or a stop a chance, but not too often
+        if(right-left > 1000)
+            cooperate();
+
         swapPhotons(((left+right)>>1), left+1);
         if (GetPhoton(left+1).Loc[d] > GetPhoton(right).Loc[d])
             swapPhotons(left+1,right);
@@ -1724,11 +1729,11 @@ void PhotonMap::halfSortRec(int left, int right, int d, int mid)
         // now in the correct position
         if(k-left > 0 && (mid>=left) && (mid<k))
         {
-            halfSortRec(left,k-1,d,mid);
+            halfSortRec(left,k-1,d,mid,cooperate);
         }
         else if(right-k > 0 && (mid>k) && (mid<=right))
         {
-            halfSortRec(k+1,right,d,mid);
+            halfSortRec(k+1,right,d,mid,cooperate);
         }
     }
 }
@@ -1752,7 +1757,7 @@ void PhotonMap::halfSortRec(int left, int right, int d, int mid)
   Postconditions:
     photons from 'start' to 'end' in the map are in a valid kd-tree format
 ******************************************************************************/
-void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
+void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/, Trace::CooperateFunctor& cooperate)
 {
     int i,j;             // counters
     PhotonVector3d min,max; // min/max vectors for finding range
@@ -1800,13 +1805,7 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
     len = end-start;
     if (len>=2)
     {
-        // only display status every so often
-        if(len > 1000)
-        {
-//          Send_ProgressUpdate(PROGRESS_SORTING_PHOTONS);
-        }
-
-        halfSortRec(start, end, DimToUse, mid);
+        halfSortRec(start, end, DimToUse, mid, cooperate);
         //don't do this - but why? quickSortRec(start, end, DimToUse);
     }
 
@@ -1814,8 +1813,8 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
     GetPhoton(mid).info = DimToUse;
 
     // now recurse to continue building the kd-tree
-    sortAndSubdivide(start, mid - 1, DimToUse);
-    sortAndSubdivide(mid + 1, end, DimToUse);
+    sortAndSubdivide(start, mid - 1, DimToUse, cooperate);
+    sortAndSubdivide(mid + 1, end, DimToUse, cooperate);
 }
 
 /*****************************************************************************
@@ -1834,10 +1833,10 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
   Postconditions:
     photons are in a valid kd-tree format
 ******************************************************************************/
-void PhotonMap::buildTree()
+void PhotonMap::buildTree(Trace::CooperateFunctor& cooperate)
 {
 //  Send_Progress("Sorting photons", PROGRESS_SORTING_PHOTONS);
-    sortAndSubdivide(0, numPhotons-1, X+Y+Z /* this is not X, Y, or Z */);
+    sortAndSubdivide(0, numPhotons-1, X+Y+Z /* this is not X, Y, or Z */, cooperate);
 }
 
 /*****************************************************************************

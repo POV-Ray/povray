@@ -32,7 +32,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_shapes.cpp` | the intersections that shapes report for a ray (`core/shape`): a wall too close to the start of the ray does not hide the walls behind it |
 | `tests_povms.cpp` | how long a POVMS request waits for its reply |
 | `tests_renderfrontend.cpp` | `pov_frontend::RenderFrontendBase`: the state of a view when a pause or a resume meets a front end that is behind with its messages |
-| `tests_taskqueue.cpp` | `pov::TaskQueue`: the control thread of a scene or view is let go when the queue is closed, wherever it stands, and a stopped queue can be used again |
+| `tests_taskqueue.cpp` | `pov::TaskQueue`: the control thread of a scene or view is let go when the queue is closed, wherever it stands, a stopped queue can be used again, a paused one starts nothing, and a task that sorts photons can be stopped |
 | `povms_hooks.cpp` | not tests: stand-ins for the POVMS system hooks that the VFE layer normally provides |
 | `windows_hooks.cpp` | not tests: stand-ins for the memory functions and the video capture that POV-Ray for Windows supplies to the libraries; empty on other platforms |
 
