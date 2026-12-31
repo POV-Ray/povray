@@ -1368,6 +1368,10 @@ Miscellaneous:
     Exactly in the center it shot five, whatever the number, and near it hardly
     more, so the surroundings stayed dark. v3.7 has the same fault.
 
+  - BSP bounding (`+BM2`) no longer misses ordinary objects, or takes very
+    long, if a scene also contains objects whose position or size is not a
+    number, such as a sphere that is moved by the result of `pow(-1, 0.5)`.
+
   - With BSP bounding (`+BM2`), an object that stands exactly on a plane now
     looks the same as with the default method. The plane was not seen through a
     transparent object standing on it, and light from below came through the
