@@ -463,6 +463,50 @@ BOOST_AUTO_TEST_SUITE( Parser )
                     BOOST_CHECK_EQUAL(ReadAll(row.data), row.expected);
         }
 
+        BOOST_AUTO_TEST_CASE( NoSeparators )
+        {
+            // A number behind a blank is the next value, with or without a comma. Without one, every second value used to be lost.
+            struct { const char *name; std::string data; } table[] = {
+                { "blanks",                                 "1 2 3 4" },
+                { "lines",                                  "1\n2\n3\n4\n" },
+                { "lines that end with CR LF",              "1\r\n2\r\n3\r\n4" },
+                { "tabs",                                   "1\t2\t3\t4" },
+                { "both kinds",                             "1 2, 3 4" },
+                { "remarks",                                "1 /* one */ 2 // two\n3\n4 // end" },
+                { "rows of two, a comma in each",           "1, 2\n3, 4\n" },
+                { "rows of two, a comma behind each",       "1 2,\n3 4\n" },
+            };
+            for (const auto& row : table)
+                BOOST_TEST_CONTEXT(row.name)
+                    BOOST_CHECK_EQUAL(ReadAll(row.data), "1 2 3 4");
+            // a sign with a blank in front of it, and none behind it, belongs to the value that follows
+            for (const char *data : { "1 -2 +3 -4", "1\n-2\n+3\n-4\n", "1 -2, +3 -4" })
+                BOOST_TEST_CONTEXT(data)
+                    BOOST_CHECK_EQUAL(ReadAll(data), "1 -2 3 -4");
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#fopen D \"data.txt\" read #while (defined(D)) #read (D, V) F(V) #end", { { "data.txt", "1 .5 -.25 1e1 -2.5E-1" } }), "1.00 0.50 -0.25 10.00 -0.25");
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#fopen D \"data.txt\" read #read (D, A, B, C) N(A) S(B) N(C)", { { "data.txt", "1, \"two\" 3" } }), "1 two 3");
+            // a directive runs once, and the text of a macro is not mixed up with that of the file
+            const std::string start = kPrint + "#macro Five() 5 #end #declare Count = 0; #fopen D \"data.txt\" read #while (defined(D)) #read (D, V) N(V) #end S(\"/\") N(Count)";
+            BOOST_CHECK_EQUAL(Debug(start, { { "data.txt", "1 #declare Count = Count + 1; 2 3" } }), "1 2 3 / 1");
+            BOOST_CHECK_EQUAL(Debug(start, { { "data.txt", "1, Five() 2 3" } }), "1 5 2 3 / 0");
+            BOOST_CHECK_EQUAL(Debug(start, { { "data.txt", "Five() -2 3" } }), "5 -2 3 / 0");
+        }
+
+        BOOST_AUTO_TEST_CASE( ManyWithoutCommas )
+        {
+            // (more than fits into the buffer of the file)
+            std::string data, expected;
+            long sum = 0;
+            for (int i = 1; i <= 30000; ++i)
+            {
+                const int value = ((i * 7919) % 10007) * ((i % 3 == 0) ? -1 : 1);
+                sum += value * long(i % 10);
+                data += std::to_string(value) + ((i % 9 == 0) ? "\n" : " ");
+            }
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#fopen D \"data.txt\" read #declare I = 0; #declare T = 0; #while (defined(D)) #read (D, V) #declare I = I + 1; #declare T = T + V * mod(I, 10); #end N(I) N(T)",
+                                    { { "data.txt", data } }), "30000 " + std::to_string(sum));
+        }
+
         BOOST_AUTO_TEST_CASE( Signs )
         {
             // a sign behind a comma belongs to the value that follows it

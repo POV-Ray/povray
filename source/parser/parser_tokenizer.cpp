@@ -389,6 +389,8 @@ void Parser::Get_Token ()
             Skip_Spaces();
 
         Token.Token_Col_No = col = Echo_Indx;
+        if (Input_File->In_File != nullptr)
+            Token.start = Input_File->In_File->tellg();
         c = Echo_getc();
 
         if (c == EOF)
@@ -4465,6 +4467,38 @@ void Parser::Parse_Read()
     POV_FREE(File_Id);
 }
 
+/// Skips the comma between two values of a data file, or whatever else stands there.
+///
+/// Values need no comma between them: a number that has a blank in front of it is the next value, with or without a sign. Any other word or
+/// character is skipped just as a comma is. Files with units, semicolons, dates and the like have always been read in this way.
+void Parser::Parse_Data_Separator()
+{
+    const ITextStream *file = Input_File->In_File;
+    const POV_OFF_T end = Input_File->In_File->tellg().offset;
+
+    if (Parse_Comma())
+        return;
+
+    // (If it is in another file, that is because a macro has been called or has ended. The two are separate then.)
+    if ((Input_File->In_File == file) && (Token.start.offset <= end))
+        return;
+
+    bool isNumber = ((Token.Token_Id == FLOAT_FUNCT_TOKEN) && (Token.Function_Id == FLOAT_TOKEN));
+    if ((Token.Token_Id == DASH_TOKEN) || (Token.Token_Id == PLUS_TOKEN))
+    {
+        const int c = Echo_getc();
+        Echo_ungetc(c);
+        isNumber = ((c == '.') || ((c >= '0') && (c <= '9')));
+    }
+
+    if (isNumber && Input_File->In_File->seekg(Token.start))
+    {
+        // It will be read again as the next value.
+        Echo_Indx = Token.Token_Col_No;
+        Token.Unget_Token = false;
+    }
+}
+
 int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array)
 {
     pov_base::ITextStream *Temp;
@@ -4496,7 +4530,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
                 UNGET
                 Val=Parse_Signed_Float();
                 Assign_LValue(target, FLOAT_ID_TOKEN, reinterpret_cast<void *>(new DBL(Val)));
-                Parse_Comma(); /* data file comma between 2 data items  */
+                Parse_Data_Separator();
             END_CASE
 
             CASE (LEFT_ANGLE_TOKEN)
@@ -4550,12 +4584,12 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
                         break;
                 }
 
-                Parse_Comma(); // data file comma between 2 data items
+                Parse_Data_Separator();
             END_CASE
 
             CASE(STRING_LITERAL_TOKEN)
                 Assign_LValue(target, STRING_ID_TOKEN, String_Literal_To_UCS2(Token.Token_String, false));
-                Parse_Comma(); // data file comma between 2 data items
+                Parse_Data_Separator();
             END_CASE
 
             CASE (END_OF_FILE_TOKEN)

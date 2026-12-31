@@ -1412,6 +1412,14 @@ Miscellaneous:
   - A `function` with many minus signs in front of nested brackets, such as
     `-(-(-(x)))`, no longer takes twice as long to parse with every level.
 
+  - `#read` can now read data files without commas between the values. In a
+    file such as `1 2 3 4`, every second number was skipped without a message,
+    also in v3.7. A number that has a blank in front of it is now the next
+    value, with or without a sign. Whatever else stands behind a value, such as
+    a semicolon or a unit, is still skipped. If a scene reads only one column
+    of a file with two, and relied on the other one being skipped, it has to
+    read both now.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.

@@ -319,6 +319,7 @@ class Parser : public SceneTask
             TOKEN Function_Id;                              ///< token type ID, in case Token_Id is an identifier ID
             pov_base::ITextStream::FilePos Token_File_Pos;  ///< location of this token in the scene or include file (line number & file position)
             int Token_Col_No;                               ///< location of this token in the scene or include file (column)
+            pov_base::ITextStream::FilePos start;           ///< where the token begins in the scene or include file
             int context;                                    ///< context the token is local to (i.e., table index)
             char *Token_String;                             ///< reference to token value (if it is a string literal) or character sequence comprising the token
             DBL Token_Float;                                ///< token value (if it is a float literal)
@@ -1025,6 +1026,7 @@ class Parser : public SceneTask
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
+        void Parse_Data_Separator();
         int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array);
         DBL Parse_Cond_Param(void);
         void Parse_Cond_Param2(DBL *V1,DBL *V2);
