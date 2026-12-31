@@ -383,6 +383,40 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Comparisons )
+
+        BOOST_AUTO_TEST_CASE( DifferentLengths )
+        {
+            // The manual, "Vector Operators": they work component by component, and a number is taken for a vector of the same number everywhere.
+            // (All values are those of v3.7, but for vectors that are too short on the right. v3.7 took what was in memory there, too.)
+            struct { const char *expression, *expected; } table[] = {
+                // these worked before
+                { "(0.6 < V)", "0,0,1,0,0" }, { "(V = V)", "1,1,1,0,0" }, { "(1 = C)", "1,1,1,0,0" }, { "(1 < 2)", "1,0,0,0,0" }, { "(0.6 & V)", "1,1,1,0,0" },
+                // these compared all components but the first with what happened to be in memory
+                { "(V < 10)", "1,1,1,0,0" }, { "(V < 0.6)", "1,0,0,0,0" }, { "(V <= 0.6)", "1,1,0,0,0" }, { "(V = 0.6)", "0,1,0,0,0" },
+                { "(V != 0.6)", "1,0,1,0,0" }, { "(V >= 0.6)", "0,1,1,0,0" }, { "(V > 0.6)", "0,0,1,0,0" }, { "(V & 0.6)", "1,1,1,0,0" }, { "(<0,1,0> | 0)", "0,1,0,0,0" },
+                { "(C = 1)", "1,1,1,0,0" }, { "(C != 1)", "0,0,0,1,1" }, { "(C < 1)", "0,0,0,1,1" }, { "(C <= 1)", "1,1,1,1,1" }, { "(C > 1)", "0,0,0,0,0" },
+                { "(C >= 1)", "1,1,1,0,0" }, { "(C & 1)", "1,1,1,0,0" }, { "(C | 1)", "1,1,1,1,1" }, { "color C = 1", "1,1,1,0,0" },
+                // a shorter vector is filled up with zeros
+                { "(<0.6,1> < <0,1,0.6>)", "0,0,1,0,0" }, { "(<0,1,0.6> < <0.6,1>)", "1,0,0,0,0" }, { "(<0,1,0.6> > <0.6,1>)", "0,0,1,0,0" }, { "(<0,1,0.6> & <0.6,1>)", "0,1,0,0,0" },
+                { "(<0,1,0.6> = <0,1>)", "1,1,0,0,0" }, { "(C = <1,1,0>)", "1,1,0,1,1" },
+            };
+            std::string statements = "#declare V = <0.2,0.6,0.9>; #declare C = rgbft <1,1,1,0,0>;\n", expected;
+            for (const auto& row : table)
+            {
+                // (Other values are read in between, so that not always the same is left over in memory.)
+                statements += "#declare R = C * 0; #declare Other = <7,-8,9,-10,11> * <2,3,4,5,6> + 1; #declare R = " + std::string(row.expression) + "; #debug concat(\"" + row.expression
+                              + ": \", vstr(5, R, \",\", 0, 0), \"\\n\")\n";
+                expected += (expected.empty() ? "" : "\n") + std::string(row.expression) + ": " + row.expected;
+            }
+            std::string read = Parse(kVersion + statements + kObject).debug;
+            while (!read.empty() && (read.back() == '\n'))
+                read.pop_back();
+            BOOST_CHECK_EQUAL(read, expected);
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Splines )
 
         // The manual, "Splines": an entry is a value and a vector. changes.txt: "A spline entry with fewer components than the entry before it no
