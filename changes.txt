@@ -503,7 +503,8 @@ New Features
     options at the start of a render.
 
   - On Unix, the environment variable `POVINI` can name a file with any
-    extension or none. With `/dev/null`, no settings file is read.
+    extension or none. With `/dev/null`, no settings file is read. A pipe is
+    refused, as in `POVINI=<(echo Width=100)`.
 
   - File names in INI files can contain environment variables, as `$NAME` or
     `${NAME}`, on Windows also as `%NAME%`, and start with `~/` for the user's

@@ -374,7 +374,7 @@ namespace vfePlatform
             SETFILE_HIDDEN,     ///< A folder above cannot be searched, so nobody knows whether the file is there.
             SETFILE_UNUSABLE    ///< It is there, but cannot be read.
         };
-        SettingsFileState settings_file_state(const std::string &name, std::string &reason);
+        SettingsFileState settings_file_state(const std::string &name, std::string &reason, bool ini = false);
         bool settings_file_wanted(const std::string &name, bool system_wide, bool &error);
         std::string settings_file_identity(const std::string &name);
 
