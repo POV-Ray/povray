@@ -70,14 +70,25 @@ namespace pov
 
 using std::vector;
 
+/// The objects of a scene, as the BSP tree is built from them.
+///
+/// The bounds of an object can be NaN ("not a number"), for example if it was moved by `pow(-1, 0.5)`. NaN has no place in an order, but the
+/// tree is built from sorted bounds, and with NaN among them other objects ended up in the wrong place and were missed. The tree therefore never
+/// gets to see NaN:
+///   - A bound that is NaN counts as no limit on that side. (A box ignores its sides at NaN, so rays do hit it.)
+///   - An object of which nothing but NaN is known would be in every leaf of the tree, so it is kept out: it is tested as an infinite object is,
+///     or not at all if it is nowhere.
+///   - A transformation with NaN leaves an empty bounding box, with its minimum above its maximum. No ray enters it, so this object is nowhere, too.
+///
 class SceneObjects final : public BSPTree::Objects
 {
     public:
         vector<ObjectPtr> infinite;
-        vector<ObjectPtr> finite;
+        vector<ObjectPtr> finite;   ///< what the tree is built from
+        vector<ObjectPtr> nowhere;  ///< what no ray and no point finds; in the scene's list, they follow the finite objects
         unsigned int numLights;
 
-        SceneObjects(vector<ObjectPtr>& objects)
+        SceneObjects(vector<ObjectPtr>& objects, TraceThreadData *thread)
         {
             numLights = 0;
             for(vector<ObjectPtr>::iterator i(objects.begin()); i != objects.end(); i++)
@@ -88,8 +99,14 @@ class SceneObjects final : public BSPTree::Objects
                     if (((*i)->Type & LIGHT_SOURCE_OBJECT) != 0)
                         numLights++;
                 }
-                else
+                else if((*i)->BBox.isEmpty())
+                    nowhere.push_back(*i);
+                else if(HasLimits(*i))
                     finite.push_back(*i);
+                else if((*i)->Inside(Vector3d(0.0, 0.0, 0.0), thread)) // for all points alike
+                    infinite.push_back(*i);
+                else
+                    nowhere.push_back(*i);
             }
         }
 
@@ -105,12 +122,30 @@ class SceneObjects final : public BSPTree::Objects
 
         virtual float GetMin(unsigned int axis, unsigned int i) const override
         {
-            return finite[i]->BBox.pmin[axis];
+            float limit = finite[i]->BBox.pmin[axis];
+
+            return (POV_ISNAN(limit) ? float(-BOUND_HUGE / 2) : limit);
         }
 
         virtual float GetMax(unsigned int axis, unsigned int i) const override
         {
-            return finite[i]->BBox.pmax[axis];
+            float limit = finite[i]->BBox.pmax[axis];
+
+            return (POV_ISNAN(limit) ? float(BOUND_HUGE / 2) : limit);
+        }
+
+    private:
+
+        /// Whether anything but NaN is known about where an object is.
+        static bool HasLimits(const ObjectBase *object)
+        {
+            for(unsigned int axis = 0; axis < 3; axis++)
+            {
+                if(!POV_ISNAN(object->BBox.pmin[axis]) || !POV_ISNAN(object->BBox.pmax[axis]))
+                    return true;
+            }
+
+            return false;
         }
 };
 
@@ -169,9 +204,9 @@ void BoundingTask::Run()
 {
     if((sceneData->objects.size() < boundingThreshold) || (sceneData->boundingMethod == 0))
     {
-        SceneObjects objects(sceneData->objects);
+        SceneObjects objects(sceneData->objects, GetSceneDataPtr());
         sceneData->boundingMethod = 0;
-        sceneData->numberOfFiniteObjects = objects.finite.size();
+        sceneData->numberOfFiniteObjects = objects.finite.size() + objects.nowhere.size();
         sceneData->numberOfInfiniteObjects = objects.infinite.size() - objects.numLights;
         return;
     }
@@ -181,13 +216,14 @@ void BoundingTask::Run()
         case 2:
         {
             // new BSP tree code
-            SceneObjects objects(sceneData->objects);
+            SceneObjects objects(sceneData->objects, GetSceneDataPtr());
             BSPProgress progress(sceneData->sceneId, sceneData->frontendAddress, *this);
 
             sceneData->objects.clear();
             sceneData->objects.insert(sceneData->objects.end(), objects.finite.begin(), objects.finite.end());
+            sceneData->objects.insert(sceneData->objects.end(), objects.nowhere.begin(), objects.nowhere.end());
             sceneData->objects.insert(sceneData->objects.end(), objects.infinite.begin(), objects.infinite.end());
-            sceneData->numberOfFiniteObjects = objects.finite.size();
+            sceneData->numberOfFiniteObjects = objects.finite.size() + objects.nowhere.size();
             sceneData->numberOfInfiniteObjects = objects.infinite.size() - objects.numLights;
             sceneData->tree = new BSPTree(sceneData->bspMaxDepth, sceneData->bspObjectIsectCost, sceneData->bspBaseAccessCost, sceneData->bspChildAccessCost, sceneData->bspMissChance);
             sceneData->tree->build(progress, objects,

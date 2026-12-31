@@ -956,6 +956,74 @@ BOOST_AUTO_TEST_SUITE( Bounds )
             }
     }
 
+    // changes.txt: "BSP bounding (`+BM2`) no longer misses ordinary objects, or takes very long, if a scene also contains objects whose position or
+    // size is not a number"
+
+    BOOST_AUTO_TEST_CASE( ObjectsThatAreNowhere )
+    {
+        const std::string start = "camera { location <0, 0, -12> look_at 0 angle 40 }\n#default { finish { emission 1 ambient 0 diffuse 0 } }\n"
+                                  "#declare R = seed(7);\n#declare N = pow(-1, 0.95);\nsphere { -4*z, 0.5 pigment { rgb <0.25, 0.5, 0.75> } }\n",
+                          one = "sphere { <rand(R) - 0.5, rand(R) - 0.5, rand(R) - 0.5>*8, 0.1 pigment { rgb <rand(R), rand(R), 1> } }\n";
+        const auto balls = [&](int count, int every, int at, const std::string& what)
+        {
+            return start + "#for (I, 0, " + std::to_string(count - 1) + ") #if (mod(I, " + std::to_string(every) + ") = " + std::to_string(at) + ") " + what + " #end\n" + one + "#end\n";
+        };
+        const auto same = [&](const Picture& picture, const Picture& control)
+        {
+            BOOST_CHECK_EQUAL(picture.Differences(control), 0);
+            BOOST_CHECK_EQUAL(picture.nodes, control.nodes);
+            BOOST_CHECK_EQUAL(picture.most, control.most);
+            BOOST_CHECK_CLOSE(picture.average, control.average, 1e-3);
+            picture.Check(15, 11, Vector3d(0.25, 0.5, 0.75));
+        };
+
+        // many of them, at any place in the list, and of several kinds
+        const int count = 600;
+        const Picture few = Render(balls(count, 2, -1, ""), kBSP);
+        BOOST_CHECK_EQUAL(few.Differences(Render(balls(count, 2, -1, ""), kUnbounded)), 0);
+        for (const char *what : { "sphere { 0, 0.05 translate N }", "sphere { <N, N, N>, 0.05 }", "sphere { 0, N }", "box { <N, N, N>, <N, N, N> }",
+                                  "triangle { <0, 0, 0>, <0, 1, 0>, <1, 0, 0> translate N }", "torus { 1, 0.4 translate N }" })
+            BOOST_TEST_CONTEXT(what)
+            {
+                const std::string scene = balls(count, 2, 0, what);
+                same(Render(scene, kBSP), few);
+                BOOST_CHECK_EQUAL(few.Differences(Render(scene, kUnbounded)), 0);
+                BOOST_CHECK_EQUAL(few.Differences(Render(scene, kSlabs)), 0);
+            }
+
+        // a single one among so many others that several threads sort them, and join what they have sorted
+        const int all = 10000;
+        const Picture many = Render(balls(all, all, -1, ""), kBSP, 4);
+        for (int at : { 0, all / 2, all - 1 })
+            BOOST_TEST_CONTEXT("number " << at)
+                same(Render(balls(all, all, at, "sphere { 0, 0.05 translate N }"), kBSP, 4), many);
+    }
+
+    BOOST_AUTO_TEST_CASE( ObjectsWithoutLimits )
+    {
+        const std::string start = "camera { location <0.3, 0.2, -12> look_at <0.3, 0.2, 0> angle 40 }\n#default { finish { emission 1 ambient 0 diffuse 0 } }\n"
+                                  "#declare R = seed(7);\n#declare N = pow(-1, 0.95);\n#declare P = pigment { rgb <0.25, 0.5, 0.75> }\n"
+                                  "#for (I, 1, 60) sphere { <rand(R) - 0.5, rand(R) - 0.5, rand(R) + 1>*8, 0.3 pigment { rgb <rand(R), rand(R), 1> } } #end\n";
+        const Picture without = Render(start, kBSP);
+        // A box takes no notice of a side that is at NaN, so it can be hit. As far as rays reach it, it has to be found.
+        for (const char *what : { "box { <-1, -1, N>, <1, 1, 1> pigment { P } }", "box { <-1, -1, -1>, <1, 1, N> pigment { P } }", "box { <N, -1, -1>, <1, 1, 1> pigment { P } }",
+                                  "box { <-1, -1, N>, <1, 1, N> pigment { P } }", "box { <N, N, N>, <1, 1, 1> pigment { P } }", "box { <-1, -1, -1>, <N, N, N> pigment { P } }",
+                                  "box { -1, 1 scale <1, 1, N> pigment { P } }" })
+            BOOST_TEST_CONTEXT(what)
+            {
+                const Picture all = Render(start + what, kUnbounded);
+                BOOST_CHECK_GT(all.Differences(without), 30);
+                all.Check(15, 11, Vector3d(0.25, 0.5, 0.75));
+                BOOST_CHECK_EQUAL(all.Differences(Render(start + what, kBSP)), 0);
+            }
+        // Every point is inside this one, so that a ball of the same glass does not bend the light.
+        const std::string glass = " pigment { rgbt 1 } finish { emission 0 } interior { ior 1.5 } }\n", everywhere = "box { <N, N, N>, <N, N, N>" + glass, ball = "sphere { <0.3, 0.2, -5>, 1" + glass;
+        const Picture both = Render(start + everywhere + ball, kUnbounded);
+        BOOST_CHECK_GT(both.Differences(Render(start + ball, kUnbounded)), 30);
+        BOOST_CHECK_EQUAL(both.Differences(without), 0);
+        BOOST_CHECK_EQUAL(both.Differences(Render(start + everywhere + ball, kBSP)), 0);
+    }
+
     BOOST_AUTO_TEST_CASE( HalfSphere )
     {
         // The examples from the message of the commit "Bound an intersection with a transformed plane correctly", and the half sphere
