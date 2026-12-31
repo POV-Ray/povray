@@ -640,6 +640,10 @@ Miscellaneous:
     exit code although the image was rendered. The Unix version showed the
     remark twice.
 
+  - A line of an INI file that is just the name of a scene, such as
+    `scene.pov`, drew the message "Unknown key 'scene.pov'" although the name
+    was used.
+
   - In the parameters of a shell-out, `%%` stood for two percent signs instead
     of one, as documented. A percent sign at the very end of a command made
     POV-Ray read beyond the end of it.
