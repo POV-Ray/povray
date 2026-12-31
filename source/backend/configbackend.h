@@ -77,6 +77,16 @@
     #define POV_USE_DEFAULT_TASK_CLEANUP 1
 #endif
 
+/// @def POV_THREAD_STACK_SIZE
+/// The size in bytes of the stack that the back end's threads have at least.
+///
+/// Rays that are reflected or refracted many times, nested objects and recursive macros need a lot of it. If this is
+/// not defined, the threads have what the system gives them by default. Otherwise POSIX threads are needed.
+///
+#if defined(POV_THREAD_STACK_SIZE)
+    static_assert(POV_THREAD_STACK_SIZE >= 1024 * 1024, "Unreasonably small thread stack size. Proceed at your own risk.");
+#endif
+
 //******************************************************************************
 ///
 /// @name Debug Settings.

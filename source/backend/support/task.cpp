@@ -40,7 +40,15 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <exception>
 #include <stdexcept>
+#include <system_error>
+#include <thread>
+
+// POSIX standard header files
+#if defined(POV_THREAD_STACK_SIZE)
+#include <pthread.h>
+#endif
 
 // Boost header files
 #include <boost/bind.hpp>
@@ -65,6 +73,79 @@ namespace pov
 {
 
 using namespace pov_base;
+
+#if defined(POV_THREAD_STACK_SIZE)
+
+struct Thread::Data final
+{
+    boost::function0<void> function;
+    pthread_t handle;
+    bool joinable;
+};
+
+extern "C"
+{
+    static void* RunThread(void* function) noexcept
+    {
+        (*static_cast<const boost::function0<void>*>(function))();
+        return nullptr;
+    }
+}
+
+Thread::Thread(const boost::function0<void>& function) :
+    mpData(new Data{ function, pthread_t(), false })
+{
+    pthread_attr_t attributes;
+    int error = pthread_attr_init(&attributes);
+    if (error == 0)
+    {
+        // (by default, the stack may well be larger already)
+        std::size_t size;
+        if ((pthread_attr_getstacksize(&attributes, &size) == 0) && (size < POV_THREAD_STACK_SIZE))
+            (void)pthread_attr_setstacksize(&attributes, POV_THREAD_STACK_SIZE);
+        error = pthread_create(&mpData->handle, &attributes, &RunThread, &mpData->function);
+        (void)pthread_attr_destroy(&attributes);
+    }
+    if (error != 0)
+        throw std::system_error(error, std::generic_category(), "Cannot start a thread");
+    mpData->joinable = true;
+}
+
+Thread::~Thread()
+{
+    if (mpData->joinable)
+        std::terminate();
+}
+
+void Thread::join()
+{
+    const int error = pthread_join(mpData->handle, nullptr);
+    if (error != 0)
+        throw std::system_error(error, std::generic_category(), "Cannot wait for a thread");
+    mpData->joinable = false;
+}
+
+#else // POV_THREAD_STACK_SIZE
+
+struct Thread::Data final
+{
+    std::thread thread;
+};
+
+Thread::Thread(const boost::function0<void>& function) :
+    mpData(new Data{ std::thread(function) })
+{}
+
+Thread::~Thread() = default;
+
+void Thread::join()
+{
+    mpData->thread.join();
+}
+
+#endif // POV_THREAD_STACK_SIZE
+
+//******************************************************************************
 
 Task::Task(ThreadData *td, const boost::function1<void, Exception&>& f) :
     taskData(td),
@@ -112,7 +193,7 @@ POV_LONG Task::ConsumedCPUTime() const
 void Task::Start(const boost::function0<void>& completion)
 {
     if ((done == false) && (taskThread == nullptr))
-        taskThread = new std::thread(boost::bind(&Task::TaskThread, this, completion));
+        taskThread = new Thread(boost::bind(&Task::TaskThread, this, completion));
 }
 
 void Task::RequestStop()

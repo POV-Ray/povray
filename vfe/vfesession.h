@@ -53,6 +53,12 @@
 
 #include "frontend/simplefrontend.h"
 
+namespace pov
+{
+  class Thread;
+}
+// end of namespace pov
+
 namespace pov_frontend
 {
   class Display;
@@ -1402,7 +1408,7 @@ namespace vfe
       std::condition_variable m_InitializeEvent;
       std::condition_variable m_ShutdownEvent;
       std::thread *m_WorkerThread;
-      std::thread *m_BackendThread;
+      pov::Thread *m_BackendThread;
       volatile bool m_WorkerThreadExited;
       volatile bool m_BackendThreadExited;
       volatile bool m_WorkerThreadShutdownRequest;

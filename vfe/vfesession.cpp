@@ -71,7 +71,8 @@ vfeSession::vfeSession(int id)
 {
   m_Id = id ;
   m_Frontend = nullptr;
-  m_BackendThread = m_WorkerThread = nullptr;
+  m_BackendThread = nullptr;
+  m_WorkerThread = nullptr;
   m_WorkerThreadShutdownRequest = false;
   m_HadCriticalError = false;
   m_CurrentSessionTemporaryHack = this;

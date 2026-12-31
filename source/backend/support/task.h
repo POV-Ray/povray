@@ -45,7 +45,6 @@
 // C++ standard header files
 #include <memory>
 #include <queue>
-#include <thread>
 
 // Boost header files
 #include <boost/function.hpp>
@@ -63,6 +62,30 @@ namespace pov
 {
 
 using namespace pov_base;
+
+/// A thread of the back end.
+///
+/// This is a `std::thread` that has a stack of at least @ref POV_THREAD_STACK_SIZE bytes. The standard library has no
+/// means of asking for that.
+///
+class Thread final
+{
+    public:
+
+        explicit Thread(const boost::function0<void>& function);
+        ~Thread();
+
+        /// Waits for the thread to end. As with `std::thread`, this must have been done before the object is destroyed.
+        void join();
+
+    private:
+
+        struct Data;
+        std::unique_ptr<Data> mpData;
+
+        Thread(const Thread&) = delete;
+        Thread& operator=(const Thread&) = delete;
+};
 
 class Task
 {
@@ -124,7 +147,7 @@ class Task
         // CPU time spend in task
         POV_LONG cpuTime;
         /// task thread
-        std::thread *taskThread;
+        Thread *taskThread;
         /// POVMS message receiving context
         POVMSContext povmsContext;
 

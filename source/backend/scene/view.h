@@ -567,7 +567,7 @@ class View final
         /// stop request flag
         std::atomic<bool> stopRequsted;
         /// render control thread
-        std::thread *renderControlThread;
+        Thread *renderControlThread;
         /// BSP tree mailbox
         BSPTree::Mailbox mailbox;
 

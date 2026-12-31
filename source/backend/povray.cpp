@@ -41,6 +41,7 @@
 
 // C++ standard header files
 #include <string>
+#include <thread>
 
 // Boost header files
 #include <boost/bind.hpp>
@@ -224,7 +225,7 @@ volatile POVMSContext POV_RenderContext = nullptr;
 volatile POVMSAddress POV_FrontendAddress = POVMSInvalidAddress;
 
 /// Main POV-Ray thread that waits for messages from the frontend
-std::thread *POV_MainThread = nullptr;
+Thread *POV_MainThread = nullptr;
 
 /// Flag to mark main POV-Ray thread for termination
 volatile bool POV_TerminateMainThread = false;
@@ -659,7 +660,7 @@ void MainThreadFunction(const boost::function0<void>& threadExit)
 
 } // namespace
 
-std::thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress *addr)
+Thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress *addr)
 {
     using namespace pov;
 
@@ -672,7 +673,7 @@ std::thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress 
         pov::InitializePatternGenerators();
         pov::Register_Benchmark_Files();
 
-        POV_MainThread = new std::thread(boost::bind(&MainThreadFunction, threadExit));
+        POV_MainThread = new Thread(boost::bind(&MainThreadFunction, threadExit));
 
         // We can't depend on `std::this_thread::yield()` here since it is not
         // guaranteed to give up a time slice.

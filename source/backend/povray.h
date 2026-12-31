@@ -49,7 +49,7 @@
 //  (none at the moment)
 
 // C++ standard header files
-#include <thread>
+//  (none at the moment)
 
 // Boost header files
 #include <boost/function.hpp>
@@ -60,6 +60,11 @@
 // POV-Ray header files (backend module)
 //  (none at the moment)
 
+namespace pov
+{
+class Thread;
+}
+
 /**
  *  This function does essential initialisation that is required before
  *  POV-Ray can be used. It also starts the main render thread that
@@ -67,7 +72,7 @@
  *  @param  addr  If not `nullptr`, backend address on return.
  *  @return       Pointer to the thread resource created.
  */
-std::thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress *addr = nullptr);
+pov::Thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress *addr = nullptr);
 
 /**
  *  This function shuts down the main render thread and after it has

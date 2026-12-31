@@ -879,7 +879,7 @@ void View::StartRender(POVMS_Object& renderOptions)
     shared_ptr<ViewData::BlockIdSet> blockskiplist(new ViewData::BlockIdSet());
 
     if (renderControlThread == nullptr)
-        renderControlThread = new std::thread(boost::bind(&View::RenderControlThread, this));
+        renderControlThread = new Thread(boost::bind(&View::RenderControlThread, this));
 
     viewData.qualityFlags = QualityFlags(clip(renderOptions.TryGetInt(kPOVAttrib_Quality, 9), 0, 9));
 

@@ -42,6 +42,13 @@
 #include <chrono>
 #include <thread>
 
+#if defined(__linux__) || defined(__FreeBSD__)
+#include <pthread.h>
+#endif
+#if defined(__FreeBSD__)
+#include <pthread_np.h>
+#endif
+
 // configbase.h must always be the first POV file included within base *.cpp files
 // (and as that's what we're testing, we should consider ourselves part of it);
 // tests.h must follow suite.
@@ -454,5 +461,47 @@ BOOST_AUTO_TEST_CASE( StoppedWhilePhotonsAreSorted )
     map.buildTree(goesOn);
     BOOST_CHECK_GT(goesOn.calls, 200);
 }
+
+#if defined(POV_THREAD_STACK_SIZE) && (defined(__linux__) || defined(__FreeBSD__))
+
+/// A task that looks how large its stack is.
+class LooksAtItsStack : public pov::Task
+{
+public:
+    LooksAtItsStack(pov_base::ThreadData& data, size_t& s) : Task(&data, [](pov_base::Exception&) {}), size(s) {}
+
+protected:
+    void Run() override
+    {
+        pthread_attr_t attributes;
+#if defined(__FreeBSD__)
+        pthread_attr_init(&attributes);
+        pthread_attr_get_np(pthread_self(), &attributes);
+#else
+        pthread_getattr_np(pthread_self(), &attributes);
+#endif
+        pthread_attr_getstacksize(&attributes, &size);
+        pthread_attr_destroy(&attributes);
+    }
+
+    void Stopped() override {}
+    void Finish() override {}
+
+private:
+    size_t& size;
+};
+
+BOOST_AUTO_TEST_CASE( StackIsLargeEnough )
+{
+    // (On Linux with the usual limits, the stack is large enough by default: run this with `ulimit -s 1024` to see whether we ask for more.)
+    pov_base::ThreadData data;
+    size_t size = 0;
+    LooksAtItsStack task(data, size);
+    task.Start([]() {});
+    task.Stop();
+    BOOST_CHECK_GE(size, size_t(POV_THREAD_STACK_SIZE));
+}
+
+#endif
 
 BOOST_AUTO_TEST_SUITE_END()

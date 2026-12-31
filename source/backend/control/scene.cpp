@@ -105,7 +105,7 @@ void Scene::StartParser(POVMS_Object& parseOptions)
 
     // A scene can only be parsed once
     if (parserControlThread == nullptr)
-        parserControlThread = new std::thread(boost::bind(&Scene::ParserControlThread, this));
+        parserControlThread = new Thread(boost::bind(&Scene::ParserControlThread, this));
     else
         return;
 
