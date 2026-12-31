@@ -38,6 +38,9 @@
 
 #ifndef LIBTIFF_MISSING
 
+// C++ variants of standard C header files
+#include <cstdint>
+
 // Standard C++ header files
 #include <string>
 #include <vector>
@@ -70,7 +73,7 @@ namespace Tiff
 {
 
 /* Do any of the entries in the color map contain values larger than 255? */
-static int checkcmap(int n, const uint16* r, const uint16* g, const uint16* b)
+static int checkcmap(int n, const uint16_t* r, const uint16_t* g, const uint16_t* b)
 {
     while(n-- > 0)
         if((*(r++) >= 256) || (*(g++) >= 256) || (*(b++) >= 256))
@@ -168,14 +171,14 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     long                  LineSize;
     TIFF                  *tif;
     Image                 *image ;
-    uint16                BitsPerSample;
-    uint16                BytesPerSample = 1;
-    uint16                PhotometricInterpretation;
-    uint16                SamplePerPixel;
-    uint16                Orientation;
-    uint16                ExtraSamples;
-    uint16*               ExtraSampleInfo;
-    uint32                RowsPerStrip;
+    uint16_t              BitsPerSample;
+    uint16_t              BytesPerSample = 1;
+    uint16_t              PhotometricInterpretation;
+    uint16_t              SamplePerPixel;
+    uint16_t              Orientation;
+    uint16_t              ExtraSamples;
+    uint16_t*             ExtraSampleInfo;
+    uint32_t              RowsPerStrip;
     unsigned int          width;
     unsigned int          height;
 
@@ -234,7 +237,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     }
 
     // The library also opens files that it can't decode. Which ones those are depends on how it was built.
-    uint16 Compression = COMPRESSION_NONE;
+    uint16_t Compression = COMPRESSION_NONE;
     TIFFGetFieldDefaulted(tif, TIFFTAG_COMPRESSION, &Compression);
     if (!TIFFIsCODECConfigured(Compression))
     {
@@ -257,7 +260,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) && (SamplePerPixel == 1) &&
         ((BitsPerSample == 1) || (BitsPerSample == 2) || (BitsPerSample == 4) || (BitsPerSample == 8)))
     {
-        uint16 *red, *green, *blue;
+        uint16_t *red, *green, *blue;
 
         //load the palette
         int cmap_len = (1 << BitsPerSample);
@@ -338,7 +341,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         }
 
         // Allocate the row buffers for the image
-        boost::scoped_array<uint32> buf (new uint32 [SafeUnsignedProduct<size_t>(width, height)] ()) ;
+        boost::scoped_array<uint32_t> buf (new uint32_t [SafeUnsignedProduct<size_t>(width, height)] ()) ;
 
         Image::ImageDataType imagetype = options.itype;
         if (imagetype == Image::Undefined)
@@ -353,7 +356,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
             TIFFClose(tif);
             throw POV_EXCEPTION(kFileDataErr, "Cannot read data from TIFF file");
         }
-        uint32 abgr, *tbuf = buf.get();
+        uint32_t abgr, *tbuf = buf.get();
         for (int i=height-1;i>=0;i--)
         {
             for (int j=0;j<width;j++)
