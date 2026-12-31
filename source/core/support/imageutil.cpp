@@ -1078,6 +1078,17 @@ static void no_interpolation(const ImageData *image, DBL xcoor, DBL ycoor, RGBFT
 *
 ******************************************************************************/
 
+// The palette index that a blend of indices comes to; -1 for an image without a palette
+// (whose pixels all give -1, but blended that comes out as about -0.99999).
+
+static int BlendedIndex(const ImageData *image, DBL index)
+{
+    if (!image->data->IsIndexed())
+        return -1;
+    // The factors rarely add up to exactly 1. Where all pixels have the same index, a blend slightly below it still means that index.
+    return (int)(index + 1e-6);
+}
+
 // Interpolate color and filter values when mapping
 
 static void Interp(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& colour, int *index, bool premul)
@@ -1117,9 +1128,7 @@ static void Interp(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& co
         temp_index  += Corners_Index[i]                     * Corner_Factors[i];
     }
     colour = RGBFTColour(temp_colour);
-    // A non-indexed image has index -1 at every corner; the blend comes out as about -0.99999, which (int) would turn
-    // into index 0 and make the caller take the image for an indexed one.
-    *index = image->data->IsIndexed() ? (int)temp_index : -1;
+    *index = BlendedIndex(image, temp_index);
 }
 
 
@@ -1192,8 +1201,7 @@ static void InterpolateBicubic(const ImageData *image, DBL xcoor, DBL  ycoor, RG
         }
     }
     colour = RGBFTColour(tempColour);
-    // As in Interp: a non-indexed image must report no index, not a blended -0.99999 truncated to 0.
-    *index = image->data->IsIndexed() ? (int)tempIndex : -1;
+    *index = BlendedIndex(image, tempIndex);
 }
 
 

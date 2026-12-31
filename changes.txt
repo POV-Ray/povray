@@ -957,6 +957,10 @@ Miscellaneous:
 
   - GIF pictures whose colour table is marked as sorted can now be read.
 
+  - A `material_map` with `interpolate 3` or `4` no longer shows specks of the
+    material before the right one if the picture has a palette. The same goes
+    for a `bump_map` or `image_pattern` that uses the palette index.
+
   - Greyscale PNG pictures of up to 8 bits that name a transparent grey level
     can now be read. They used to crash POV-Ray.
 
