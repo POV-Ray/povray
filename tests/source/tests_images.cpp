@@ -1632,6 +1632,19 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( GreyWithAlpha )
+        {
+            // changes.txt: "Greyscale Targa pictures with 16 bits per pixel are now read as 8 bits of grey and 8 of alpha"
+            CheckAll(Image::TGA, {
+                { "8 declared",                 TargaFile(3, 3, 1, 16, 8, Hex("8040 ff00 00ff")), "3x1: 808080:40 ffffff:00 000000" },
+                { "8 declared, packed",         TargaFile(11, 3, 1, 16, 8, Hex("81 8040  00 00ff")), "3x1: 808080:40 808080:40 000000" },
+                { "none declared, some set",    TargaFile(3, 2, 1, 16, 0, Hex("8040 ff00")), "2x1: 808080:40 ffffff:00" },
+                { "none declared, all zero",    TargaFile(3, 2, 1, 16, 0, Hex("8000 ff00")), "2x1: 808080 ffffff" },
+                { "8 bits",                     TargaFile(3, 2, 1, 8, 0, Hex("80 ff")), "2x1: 808080 ffffff" },          // worked before
+                { "8 bits, packed",             TargaFile(11, 2, 1, 8, 0, Hex("81 80")), "2x1: 808080 808080" },         // worked before
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( Packed )
         {
             // 128 + n: the next pixel n + 1 times; n: n + 1 pixels follow
