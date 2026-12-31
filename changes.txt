@@ -1127,6 +1127,10 @@ Miscellaneous:
     with "a parse error" if it was given on the command line. It now draws the
     same message there as in an INI file, and the render goes on.
 
+  - A section name that an INI file does not have, as after a typing error in
+    `quickres.ini[Hgh]`, was ignored, and the render went on with other
+    settings than expected. There is now a message about it.
+
   - In the parameters of a shell-out, `%%` stood for two percent signs instead
     of one, as documented. A percent sign at the very end of a command made
     POV-Ray read beyond the end of it.

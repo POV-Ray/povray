@@ -1134,6 +1134,22 @@ BOOST_AUTO_TEST_SUITE( Options )
             // with one, those lines and the named section apply
             BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[small]").Int(kPOVAttrib_Width), 200);
             BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[LARGE]").Int(kPOVAttrib_Width), 300);
+            for (const char *spec : { "test.ini", "test.ini[small]", "test.ini[LARGE]" })
+                BOOST_CHECK(Parsed::IniFile(content, spec).Messages().empty());
+
+            // a name that no section has: only the lines before the first section apply, and a message says so
+            for (const char *spec : { "test.ini[smal]", "test.ini[]", "test.ini[small ]" })
+            {
+                BOOST_TEST_CONTEXT( "name: " << spec )
+                {
+                    Parsed missing = Parsed::IniFile(content, spec);
+                    BOOST_CHECK(missing.Ok());
+                    BOOST_CHECK_EQUAL(missing.Int(kPOVAttrib_Width), 100);
+                    BOOST_REQUIRE_EQUAL(missing.Messages().size(), 1u);
+                    BOOST_CHECK(missing.Messages()[0].find("There is no section '") == 0);
+                }
+            }
+            BOOST_CHECK_EQUAL(Parsed::IniFile("Width=100\n", "test.ini[x]").Messages().size(), 1u);
         }
 
         // The name of a settings file is taken as it is, and names no section.
