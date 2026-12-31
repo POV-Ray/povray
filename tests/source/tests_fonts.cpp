@@ -325,7 +325,8 @@ private:
                     offsets += Be16(0);
                 }
                 const int count = int(e.glyphs.size() + 1);
-                table = Be16(4) + Be16(16 + 8 * count) + Be16(0) + Be16(2 * count) + Bytes(6, char(0)) + ends + Be16(0xFFFF) + Be16(0) +
+                table = e.glyphs.empty() ? Be16(4) + Be16(16) + Bytes(12, char(0)) :
+                        Be16(4) + Be16(16 + 8 * count) + Be16(0) + Be16(2 * count) + Bytes(6, char(0)) + ends + Be16(0xFFFF) + Be16(0) +
                         starts + Be16(0xFFFF) + deltas + Be16(1) + offsets + Be16(0);
             }
             else                        // format 6: all characters of one range
@@ -727,6 +728,10 @@ BOOST_AUTO_TEST_SUITE( Fonts )
         font.encodings = { unicode, macintosh, microsoft };
         BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), true), "#|#");
         BOOST_CHECK_EQUAL(Draw(font.Make(), Text("I"), false), "###");
+
+        // a table without any entries, as in a damaged font, has nothing for any character
+        font.encodings = { { 3, 1, 4, { } } };
+        BOOST_CHECK_EQUAL(Draw(font.Make(), Text("III")), "###..###..###|#.#..#.#..#.#");
 
         // fonts of symbols have theirs from U+F000 up
         font.encodings = { { 3, 0, 4, { { 0xF000 + 'I', kLast } } } };
