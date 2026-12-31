@@ -870,11 +870,10 @@ BOOST_AUTO_TEST_CASE( ParametricSurface )
     {
         BOOST_TEST_CONTEXT("contained by a " << (ballRadius > 0.0 ? "sphere" : "box"))
         {
-            // It takes a wall within half the length of one of its smallest patches as the one that the ray starts on.
             CheckWalls([ballRadius](World&) { return MakeParametric(ballRadius, kFineAccuracy); },
             {
                 { "in and out through the surface", Vector3d(-1.0, 0.0, 0.3), Vector3d(1.0, 0.0, 0.3) }
-            }, Precision(0.5 * kFineAccuracy));
+            });
         }
     }
 }
@@ -1070,6 +1069,167 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceWithoutGaps )
     BOOST_CHECK_MESSAGE(passed == 0, passed << " of " << rays << " rays do not meet the front of the ball where it is");
     BOOST_CHECK_MESSAGE(tooMany == 0, tooMany << " of " << rays << " rays meet more than two walls");
     BOOST_CHECK_MESSAGE(tooFew == 0, tooFew << " of " << rays << " rays meet less than two walls");
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceNearTheStart )
+{
+    // These surfaces are large for their range of u and v, and so are their smallest patches. A ray that starts closer to a wall than
+    // half the length of a patch must still meet it, but not if it starts on that wall.
+    typedef const std::vector<double> Uv;
+    const int rays = 400;
+    World world;
+    auto part = [](int i, double step) { return std::fmod(step * i, 1.0); };
+    {
+        // A flat sheet. Its patches are 1 unit long.
+        Shape sheet(MakeParametricOf([](Uv& p) { return 1000.0 * p[0]; }, [](Uv& p) { return 1000.0 * p[1]; }, [](Uv&) { return 0.0; },
+                                     Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-1.0), Vector3d(1001.0, 1001.0, 1.0), 0.001, 1000.0));
+        int metAgain = 0;
+        for (double distance : { 0.05, 0.1, 0.2, 0.5, 2.0 })
+        {
+            int missed = 0;
+            for (int i = 0; i < rays; i++)
+            {
+                const double slant = 1.4 * part(i, 0.7548777), around = 2.0 * M_PI * part(i, 0.5698403); // up to 80 degrees
+                const Vector3d direction(std::sin(slant) * std::cos(around), std::sin(slant) * std::sin(around), std::cos(slant));
+                const Vector3d place(std::fmod(253.197 + 618.034 * i, 1000.0), std::fmod(318.324 + 754.8777 * i, 1000.0), 0.0);
+                const double depth = distance / std::cos(slant);
+                const std::vector<double> depths = ReportedDepths(*sheet, place - direction * depth, direction, *world.thread);
+                missed += !(std::fabs(FirstBeyond(SMALL_TOLERANCE, depths) - depth) <= 1e-6);
+                metAgain += (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*sheet, place, direction, *world.thread)) < HUGE_VAL);
+            }
+            BOOST_CHECK_MESSAGE(missed == 0, missed << " of " << rays << " rays that start " << distance << " from a flat sheet miss it");
+        }
+        BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " rays that start on a flat sheet meet it again");
+    }
+    {
+        // Two such sheets, 0.3 apart. The patches are 2 units long.
+        Shape sheets(MakeParametricOf([](Uv& p) { return 1000.0 * std::fabs(2.0 * p[0] - 1.0); }, [](Uv& p) { return 1000.0 * p[1]; },
+                                      [](Uv& p) { return (p[0] < 0.5 ? 0.0 : 0.3); },
+                                      Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-1.0), Vector3d(1001.0, 1001.0, 1.0), 0.001, 2000.0));
+        int notTwo = 0;
+        for (int i = 0; i < rays; i++)
+        {
+            const double slant = 1.2 * part(i, 0.7548777), around = 2.0 * M_PI * part(i, 0.5698403);
+            const Vector3d direction(std::sin(slant) * std::cos(around), std::sin(slant) * std::sin(around), std::cos(slant));
+            Vector3d from = Vector3d(50.0 + 900.0 * part(i, 0.618034), 50.0 + 900.0 * part(i, 0.4142136), 0.0) - direction * 10.0;
+            int walls = 0;
+            for (; walls < 5; walls++)
+            {
+                const double depth = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*sheets, from, direction, *world.thread));
+                if (depth == HUGE_VAL)
+                    break;
+                from += direction * depth;
+            }
+            notTwo += (walls != 2);
+        }
+        BOOST_CHECK_MESSAGE(notTwo == 0, notTwo << " of " << rays << " rays do not meet each of two sheets once");
+    }
+    {
+        // A tube with a radius of 100. Its patches are 20 units long, and up to half a unit off the round surface.
+        const double turn = 2.0 * M_PI;
+        Shape tube(MakeParametricOf([turn](Uv& p) { return 100.0 * std::cos(turn * p[0]); }, [turn](Uv& p) { return 100.0 * std::sin(turn * p[0]); },
+                                    [](Uv& p) { return 200.0 * p[1]; },
+                                    Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-101.0, -101.0, -1.0), Vector3d(101.0, 101.0, 201.0), 0.05, 630.0));
+        int missed = 0, metAgain = 0;
+        for (int i = 0; i < rays; i++)
+        {
+            const double u = turn * part(i, 0.618034), slant = 0.8 * part(i, 0.7548777), angle = 0.005 + 0.045 * part(i, 0.5698403);
+            const Vector3d normal(std::cos(u), std::sin(u), 0.0), around(-std::sin(u), std::cos(u), 0.0), height(0.0, 0.0, 20.0 + 160.0 * part(i, 0.4142136));
+            const Vector3d direction = Vector3d(0.0, 0.0, std::sin(slant)) - normal * std::cos(slant);
+            const double depth = 5.0 / std::cos(slant);
+            const double found = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*tube, normal * 100.0 + height - direction * depth, direction, *world.thread));
+            missed += !(std::fabs(found - depth) <= 1.0);
+
+            // from where the wall has been found, away from it at up to three degrees: the surface is round, so there is nothing to meet
+            const Vector3d start = normal * 100.0 + height - direction * (depth - found);
+            const Vector3d leaving = around * ((i & 1) != 0 ? std::cos(angle) : -std::cos(angle)) + normal * std::sin(angle);
+            metAgain += (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*tube, start, leaving, *world.thread)) < HUGE_VAL);
+        }
+        BOOST_CHECK_MESSAGE(missed == 0, missed << " of " << rays << " rays that start 5 units from a tube miss it");
+        BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " of " << rays << " rays that start on a tube and leave it meet it again");
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceInDegrees )
+{
+    // With u and v in degrees, only the extent of a patch along the ray decides on whether it is small enough, and a ray along an axis gets
+    // the largest ones. So it meets this ball a little below its round surface. The next ray starts there, and has smaller patches in front
+    // of it. They are not another wall.
+    typedef const std::vector<double> Uv;
+    const double degree = M_PI / 180.0;
+    const int rays = 1000;
+    for (double scale : { 1.0, 0.0005 })
+    {
+        // (in the scene it is always the same ball)
+        const double radius = 1.0 / scale;
+        World world;
+        Shape ball(MakeParametricOf([=](Uv& p) { return radius * std::cos(degree * p[0]) * std::cos(degree * p[1]); },
+                                    [=](Uv& p) { return radius * std::sin(degree * p[0]) * std::cos(degree * p[1]); },
+                                    [=](Uv& p) { return radius * std::sin(degree * p[1]); },
+                                    Vector2d(-180.0, -90.0), Vector2d(180.0, 90.0), Vector3d(-1.1 * radius), Vector3d(1.1 * radius), 0.1, 1.4 * degree * radius));
+        TRANSFORM transform;
+        Compute_Scaling_Transform(&transform, Vector3d(scale));
+        Scale_Object(ball.get(), Vector3d(scale), &transform);
+
+        int missed = 0, metAgain = 0;
+        for (int i = 0; i < rays; i++)
+        {
+            const double u = 2.8 * std::fmod(0.4142136 * i, 1.0) - 1.4, v = 2.8 * std::fmod(0.7320508 * i, 1.0) - 1.4; // up to 80 degrees
+            const Vector3d normal(std::cos(u) * std::cos(v), std::sin(u) * std::cos(v), std::sin(v)), axis(-1.0, 0.0, 0.0);
+            const double found = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*ball, normal - axis * 2.0, axis, *world.thread));
+            missed += !(std::fabs(found - 2.0) <= 0.1);
+
+            const Vector3d alongU(-std::sin(u), std::cos(u), 0.0), alongV = cross(normal, alongU);
+            const double slant = 1.3 * std::fmod(0.2360680 * i, 1.0), around = 2.0 * M_PI * std::fmod(0.6457513 * i, 1.0); // up to 75 degrees
+            const Vector3d leaving = normal * std::cos(slant) + (alongU * std::cos(around) + alongV * std::sin(around)) * std::sin(slant);
+            metAgain += (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*ball, normal + axis * (found - 2.0), leaving, *world.thread)) < HUGE_VAL);
+        }
+        BOOST_TEST_CONTEXT("scaled by " << scale)
+        {
+            BOOST_CHECK_MESSAGE(missed == 0, missed << " of " << rays << " rays do not meet the front of the ball where it is");
+            BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " of " << rays << " rays that start on the ball and leave it meet it again");
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceWithFolds )
+{
+    // A sheet that is folded like a fan. Close to an edge a ray may meet the triangles of both faces, but that is one wall.
+    typedef const std::vector<double> Uv;
+    const int folds = 64, rays = 4000;
+    const double width = 1000.0 / folds, patch = 1000.0 / 1024.0;
+    World world;
+    Shape fan(MakeParametricOf([](Uv& p) { return 1000.0 * p[0]; }, [](Uv& p) { return 1000.0 * p[1]; },
+                               [=](Uv& p) { return width * std::fabs(std::remainder(folds * p[0], 2.0)); },
+                               Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-1.0), Vector3d(1001.0, 1001.0, width + 1.0), 0.001, 1000.0));
+    Shape asPart(Copy_Object(fan.get()));
+    asPart->Type |= IS_CHILD_OBJECT;
+
+    int notOnce = 0, notOnceInCSG = 0;
+    for (int i = 0; i < rays; i++)
+    {
+        // The rays are steeper than the faces, and aim at an edge or up to a thirtieth of a patch beside it, half of them where a corner
+        // of the patches is.
+        const int edge = 1 + i % (folds - 1);
+        const double beside = patch * (std::fmod(0.7548777 * i, 1.0) - 0.5) / 15.0;
+        const double along = (i & 1) != 0 ? 100.0 + 800.0 * std::fmod(0.5698403 * i, 1.0) : patch * (100 + i % 800 + (std::fmod(0.5698403 * i, 1.0) - 0.5) / 15.0);
+        const double slant = 0.3 * std::fmod(0.618034 * i, 1.0), around = 2.0 * M_PI * std::fmod(0.4142136 * i, 1.0);
+        const Vector3d direction(std::sin(slant) * std::cos(around), std::sin(slant) * std::sin(around), -std::cos(slant));
+        Vector3d from = Vector3d(width * edge + beside, along, (edge & 1) != 0 ? width : 0.0) - direction * 100.0;
+
+        notOnceInCSG += (ReportedDepths(*asPart, from, direction, *world.thread).size() != 1);
+        int walls = 0;
+        for (; walls < 5; walls++)
+        {
+            const double depth = FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*fan, from, direction, *world.thread));
+            if (depth == HUGE_VAL)
+                break;
+            from += direction * depth;
+        }
+        notOnce += (walls != 1);
+    }
+    BOOST_CHECK_MESSAGE(notOnce == 0, notOnce << " of " << rays << " rays do not meet the sheet once");
+    BOOST_CHECK_MESSAGE(notOnceInCSG == 0, notOnceInCSG << " of " << rays << " rays do not meet the sheet once in a CSG object");
 }
 
 BOOST_AUTO_TEST_CASE( ParametricSurfaceInAFaceOfItsContainer )

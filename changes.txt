@@ -756,6 +756,12 @@ Miscellaneous:
     Pictures of these surfaces change slightly. One that has no area, such as
     a mere line, is no longer visible. It used to look like a thread.
 
+  - A ray that started close to a `parametric` surface could miss it. This
+    happened with surfaces that are large for their range of `u` and `v`: with
+    `function { 1000*u }`, a `u` from 0 to 1, a `max_gradient` of 1000 and the
+    default `accuracy`, the surface could not be seen from closer than about 1
+    unit. Two walls of a surface that are so close together could be lost too.
+
   - A `parametric` with a function that is undefined in a part of the range of
     `u` and `v`, such as `sqrt(1-u*u-v*v)`, no longer appears as a white box.
     There is no surface where one of its functions is undefined.

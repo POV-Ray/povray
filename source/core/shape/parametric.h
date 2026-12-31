@@ -120,6 +120,9 @@ class Parametric : public NonsolidObject
         };
 
         DBL Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, DBL Depth2, DBL Wall, Vector2d& uv, TraceThreadData *Thread) const;
+        bool Starts_On_Triangle(GenericScalarFunctionInstance& fn0, GenericScalarFunctionInstance& fn1, GenericScalarFunctionInstance& fn2,
+                                const Vector2d& low, const Vector2d& high, int along,
+                                const Vector3d& Corner, const Vector3d& Side, const Vector3d& Across, const Vector3d& Way) const;
         void Precomp_Par_Int(int depth, DBL umin, DBL vmin, DBL umax, DBL vmax, GenericScalarFunctionInstance aFn[3]);
         PRECOMP_PAR_DATA *Copy_PrecompParVal();
         void Destroy_PrecompParVal();
