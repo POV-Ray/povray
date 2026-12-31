@@ -964,6 +964,9 @@ Miscellaneous:
   - Compressed Targa pictures whose runs go on in the next row are now read
     correctly.
 
+  - Targa pictures whose rows are stored from right to left are no longer
+    mirrored.
+
   - GIF pictures whose colour table is marked as sorted can now be read.
 
   - A `material_map` with `interpolate 3` or `4` no longer shows specks of the

@@ -1679,6 +1679,22 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( FromTheRight )
+        {
+            // changes.txt: "Targa pictures whose rows are stored from right to left are no longer mirrored."
+            auto fromTheRight = [](Bytes file) { file[17] = char(file[17] | 0x10); return file; };
+            const Bytes palette = Hex("000000 0000ff 00ff00");
+            CheckAll(Image::TGA, {
+                { "24 bits",                    fromTheRight(TargaFile(2, 2, 2, 24, 0, Hex("0000ff 00ff00 ff0000 302010"))), "2x2: 00ff00 ff0000 / 102030 0000ff" },
+                { "24 bits, from the bottom",   fromTheRight(TargaFile(2, 2, 2, 24, 0, Hex("0000ff 00ff00 ff0000 302010"), false)), "2x2: 102030 0000ff / 00ff00 ff0000" },
+                { "32 bits, none declared",     fromTheRight(TargaFile(2, 2, 1, 32, 0, Hex("0000ff00 00ff0000"))), "2x1: 00ff00 ff0000" },
+                { "32 bits, 8 declared",        fromTheRight(TargaFile(2, 2, 1, 32, 8, Hex("0000ff40 00ff00ff"))), "2x1: 00ff00 ff0000:40" },
+                { "palette",                    fromTheRight(TargaFile(1, 3, 1, 8, 0, Hex("02 01 00"), true, 3, 24, palette)), "3x1: 000000 ff0000 00ff00" },
+                { "packed",                     fromTheRight(TargaFile(10, 3, 1, 24, 0, Hex("81 0000ff  00 00ff00"))), "3x1: 00ff00 ff0000 ff0000" },
+                { "palette, packed",            fromTheRight(TargaFile(9, 3, 1, 8, 0, Hex("81 01  00 02"), true, 3, 24, palette)), "3x1: 00ff00 ff0000 ff0000" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( WithoutSpareBits )
         {
             // these worked before
