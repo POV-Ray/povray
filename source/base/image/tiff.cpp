@@ -223,8 +223,12 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     // If TIFFTAG_EXTRASAMPLES information is absent or inconclusive, we presume associated (= premultiplied) alpha.
     // RGB data with unassociated alpha is no exception: we get it by way of `TIFFReadRGBAImage()`, which has multiplied
     // the colour by the alpha already (it does not do so for greyscale data).
+    // The colours of a palette have no alpha, so they can't have been multiplied by it. If they are transparent, that comes
+    // from the scene (`filter` or `transmit`).
     bool premul = true;
-    if ((ExtraSamples > 0) && (ExtraSampleInfo[0] == EXTRASAMPLE_UNASSALPHA) && (PhotometricInterpretation != PHOTOMETRIC_RGB))
+    if (PhotometricInterpretation == PHOTOMETRIC_PALETTE)
+        premul = false;
+    else if ((ExtraSamples > 0) && (ExtraSampleInfo[0] == EXTRASAMPLE_UNASSALPHA) && (PhotometricInterpretation != PHOTOMETRIC_RGB))
         premul = false;
     if (options.premultipliedOverride)
         premul = options.premultiplied;

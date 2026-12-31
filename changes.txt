@@ -896,6 +896,12 @@ Miscellaneous:
   - TIFF pictures with a palette in a compression that cannot be read now give
     an error instead of a picture in one colour.
 
+  - A TIFF picture with a palette is no longer shown too bright if `transmit`
+    or `transmit all` makes it transparent: with a value of 0.5, it was twice
+    as bright. The same goes for other TIFF pictures and for OpenEXR pictures
+    with `transmit all` in scenes for v3.7 and earlier. v3.7 has the same
+    fault.
+
   - POV-Ray for Windows now has version 4.7.2 of the TIFF library, instead of
     3.8.2 from 2006, which could crash or hang on damaged files. TIFF pictures
     with Deflate (ZIP) compression can now be read on Windows, too.
