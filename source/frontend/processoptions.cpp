@@ -734,11 +734,11 @@ size_t ProcessOptions::ConvertUTF16ToUTF8(const UTF16 *char_array, UTF8String& s
     for (len = 0, i = 0; char_array[i] != '\0'; ++i)
     {
         chr = char_array[i];
-        if ((chr >= 0xD800u) && (chr < 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
+        if ((chr >= 0xD800u) && (chr <= 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
         {
             // surrogate pair
             ++i;
-            chr = ((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF);
+            chr = (((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF)) + 0x10000;
         }
         // no need to map lonely surrogates to 0xFFFD here, as it doesn't change the UTF-8 encoding length.
 
@@ -757,13 +757,13 @@ size_t ProcessOptions::ConvertUTF16ToUTF8(const UTF16 *char_array, UTF8String& s
     for (i = 0; char_array[i] != 0; ++i)
     {
         chr = char_array[i];
-        if ((chr >= 0xD800u) && (chr < 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
+        if ((chr >= 0xD800u) && (chr <= 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
         {
             // surrogate pair
             ++i;
-            chr = ((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF);
+            chr = (((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF)) + 0x10000;
         }
-        else if ((chr >= 0xD800u) && (chr < 0xDBFFu))
+        else if ((chr >= 0xD800u) && (chr <= 0xDFFFu))
             // unmatched surrogate; can't represent in well-formed UTF-8.
             chr = 0xFFFDu;
 

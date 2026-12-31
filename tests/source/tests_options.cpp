@@ -473,6 +473,34 @@ BOOST_AUTO_TEST_SUITE( Options )
         BOOST_CHECK_EQUAL(paths.GetListSize(), 2);
     }
 
+    BOOST_AUTO_TEST_CASE( CharactersBeyondFFFF )
+    {
+        // File names are kept in 16-bit units, in which characters from U+10000 on take two. For `Create_Ini`, the names of streams and the library
+        // paths they are converted to UTF-8.
+        typedef pov_base::UCS2String::value_type Unit;
+        const Unit high = 0xD83D, low = 0xDE00;
+        struct { const char *name; std::vector<Unit> given; std::string expected; } table[] = {
+            { "ASCII",                          { 'a', 'b' }, "ab" },
+            { "accents and other scripts",      { 'a', 0xE9, 0x20AC, 0xFFFD }, "a\xC3\xA9\xE2\x82\xAC\xEF\xBF\xBD" },
+            { "half a pair, then a letter",     { high, 'a' }, "\xEF\xBF\xBD" "a" },
+            { "half a pair at the end",         { 'a', high }, "a\xEF\xBF\xBD" },
+            // these came out as other characters, or as bytes that are not UTF-8
+            { "an emoji, U+1F600",              { 'a', high, low, 'b' }, "a\xF0\x9F\x98\x80" "b" },
+            { "the first pair, U+10000",        { 0xD800, 0xDC00 }, "\xF0\x90\x80\x80" },
+            { "the last pair, U+10FFFF",        { 0xDBFF, 0xDFFF }, "\xF4\x8F\xBF\xBF" },
+            { "the last first half, alone",     { 0xDBFF, 'a' }, "\xEF\xBF\xBD" "a" },
+            { "a second half alone",            { low, 'a' }, "\xEF\xBF\xBD" "a" },
+        };
+        for (auto& row : table)
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                row.given.push_back(0);
+                std::string result;
+                ProcessOptions::ConvertUCS2ToUTF8(row.given.data(), result);
+                BOOST_CHECK_EQUAL(result, row.expected);
+            }
+    }
+
     //--------------------------------------------------------------------------
     BOOST_AUTO_TEST_SUITE( CommandLine )
 
