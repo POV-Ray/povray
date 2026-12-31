@@ -575,8 +575,7 @@ bool Parametric::Inside(const Vector3d&, TraceThreadData *Thread) const
 
 void Parametric::Normal(Vector3d& Result, Intersection *Inter, TraceThreadData *Thread) const
 {
-    Vector3d RU, RV;
-    Vector2d uv_vect;
+    Vector3d Along[2]; // from the point to those a little farther on in u and in v
 
     std::array<GenericScalarFunctionInstance,3> aFn = {
         GenericScalarFunctionInstance(Function[0], Thread),
@@ -584,24 +583,24 @@ void Parametric::Normal(Vector3d& Result, Intersection *Inter, TraceThreadData *
         GenericScalarFunctionInstance(Function[2], Thread)
     };
 
-    uv_vect[U] = Inter->Iuv[U];
-    uv_vect[V] = Inter->Iuv[V];
-    RU[X] = RV[X] = -aFn[X].Evaluate(uv_vect);
-    RU[Y] = RV[Y] = -aFn[Y].Evaluate(uv_vect);
-    RU[Z] = RV[Z] = -aFn[Z].Evaluate(uv_vect);
+    const Vector3d Here(aFn[X].Evaluate(Inter->Iuv), aFn[Y].Evaluate(Inter->Iuv), aFn[Z].Evaluate(Inter->Iuv));
 
-    uv_vect[U] += accuracy;
-    RU[X] += aFn[X].Evaluate(uv_vect);
-    RU[Y] += aFn[Y].Evaluate(uv_vect);
-    RU[Z] += aFn[Z].Evaluate(uv_vect);
+    for (int i : { U, V })
+    {
+        Vector2d uv_vect(Inter->Iuv);
+        uv_vect[i] += accuracy;
+        Along[i] = Vector3d(aFn[X].Evaluate(uv_vect), aFn[Y].Evaluate(uv_vect), aFn[Z].Evaluate(uv_vect)) - Here;
 
-    uv_vect[U] = Inter->Iuv[U];
-    uv_vect[V] += accuracy;
-    RV[X] += aFn[X].Evaluate(uv_vect);
-    RV[Y] += aFn[Y].Evaluate(uv_vect);
-    RV[Z] += aFn[Z].Evaluate(uv_vect);
+        // This close to its edge the surface may not go on that far: beyond it, a function such as sqrt(1-u*u) is not a number.
+        // (Any of the three makes the sum one that isn't, either.) Then the other side of the point has to do.
+        if (!IsFinite(Along[i][X] + Along[i][Y] + Along[i][Z]))
+        {
+            uv_vect[i] = Inter->Iuv[i] - accuracy;
+            Along[i] = Here - Vector3d(aFn[X].Evaluate(uv_vect), aFn[Y].Evaluate(uv_vect), aFn[Z].Evaluate(uv_vect));
+        }
+    }
 
-    Result = cross(RU, RV);
+    Result = cross(Along[U], Along[V]);
     if (Trans != nullptr)
         MTransNormal(Result, Result, Trans);
     Result.normalize();
