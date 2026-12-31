@@ -243,7 +243,11 @@ void ViewData::getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &
 bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial)
 {
     std::lock_guard<std::mutex> lock(nextBlockMutex);
-    return DispatchNextBlock(rect, serial);
+    if (!DispatchNextBlock(rect, serial))
+        return false;
+
+    blockBusyList.insert(serial);
+    return true;
 }
 
 std::shared_ptr<ViewData::BlockPart> ViewData::GetNextPart(bool share)
@@ -325,7 +329,8 @@ void ViewData::CompletedPart(const shared_ptr<BlockPart>& part, bool relevant, b
             return;
     }
 
-    CompletedRectangle(block.rect, block.serial, block.pixels, 1, relevant, complete);
+    SendPixels(block.rect, block.serial, block.pixels, 1, relevant, complete);
+    SendProgress(block.rect, 1.0);
 }
 
 bool ViewData::DispatchNextBlock(POVRect& rect, unsigned int& serial)
@@ -357,8 +362,6 @@ bool ViewData::DispatchNextBlock(POVRect& rect, unsigned int& serial)
 
     serial = nextBlock;
     nextBlock++;
-
-    blockBusyList.insert(serial);
 
     return true;
 }
@@ -497,6 +500,14 @@ bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial, BlockInfo*&
 
 void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, const vector<RGBTColour>& pixels, unsigned int size, bool relevant, bool complete, float completion, BlockInfo* blockInfo)
 {
+    SendPixels(rect, serial, pixels, size, relevant, complete);
+
+    // update render progress information
+    CompletedRectangle(rect, serial, completion, blockInfo);
+}
+
+void ViewData::SendPixels(const POVRect& rect, unsigned int serial, const vector<RGBTColour>& pixels, unsigned int size, bool relevant, bool complete)
+{
     if ((realTimeRaytracing == true) && (rtrData->mailbox != nullptr))
     {
         // the display takes finished frames from a mailbox: put the block into the frame in
@@ -575,9 +586,6 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, cons
             throw;
         }
     }
-
-    // update render progress information
-    CompletedRectangle(rect, serial, completion, blockInfo);
 }
 
 void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, const vector<Vector2d>& positions, const vector<RGBTColour>& colors, unsigned int size, bool relevant, bool complete, float completion, BlockInfo* blockInfo)
@@ -668,6 +676,11 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, floa
         blockInfoList[serial] = blockInfo;
     }
 
+    SendProgress(rect, completion);
+}
+
+void ViewData::SendProgress(const POVRect& rect, float completion)
+{
     if (realTimeRaytracing == true)
     {
         // nothing to do
