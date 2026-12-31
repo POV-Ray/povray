@@ -9483,6 +9483,23 @@ bool Parser::PassParameterByReference (const Reference& value, int callingContex
     }
 }
 
+Parser::ValueHold::ValueHold(Parser& p, const Reference& r) :
+    parser(p), reference(r), arrayHold((r.array != nullptr) ? new ArrayHold(p, r.array) : nullptr)
+{
+    parser.Acquire_Entry_Reference(reference.entry);
+}
+
+Parser::ValueHold::~ValueHold()
+{
+    try { parser.Release_Entry_Reference(reference.entry, true); }
+    catch (...) {}
+}
+
+int Parser::ValueHold::Type() const
+{
+    return ((reference.array != nullptr) ? reference.array->ElementType(reference.arrayIndex) : *reference.NumberPtr);
+}
+
 /// Makes a macro parameter that refers to a value of the caller's.
 ///
 /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.

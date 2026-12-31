@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -453,6 +454,24 @@ class Parser : public SceneTask
                 NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
                 context(token.context), isDictionaryElement(token.is_dictionary_elem)
             {}
+        };
+
+        /// Keeps a value from being freed while the rest of a statement is read, as that can contain directives.
+        ///
+        /// If the value is undefined meanwhile, or goes out of scope, it can still be used. If it is replaced, this leads to the new one.
+        class ValueHold final
+        {
+            public:
+                ValueHold(Parser& p, const Reference& r);
+                ~ValueHold();
+                ValueHold(const ValueHold&) = delete;
+                ValueHold& operator=(const ValueHold&) = delete;
+                int Type() const;
+                void* Data() const { return *reference.DataPtr; }
+            private:
+                Parser& parser;
+                const Reference reference;
+                const std::unique_ptr<ArrayHold> arrayHold;
         };
 
         struct POV_PARAM

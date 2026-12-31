@@ -271,6 +271,8 @@ void Parser::Parse_Trace(Vector3d& Res)
     if (Object == nullptr)
         Error ("Object identifier expected.");
 
+    const ValueHold object(*this, Token); // a directive can stand between the arguments
+
     Parse_Comma();
 
     Parse_Vector(ray.Origin);
@@ -279,6 +281,9 @@ void Parser::Parse_Trace(Vector3d& Res)
     ray.Direction.normalize();
 
     Parse_Comma();
+
+    if ((object.Type() != OBJECT_ID_TOKEN) || (object.Data() != Object))
+        Error("Cannot trace the object: it was undefined or replaced while the other arguments were being read.");
 
     if ( Find_Intersection( &intersect, Object, ray, GetParserDataPtr()) )
     {
@@ -358,9 +363,14 @@ int Parser::Parse_Inside()
     if((Object->Type & PATCH_OBJECT) == PATCH_OBJECT)
         Error ("Solid object identifier expected.");
 
+    const ValueHold object(*this, Token); // a directive can stand between the arguments
+
     Parse_Comma();
 
     Parse_Vector(Local_Vector);
+
+    if ((object.Type() != OBJECT_ID_TOKEN) || (object.Data() != Object))
+        Error("Cannot test the object: it was undefined or replaced while the other argument was being read.");
 
     if (Inside_Object(Local_Vector, Object, GetParserDataPtr()))
         Result = 1;
@@ -1111,15 +1121,18 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                     Parse_Paren_Begin();
                     GET(ARRAY_ID_TOKEN)
                     a = reinterpret_cast<POV_ARRAY *>(*(Token.DataPtr));
-                    Parse_Comma();
-                    i = (int)Parse_Float()-1;
-                    if ((i < 0) || (i > a->maxDim))
                     {
-                        Warning("Querying size of dimension %d in %d-dimensional array.", i + 1, a->maxDim + 1);
-                        Val = 0.0;
+                        const ArrayHold arrayHold(*this, a); // a directive can stand between the arguments
+                        Parse_Comma();
+                        i = (int)Parse_Float()-1;
+                        if ((i < 0) || (i > a->maxDim))
+                        {
+                            Warning("Querying size of dimension %d in %d-dimensional array.", i + 1, a->maxDim + 1);
+                            Val = 0.0;
+                        }
+                        else
+                            Val = a->Sizes[i];
                     }
-                    else
-                        Val = a->Sizes[i];
                     Parse_Paren_End();
                     break;
 

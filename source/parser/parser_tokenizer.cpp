@@ -4902,14 +4902,29 @@ int Parser::Parse_For_Param (char** IdentifierPtr, DBL* EndPtr, DBL* StepPtr)
     // (A parameter of a macro can stand for an element of an array.)
     const LValue variable = { Token.NumberPtr, Token.DataPtr, Previous, nullptr, ((Temp_Entry == nullptr) ? Token.array : nullptr), Token.arrayIndex, true, false };
     Assign_LValue(variable, FLOAT_ID_TOKEN, reinterpret_cast<void *>(Create_Float()));
-    DBL* CurrentPtr = (reinterpret_cast<DBL *>(*Token.DataPtr));
+
+    // A directive between the arguments can undefine the variable, or give it another value.
+    Reference reference(Token);
+    if (Temp_Entry != nullptr)
+    {
+        reference.entry = Temp_Entry;
+        reference.array = nullptr;
+    }
+    const ValueHold loopVariable(*this, reference);
+    const auto current = [&]() -> DBL&
+    {
+        if ((loopVariable.Type() != FLOAT_ID_TOKEN) || (loopVariable.Data() == nullptr))
+            Error("#for loop variable must remain defined and numerical during loop.");
+        return *reinterpret_cast<DBL *>(loopVariable.Data());
+    };
 
     size_t len = strlen(Token.Token_String)+1;
     *IdentifierPtr = reinterpret_cast<char *>(POV_MALLOC(len, "loop identifier"));
     memcpy(*IdentifierPtr, Token.Token_String, len);
 
     Parse_Comma();
-    *CurrentPtr = Parse_Float();
+    const DBL start = Parse_Float();
+    current() = start;
     Parse_Comma();
     *EndPtr = Parse_Float();
     Parse_Comma();
@@ -4920,8 +4935,8 @@ int Parser::Parse_For_Param (char** IdentifierPtr, DBL* EndPtr, DBL* StepPtr)
 
     Parse_Paren_End();
 
-    return ((*StepPtr > 0) && (*CurrentPtr < *EndPtr + EPSILON)) ||
-           ((*StepPtr < 0) && (*CurrentPtr > *EndPtr - EPSILON));
+    return ((*StepPtr > 0) && (current() < *EndPtr + EPSILON)) ||
+           ((*StepPtr < 0) && (current() > *EndPtr - EPSILON));
 }
 
 /*****************************************************************************
