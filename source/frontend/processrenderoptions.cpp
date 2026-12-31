@@ -517,7 +517,20 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                             while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
                                 text.pop_back();
                             if (text.length() > 64)
-                                text.resize(64);
+                            {
+                                // Unusually long. The back-end takes the value from this text, so a number at the
+                                // beginning must stay whole, and some of what follows it must be left as well, or
+                                // there is nothing to warn about. (The blank keeps a rest such as `e5` from being
+                                // read as part of the number.)
+                                if (end - start > 32)
+                                {
+                                    char buffer[32];
+                                    std::snprintf(buffer, sizeof(buffer), "%.17g ", value);
+                                    text = buffer + text.substr(rest - start);
+                                }
+                                if (text.length() > 64)
+                                    text.resize(64);
+                            }
                             if (!text.empty())
                                 err = POVMSUtil_SetString(&decobj, kPOVAttrib_ValueText, text.c_str());
                         }
