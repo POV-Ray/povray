@@ -816,6 +816,11 @@ Miscellaneous:
   - Radiance HDR pictures whose pixels begin with a byte of 13 can now be
     read. POV-Ray used to take this byte for the end of the line before it.
 
+  - #408 ("[BUILD][UNIX] Check compatibility with current OpenEXR versions"):
+    version 3 of the OpenEXR library can now be used. Without this, a system
+    that only has this version got a POV-Ray that cannot read or write OpenEXR
+    files.
+
   - OpenEXR pictures that begin above row 0 can now be read. They crashed the
     64-bit versions of POV-Ray.
 
