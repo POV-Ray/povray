@@ -100,7 +100,7 @@ void Parser::Initialize_Tokenizer()
     rfile = Locate_File(sceneData->inputFile.c_str(),POV_File_Text_POV,actualFileName,true);
     if (rfile != nullptr)
     {
-        Input_File->In_File = new IBufferedTextStream(sceneData->inputFile.c_str(), rfile);
+        Input_File->In_File = new IBufferedTextStream(actualFileName.c_str(), rfile); // (macros that are not kept in memory are read again by this name)
         sceneData->inputFile = actualFileName;
     }
 

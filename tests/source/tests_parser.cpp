@@ -929,6 +929,21 @@ BOOST_AUTO_TEST_SUITE( Parser )
             CheckError("#macro M() #local T = #end M() " + t, "went out of scope");
             CheckError("#declare T = " + t + "#declare T = texture { pigment { rgb 1 } #undef T }", "went out of scope");
         }
+
+        BOOST_AUTO_TEST_CASE( LargeMacro )
+        {
+            // A macro that is too large to be kept in memory is read again from its file. That has to work, too, if the scene was named without
+            // its extension, and if there is an include file of the same name.
+            const std::string big = "#macro Big() 7 " + std::string(70000, ' ') + "#end\n#macro Small() Big() #end\n";
+            const Files files = { { "scene.inc", "#error \"the wrong file\"\n" + std::string(80000, ' ') } };
+            for (const char *name : { "scene.pov", "scene" })
+                BOOST_TEST_CONTEXT(name)
+                {
+                    const Outcome outcome = Parse(kVersion + kPrint + big + "#declare A = Small(); N(A)" + kObject, files, nullptr, nullptr, name);
+                    BOOST_CHECK_EQUAL(outcome.error, "");
+                    BOOST_CHECK_EQUAL(outcome.debug, "7 \n");
+                }
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

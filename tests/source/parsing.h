@@ -73,9 +73,10 @@ extern const std::string kVersion, kObject;
 /// @param  files   Files for it.
 /// @param  then    Gets the scene, once it has been parsed, and the context that all its messages go to.
 /// @param  more    Sets further options for the parser and the bounding.
+/// @param  name    The name that is given for the scene. Its file is `scene.pov`.
 ///
 Outcome Parse(const std::string& scene, Files files = Files(), const std::function<void(pov::Scene&, void *)>& then = nullptr,
-              const std::function<void(POVMS_Object&)>& more = nullptr);
+              const std::function<void(POVMS_Object&)>& more = nullptr, const std::string& name = "scene.pov");
 
 /// What a scene prints with `#debug`, or `error: ` and the message.
 std::string Debug(const std::string& statements, const Files& files = Files(), const std::string& version = kVersion);
