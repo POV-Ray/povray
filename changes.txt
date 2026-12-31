@@ -1363,6 +1363,12 @@ Miscellaneous:
   - An `ovus` no longer gets holes and a ragged surface if it is seen from
     about 1000 times its size or more, as it did in v3.7 as well.
 
+  - Parts of an object are no longer missing if a `disc`, or a `union` or
+    `merge` that contains a `disc` or an inverted object, is intersected with
+    it or used in its `clipped_by` or `bounded_by`. Of a ball cut in half by a
+    `disc`, for example, most was missing. v3.7 has the same fault. The part
+    for intersections was contributed by Matt Lawless.
+
   - Objects with `subsurface` light transport no longer lose a part of their
     light at surfaces that lie in a side of their bounding box, for example at
     the top of a `difference` or `prism`. They were up to a few percent too

@@ -8376,7 +8376,7 @@ ObjectPtr Parser::Parse_Object_Mods (ObjectPtr Object)
 
         for(vector<ObjectPtr>::iterator Sib = Object->Bound.begin(); Sib != Object->Bound.end(); Sib++)
         {
-            if(!Test_Flag((*Sib), INVERTED_FLAG))
+            if(!Inside_Exceeds_BBox(*Sib, false))
             {
                 Min[X] = max(Min[X], (DBL)((*Sib)->BBox.pmin[X]));
                 Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.pmin[Y]));
@@ -8416,7 +8416,7 @@ ObjectPtr Parser::Parse_Object_Mods (ObjectPtr Object)
 
         for(vector<ObjectPtr>::iterator Sib = Object->Clip.begin(); Sib != Object->Clip.end(); Sib++)
         {
-            if(!Test_Flag((*Sib), INVERTED_FLAG))
+            if(!Inside_Exceeds_BBox(*Sib, false))
             {
                 Min[X] = max(Min[X], (DBL)((*Sib)->BBox.pmin[X]));
                 Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.pmin[Y]));

@@ -43,6 +43,7 @@
 #include "core/math/polynomialsolver.h"
 #include "core/render/ray.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/csg.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -1504,10 +1505,10 @@ void Poly::Compute_BBox()
 {
     Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2, BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);
 
-    // An inverted clip object limits nothing (it cuts a hole), so its bounding box must not be used.
+    // An inverted clip object limits nothing (it cuts a hole), so its bounding box must not be used. The same goes for some others.
     for (const ObjectPtr& clip : Clip)
     {
-        if (!Test_Flag(clip, INVERTED_FLAG))
+        if (!Inside_Exceeds_BBox(clip, false))
         {
             BBox = clip->BBox; // FIXME - only considers one clip object [trf]
             break;

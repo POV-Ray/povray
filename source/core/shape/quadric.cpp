@@ -43,6 +43,7 @@
 #include "core/render/ray.h"
 #include "core/shape/plane.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/csg.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -766,7 +767,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
         for(vector<ObjectPtr>::iterator it = Clip.begin(); it != Clip.end(); it++)
         {
             ObjectPtr p = *it;
-            if (Test_Flag(p, INVERTED_FLAG) == false)
+            if (!Inside_Exceeds_BBox(p, false))
             {
                 if (dynamic_cast<Plane *> (p) != nullptr)
                     Compute_Plane_Min_Max(dynamic_cast<Plane *> (p), TmpMin, TmpMax);
