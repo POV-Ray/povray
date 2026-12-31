@@ -1307,6 +1307,20 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             BOOST_CHECK_EQUAL(r, 1.0f);
         }
 
+        BOOST_AUTO_TEST_CASE( UnknownCompression )
+        {
+            // changes.txt: "TIFF pictures with a palette in a compression that cannot be read now give an error instead of a
+            // picture in one colour."
+            const Indices rows = { "0123", "3210" };
+            for (unsigned bits : { 2u, 4u, 8u })
+                BOOST_TEST_CONTEXT(bits << " bits")
+                    BOOST_CHECK_EQUAL(Read(Image::TIFF, PaletteTiff(rows, bits, kFour, false, 0, 65000).Make({ PackRows(rows, bits, 1) }, 2)), "error");
+            TiffFile rgb;
+            rgb.Tag(256, TiffFile::kShort, { 2 }).Tag(257, TiffFile::kShort, { 1 }).Tag(258, TiffFile::kShort, { 8, 8, 8 })
+               .Tag(259, TiffFile::kShort, { 65000 }).Tag(262, TiffFile::kShort, { 2 }).Tag(277, TiffFile::kShort, { 3 });
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, rgb.Make({ Hex("ff0000 00ff00") }, 1)), "error");
+        }
+
         BOOST_AUTO_TEST_CASE( BitsNotGiven )
         {
             // TIFF 6.0: BitsPerSample is 1 if it is not given

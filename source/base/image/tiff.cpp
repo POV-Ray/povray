@@ -233,6 +233,15 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         options.warnings.push_back ("Warning: reading 16 bits/sample TIFF file; components crunched to 8");
     }
 
+    // The library also opens files that it can't decode. Which ones those are depends on how it was built.
+    uint16 Compression = COMPRESSION_NONE;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_COMPRESSION, &Compression);
+    if (!TIFFIsCODECConfigured(Compression))
+    {
+        TIFFClose(tif);
+        throw POV_EXCEPTION(kFileDataErr, "Unsupported kind of TIFF file: its compression method is not supported");
+    }
+
     LineSize = TIFFScanlineSize(tif);
 
     // Whether the first row is the bottom one, and the first pixel of a row the rightmost one. This is for the images that we
