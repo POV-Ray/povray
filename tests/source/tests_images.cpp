@@ -1663,6 +1663,22 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( RunsOverRows )
+        {
+            // changes.txt: "Compressed Targa pictures whose runs go on in the next row are now read correctly."
+            // (Version 2.0 of the format says that a run should not do that, but files made before may have such runs.)
+            const Bytes palette = Hex("000000 0000ff 00ff00");
+            CheckAll(Image::TGA, {
+                { "24 bits",                    TargaFile(10, 3, 2, 24, 0, Hex("84 0000ff  00 00ff00")), "3x2: ff0000 ff0000 ff0000 / ff0000 ff0000 00ff00" },
+                { "24 bits, from the bottom",   TargaFile(10, 3, 2, 24, 0, Hex("84 0000ff  00 00ff00"), false), "3x2: ff0000 ff0000 00ff00 / ff0000 ff0000 ff0000" },
+                { "32 bits, none declared",     TargaFile(10, 2, 2, 32, 0, Hex("82 0000ff00  00 00ff0000")), "2x2: ff0000 ff0000 / ff0000 00ff00" },
+                { "three rows",                 TargaFile(10, 1, 3, 24, 0, Hex("82 0000ff")), "1x3: ff0000 / ff0000 / ff0000" },
+                { "palette",                    TargaFile(9, 3, 2, 8, 0, Hex("84 01  00 02"), true, 3, 24, palette), "3x2: ff0000 ff0000 ff0000 / ff0000 ff0000 00ff00" },
+                { "a run that is longer than the picture", TargaFile(10, 2, 1, 24, 0, Hex("ff 0000ff")), "2x1: ff0000 ff0000" },
+                { "the same with a palette",    TargaFile(9, 2, 1, 8, 0, Hex("ff 01"), true, 3, 24, palette), "2x1: ff0000 ff0000" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( WithoutSpareBits )
         {
             // these worked before
