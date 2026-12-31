@@ -772,6 +772,11 @@ Miscellaneous:
     whatever followed the table, so such objects rendered wrongly or not at
     all, differently on different platforms.
 
+  - A negative exponent in a `polynomial` term, e.g. `xyz(-1,1,0)`, wrote
+    outside the object's coefficients. An exponent that is negative or greater
+    than the order is now a parse error. One that is not an integer is still
+    rounded down, now with a warning.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

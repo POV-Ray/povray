@@ -151,14 +151,17 @@ bool Poly::Set_Coeff(const unsigned int x, const unsigned int y, const unsigned 
 {
     int a,b,c;
     unsigned int pos;
-    a=Order-x;
-    b=Order-x-y;
-    c=Order-x-y-z;
-    /* a bit overprotective */
-    if ((x+y+z>Order)||(a<0)||(b<0)||(c<0))
+    const unsigned int order = (unsigned int)Order;
+    /* each exponent is tested on its own before the sum is formed,
+     * so that a huge one cannot make the sum wrap around
+     */
+    if ((x>order)||(y>order)||(z>order)||(x+y+z>order))
     {
         return false;
     }
+    a=Order-(int)x;
+    b=Order-(int)x-(int)y;
+    c=Order-(int)x-(int)y-(int)z;
     /* pos = binomials[a+2][3]+binomials[b+1][2]+binomials[c][1];
      * rewritten to stay in bound (max is "Order", not Order+2)
      */

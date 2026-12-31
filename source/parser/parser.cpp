@@ -5282,7 +5282,7 @@ ObjectPtr Parser::Parse_Poly (int order)
 ObjectPtr Parser::Parse_Polynom ()
 {
     Poly *Object;
-    unsigned int x,y,z;
+    unsigned int exponent[3];
     int order;
     DBL value;
 
@@ -5303,15 +5303,26 @@ ObjectPtr Parser::Parse_Polynom ()
     EXPECT
         CASE (XYZ_TOKEN)
             Parse_Paren_Begin();
-            x = (unsigned int)Parse_Float();
-            Parse_Comma();
-            y = (unsigned int)Parse_Float();
-            Parse_Comma();
-            z = (unsigned int)Parse_Float();
+            for (int i = 0; i < 3; i++)
+            {
+                if (i > 0)
+                    Parse_Comma();
+                DBL rawValue = Parse_Float();
+                // the range test comes first, so that the conversion to an integer below is defined
+                if (!((rawValue > -EPSILON) && (rawValue < order + 1)))
+                {
+                    Error("Exponent of polynom is out of range: %g is not from 0 to %d.", rawValue, order);
+                }
+                exponent[i] = int(rawValue);
+                if (rawValue - exponent[i] >= EPSILON)
+                {
+                    Warning("Exponent of polynom: Expected integer; rounding down fractional value %lf to %u.", rawValue, exponent[i]);
+                }
+            }
             Parse_Paren_End();
             GET (COLON_TOKEN);
             value = Parse_Float();
-            if (!Object->Set_Coeff(x,y,z,value))
+            if (!Object->Set_Coeff(exponent[0],exponent[1],exponent[2],value))
             {
                 Error("Coefficient of polynom is out of range.");
             }
