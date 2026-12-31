@@ -1054,6 +1054,40 @@ BOOST_AUTO_TEST_SUITE( Bounds )
         BOOST_CHECK_EQUAL(both.Differences(Render(start + everywhere + ball, kBSP)), 0);
     }
 
+    // changes.txt: "With BSP bounding (`+BM2`), light is no longer bent wrongly if the camera is inside an object that is itself inside a plane"
+
+    BOOST_AUTO_TEST_CASE( CameraInABallUnderWater )
+    {
+        const double glass = 1.5, water = 1.33;
+        const Vector3d eye(0.0, -5.0, 0.0), center(0.1, -5.0, 0.4);
+        const std::string clear = " pigment { rgbt 1 } finish { reflection 0 } interior { ior ",
+                          sea = "plane { y, 0" + clear + "1.33 } }\n", ball = "sphere { <0.1, -5, 0.4>, 1" + clear + "1.5 } }\n",
+                          // a wall whose colour tells the place on it
+                          rest = "camera { location <0, -5, 0> direction z right 4/3*x up y }\n"
+                                 "plane { -z, -20 pigment { average pigment_map { [1 gradient x color_map { [0 rgb 0] [1 rgb <2, 0, 0>] } scale 200 translate -100*x]\n"
+                                 "[1 gradient y color_map { [0 rgb 0] [1 rgb <0, 2, 0>] } scale 200 translate -100*y] } } finish { emission 1 ambient 0 diffuse 0 } }\n";
+        const auto bend = [](const Vector3d& direction, const Vector3d& normal, double ratio) // Snell's law; the normal points against the light
+        {
+            const double c = -dot(direction, normal);
+            return ratio * direction + (ratio * c - std::sqrt(1.0 - ratio * ratio * (1.0 - c * c))) * normal;
+        };
+        for (const std::string& scene : { sea + ball + rest, ball + sea + rest })
+            for (Method method : { kSlabs, kBSP })
+                BOOST_TEST_CONTEXT("method " << int(method) << ", " << scene.substr(0, scene.find(' ')) << " first")
+                {
+                    const Picture picture = Render(scene, method);
+                    for (int y = 6; y < Picture::kHeight; y += 4)
+                        for (int x = 1; x < Picture::kWidth; x += 5)
+                        {
+                            const Vector3d direction = Vector3d(4.0 / 3.0 * ((x + 0.5) / Picture::kWidth - 0.5), 0.5 - (y + 0.5) / Picture::kHeight, 1.0).normalized();
+                            const double b = dot(center - eye, direction), out = b + std::sqrt(1.0 - (center - eye).lengthSqr() + b * b);
+                            const Vector3d place = eye + out * direction, onward = bend(direction, center - place, glass / water),
+                                           wall = place + ((20.0 - place[Z]) / onward[Z]) * onward;
+                            picture.Check(x, y, Vector3d((wall[X] + 100.0) / 200.0, (wall[Y] + 100.0) / 200.0, 0.0));
+                        }
+                }
+    }
+
     BOOST_AUTO_TEST_CASE( HalfSphere )
     {
         // The examples from the message of the commit "Bound an intersection with a transformed plane correctly", and the half sphere
