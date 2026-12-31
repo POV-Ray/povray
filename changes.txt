@@ -1134,6 +1134,10 @@ Miscellaneous:
     `%w` and `%h` were 0 if no image size was given; they are now 160 and 120,
     the size that is rendered in this case.
 
+  - Windows: a file on another computer can now be named with forward slashes
+    too, as in `//server/share/scene.pov`. This was taken for a path on the
+    current drive.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault
