@@ -493,6 +493,12 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(Written("Declare='A=\"a'\n"), "Declare='A=\"a\"'\n");
             BOOST_CHECK_EQUAL(Written("Declare='A=\"'\n"), "Declare='A=\"\"'\n");
             BOOST_CHECK_EQUAL(Written("Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n"), "Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n");
+            // what is left of `Declare='NAME="text"'` when a shell has taken the outer quotes away; the message says what to write there
+            Parsed stripped("Declare=NAME=\"text\"");
+            BOOST_CHECK(!stripped.Ok());
+            BOOST_REQUIRE(!stripped.Messages().empty());
+            BOOST_CHECK(stripped.Messages()[0].find("\"Declare='NAME=\\\"text\\\"'\"") != std::string::npos);
+            BOOST_CHECK(Parsed("Declare='NAME=\"text\"'").Ok()); // (which a shell passes on in this form)
             for (size_t length : { 499, 500, 501, 1000, 5000 })
             {
                 const std::string line = "Declare='Long=\"" + std::string(length, 'x') + "\"'\n";
