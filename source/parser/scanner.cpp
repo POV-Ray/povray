@@ -527,6 +527,8 @@ static inline bool IsASCIIWhitespace(Scanner::Character c)
 {
     return ((c == 0x09) ||  // ASCII HT ("Tab")
             (c == 0x0A) ||  // ASCII LF ("New Line")
+            (c == 0x0B) ||  // ASCII VT ("Vertical Tab")
+            (c == 0x0C) ||  // ASCII FF ("Form Feed")
             (c == 0x0D) ||  // ASCII CR ("Carriage Return")
             (c == 0x1A) ||  // DOS EOF character
             (c == 0x20));   // ASCII SP ("Space")
@@ -1356,6 +1358,23 @@ bool Scanner::AdvanceCharacter(UTF8String* pLexemeText)
     if (IsNextCharacterASCII())
     {
         return AdvanceASCII(pLexemeText);
+    }
+    else if (pLexemeText == nullptr)
+    {
+        // This is only skipped, such as a comment, so it does no harm if it is not encoded like the rest of the file.
+        const auto start = mCurrentPosition.offset;
+        try
+        {
+            mpCharacterEncoding->DecodeCharacter(*this, pLexemeText);
+        }
+        catch (const InvalidEncodingException&)
+        {
+            // (The octets that were found to be all right have been skipped already.)
+            if (mCurrentPosition.offset == start)
+                (void)AdvanceOctet();
+        }
+        ++mCurrentPosition.column;
+        return !mSource.IsExhausted();
     }
     else
     {

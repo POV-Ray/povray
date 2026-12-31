@@ -356,6 +356,31 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 }
             BOOST_CHECK_EQUAL(Debug(kPrint + "#declare A = spline { cubic_spline 0, 0, 1, 1, 2, 8, 3, 27 } #declare B = spline { A linear_spline } F(B(1.5).x)"), "4.50");
         }
+
+        BOOST_AUTO_TEST_CASE( Encodings )
+        {
+            // What stands in a comment, or in a part that is skipped, is no text of the scene, so its encoding does not matter.
+            const std::string print = "#debug \"ok\"";
+            CheckAll({
+                // these worked before
+                { "// caf\xE9\n" + print, "ok" },
+                { "// caf\xC3\xA9\n/* \xE2\x82\xAC */ " + print, "ok" },
+                { "// caf\xE9\n// caf\xC3\xA9\n" + print, "ok" },
+                // these ended with an error
+                { "// \x81 \x8D \x8F \x90 \x9D\n" + print, "ok" },
+                { "/* \x83\x65\x83\x58\x83\x67 \x81\x40 */ " + print, "ok" },
+                { "#if (0) \x81 \x8D #end " + print, "ok" },
+                { "#if (0) // \x81\n #end " + print, "ok" },
+                { "#macro Unused() // \x81\n #end " + print, "ok" },
+                { "// caf\xC3\xA9\n// caf\xE9\n" + print, "ok" },
+                { "// \xC3\n// \xE2\x82\n/* \xF0\x9F */ " + print, "ok" },
+                { "/* \xC3*/ " + print, "ok" },
+                // characters that count as blanks
+                { "#declare\fA\v=\f5;\v#debug\fstr(A, 0, 0)", "5" },
+            });
+            CheckError("\x81", "Invalid byte sequence");
+            CheckError("// caf\xC3\xA9\n#debug \"caf\xE9\"", "Invalid byte sequence");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
     BOOST_AUTO_TEST_SUITE( Read )

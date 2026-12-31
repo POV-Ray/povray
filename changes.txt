@@ -1251,6 +1251,11 @@ Miscellaneous:
   - A spline that is made from another one without saying of which kind, as in
     `spline { S }`, is of the same kind again. It became a linear spline.
 
+  - What stands in a comment, or in a part of the scene that is skipped, can
+    now have any encoding. A few characters of Windows-1252, or a mixture of
+    UTF-8 and other encodings, ended the parsing with an error. Form feeds and
+    vertical tabs count as blanks again, as in v3.7.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
