@@ -1211,6 +1211,11 @@ Miscellaneous:
     Exactly in the center it shot five, whatever the number, and near it hardly
     more, so the surroundings stayed dark. v3.7 has the same fault.
 
+  - With BSP bounding (`+BM2`), an object that stands exactly on a plane now
+    looks the same as with the default method. The plane was not seen through a
+    transparent object standing on it, and light from below came through the
+    plane there.
+
   - Parts of an object are no longer missing if a `disc`, or a `union` or
     `merge` that contains a `disc` or an inverted object, is intersected with
     it or used in its `clipped_by` or `bounded_by`. Of a ball cut in half by a
