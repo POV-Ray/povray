@@ -1191,6 +1191,30 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                                           Expected(expected[orientation == 0 ? 0 : orientation - 1], kFour));
         }
 
+        BOOST_AUTO_TEST_CASE( PaletteIndices )
+        {
+            // `use_index`, `material_map` and settings for single colours need the numbers, not only the colours.
+            const Indices rows = { "0123012301", "3210321032", "1111000022" };
+            for (unsigned bits : { 1u, 2u, 4u, 8u })
+                BOOST_TEST_CONTEXT(bits << " bits")
+                {
+                    Indices kept = rows;
+                    for (std::string& row : kept)
+                        for (char& c : row)
+                            c = char('0' + Index(c) % (1u << bits));
+                    const Bytes file = PaletteTiff(kept, bits, kFour).Make({ PackRow(kept[0], bits, 1) + PackRow(kept[1], bits, 1), PackRow(kept[2], bits, 1) }, 2);
+                    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+                    std::copy(file.begin(), file.end(), data.get());
+                    pov_base::IMemStream stream(data.get(), file.size(), "test");
+                    std::unique_ptr<Image> image(Image::Read(Image::TIFF, &stream));
+                    BOOST_REQUIRE(image != nullptr);
+                    BOOST_REQUIRE(image->IsIndexed());
+                    for (unsigned y = 0; y < 3; ++y)
+                        for (unsigned x = 0; x < 10; ++x)
+                            BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(x, y)), Index(kept[y][x]));
+                }
+        }
+
         BOOST_AUTO_TEST_CASE( EveryWidth )
         {
             for (unsigned bits : { 1u, 2u, 4u, 8u })

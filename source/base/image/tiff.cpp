@@ -239,13 +239,11 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
     //PhotometricInterpretation = 2 image is RGB
     //PhotometricInterpretation = 3 image have a color palette
-    // NB: We only read the palette indices ourselves if there is exactly one byte per pixel.
-    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) &&
-        (BitsPerSample == 8) && (SamplePerPixel == 1))
+    // NB: We only read the palette indices ourselves if they fit into a byte.
+    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) && (SamplePerPixel == 1) &&
+        ((BitsPerSample == 1) || (BitsPerSample == 2) || (BitsPerSample == 4) || (BitsPerSample == 8)))
     {
         uint16 *red, *green, *blue;
-
-        POV_IMAGE_ASSERT(SamplePerPixel == (int) (LineSize / width) / BytesPerSample);
 
         //load the palette
         int cmap_len = (1 << BitsPerSample);
@@ -297,7 +295,12 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
             TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf.get(), nrow * LineSize);
             for (int l = 0, offset = 0; l < nrow ; l++, offset += LineSize)
                 for (int x = 0 ; x < width ; x++)
-                    image->SetIndexedValue (fromRight ? width-1-x : x, fromBottom ? height-1-(row+l) : row+l, buf[offset+x]) ;
+                {
+                    // the first pixel is in the highest bits
+                    size_t bit = size_t(x) * BitsPerSample;
+                    unsigned int index = buf[offset + bit / 8] >> (8 - BitsPerSample - bit % 8);
+                    image->SetIndexedValue (fromRight ? width-1-x : x, fromBottom ? height-1-(row+l) : row+l, index & (cmap_len - 1)) ;
+                }
         }
     }
     else
