@@ -37,6 +37,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 // configbase.h must always be the first POV file included; tests.h must follow suite.
@@ -44,20 +45,32 @@
 #include "tests.h"
 #include "parsing.h"
 
+#include "base/timer.h"
+
 #include "core/coretypes.h"
 #include "core/bounding/boundingbox.h"
+#include "core/bounding/bsptree.h"
 #include "core/lighting/lightsource.h"
 #include "core/lighting/photons.h"
 #include "core/math/matrix.h"
+#include "core/render/ray.h"
+#include "core/render/trace.h"
 #include "core/scene/object.h"
 #include "core/scene/scenedata.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/box.h"
 #include "core/shape/csg.h"
 #include "core/shape/disc.h"
 #include "core/shape/plane.h"
 #include "core/shape/polynomial.h"
 #include "core/shape/quadric.h"
 #include "core/shape/sphere.h"
+
+#include "backend/control/scene.h"
+#include "backend/scene/view.h"
+
+#include "povms/povmscpp.h"
+#include "povms/povmsid.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -256,6 +269,228 @@ int PointsLost(ObjectPtr floor, const Steps& steps, TraceThreadData *thread, int
 }
 
 // A bounding box may be larger than what it bounds, but never smaller: what lies outside of it is not drawn.
+
+/// How the objects along a ray are found. What a scene looks like must not depend on it.
+enum Method
+{
+    kUnbounded = 0, ///< every object is tested (`-MB`)
+    kSlabs = 1,     ///< the default, `+BM1`
+    kBSP = 2        ///< `+BM2`
+};
+
+/// A scene of single objects, with one of the two bounding methods, and its search for what a ray meets.
+class Search
+{
+    public:
+
+        /// @param  finite, infinite    The objects, which this one deletes.
+        Search(Method method, const std::vector<ObjectPtr>& finite, const std::vector<ObjectPtr>& infinite)
+        {
+            unsigned int lights;
+            SceneData& scene = *world.scene;
+
+            scene.boundingMethod = method;
+            scene.objects = finite;
+            scene.objects.insert(scene.objects.end(), infinite.begin(), infinite.end());
+            scene.numberOfFiniteObjects = finite.size();
+            scene.numberOfInfiniteObjects = infinite.size();
+            if (method == kSlabs)
+                Build_Bounding_Slabs(&scene.boundingSlabs, scene.objects, scene.numberOfFiniteObjects, scene.numberOfInfiniteObjects, lights);
+            else
+            {
+                scene.tree = new BSPTree();
+                Build(scene, finite);
+            }
+            trace.reset(new Trace(world.scene, world.thread.get(), QualityFlags(9), cooperate, media, radiosity));
+        }
+
+        /// The object that a ray meets first, or `nullptr`.
+        /// @param  except  Not this one: then the search is the one with conditions, as for rays of the camera and of shadows. Without it, both have
+        ///                 to come to the same result.
+        ObjectPtr First(const Vector3d& origin, const Vector3d& direction, ConstObjectPtr except = nullptr)
+        {
+            struct Except : public RayObjectCondition
+            {
+                ConstObjectPtr object;
+                virtual bool operator()(const Ray&, ConstObjectPtr o, double) const override { return (o != object); }
+            } before;
+            struct : public RayObjectCondition
+            {
+                virtual bool operator()(const Ray&, ConstObjectPtr, double) const override { return true; }
+            } behind;
+            TraceTicket ticket(5, 0.0);
+            Ray ray(ticket, origin, direction.normalized());
+            Intersection hit;
+
+            before.object = except;
+            const bool found = trace->FindIntersection(hit, ray, before, behind);
+            BOOST_CHECK_EQUAL(found, hit.Object != nullptr);
+            if (except == nullptr)
+            {
+                Intersection other;
+                BOOST_CHECK_EQUAL(trace->FindIntersection(other, ray), found);
+                BOOST_CHECK(other.Object == hit.Object);
+                if (found)
+                    BOOST_CHECK_SMALL(other.Depth - hit.Depth, 1e-9);
+            }
+            return const_cast<ObjectPtr>(hit.Object);
+        }
+
+    private:
+
+        struct Limits : public BSPTree::Objects
+        {
+            std::vector<ObjectPtr> objects;
+
+            virtual unsigned int size() const override { return objects.size(); }
+            virtual float GetMin(unsigned int axis, unsigned int i) const override { return Limit(axis, i, false); }
+            virtual float GetMax(unsigned int axis, unsigned int i) const override { return Limit(axis, i, true); }
+
+            float Limit(unsigned int axis, unsigned int i, bool upper) const
+            {
+                Vector3d lo, hi;
+                Make_min_max_from_BBox(lo, hi, objects[i]->BBox);
+                return float((upper ? hi : lo)[axis]);
+            }
+        };
+
+        struct NoProgress : public BSPTree::Progress
+        {
+            virtual void operator()(unsigned int) const override { }
+        };
+
+        /// Does the work at once, without other threads.
+        class Alone : public BSPTree::Executor
+        {
+            public:
+
+                virtual unsigned int Threads() const override { return 1; }
+                virtual void Spawn(BSPTree::Job *job) override { jobs.push_back(job); }
+                virtual void RunAll(unsigned int thread, BSPTree::Job **all, unsigned int count) override
+                {
+                    for (unsigned int i = 0; i < count; i++)
+                        all[i]->Run(thread);
+                }
+                virtual void WaitAll(const BSPTree::Progress&) override
+                {
+                    while (!jobs.empty())
+                    {
+                        BSPTree::Job *job = jobs.back();
+                        jobs.pop_back();
+                        job->Run(0);
+                    }
+                }
+                virtual bool Aborted() const override { return false; }
+                virtual void AddNodes(unsigned int) override { }
+
+            private:
+
+                std::vector<BSPTree::Job *> jobs;
+        };
+
+        World world;
+        Trace::CooperateFunctor cooperate;
+        Trace::MediaFunctor media;
+        Trace::RadiosityFunctor radiosity;
+        std::unique_ptr<Trace> trace;
+
+        static void Build(SceneData& scene, const std::vector<ObjectPtr>& finite)
+        {
+            unsigned int count[7];
+            float average[4];
+            Limits limits;
+            Alone alone;
+
+            limits.objects = finite;
+            scene.tree->build(NoProgress(), alone, limits, count[0], count[1], count[2], count[3], count[4], average[0], count[5], average[1], count[6],
+                              average[2], average[3], UCS2String());
+        }
+};
+
+/// A scene that has gone the whole way from its text to a picture.
+struct Picture
+{
+    static const int kWidth = 32, kHeight = 24;
+
+    std::vector<Vector3d> pixels;
+    int nodes, most;    ///< Of the BSP tree: how many nodes it has, and how many objects the fullest leaf holds.
+    double average;     ///< Of the BSP tree: how many objects a leaf holds.
+
+    Vector3d At(int x, int y) const { return pixels[y * kWidth + x]; }
+
+    int Differences(const Picture& other) const
+    {
+        int count = 0;
+        for (size_t i = 0; i < pixels.size(); i++)
+            count += ((pixels[i] - other.pixels[i]).length() > 1e-6);
+        return count;
+    }
+
+    void Check(int x, int y, const Vector3d& colour) const
+    {
+        BOOST_CHECK_MESSAGE((At(x, y) - colour).length() < 1e-3, "pixel " << x << ", " << y << " is <" << At(x, y)[X] << ", " << At(x, y)[Y] << ", " << At(x, y)[Z]
+                            << "> and should be <" << colour[X] << ", " << colour[Y] << ", " << colour[Z] << ">");
+    }
+};
+
+/// Puts what a render sends into a picture.
+class PictureReceiver : public POVMS_MessageReceiver
+{
+    public:
+
+        PictureReceiver(POVMSContext context, Picture& p) : POVMS_MessageReceiver(context), picture(p)
+        {
+            InstallFront(kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet, this, &PictureReceiver::Draw);
+        }
+
+    private:
+
+        Picture& picture;
+
+        void Draw(POVMS_Message& message, POVMS_Message&, int)
+        {
+            const std::vector<POVMSFloat> values(message.GetFloatVector(kPOVAttrib_PixelBlock));
+            size_t i = 0;
+            for (int y = message.GetInt(kPOVAttrib_Top); y <= message.GetInt(kPOVAttrib_Bottom); y++)
+                for (int x = message.GetInt(kPOVAttrib_Left); x <= message.GetInt(kPOVAttrib_Right); x++, i += 5)
+                    picture.pixels.at(y * Picture::kWidth + x) = Vector3d(values.at(i), values.at(i + 1), values.at(i + 2));
+        }
+};
+
+Picture Render(const std::string& scene, Method method, int threads = 1)
+{
+    Picture picture;
+    picture.pixels.assign(Picture::kWidth * Picture::kHeight, Vector3d(-1.0, -1.0, -1.0));
+    const pov_tests::Outcome outcome = pov_tests::Parse(pov_tests::kVersion + "global_settings { assumed_gamma 1 }\n" + scene, pov_tests::Files(),
+        [&](pov::Scene& parsed, void *context)
+        {
+            PictureReceiver receiver(context, picture);
+            {
+                POVMS_Object options(kPOVObjectClass_RenderOptions);
+                const std::shared_ptr<View> view = parsed.NewView(Picture::kWidth, Picture::kHeight, 1);
+                view->StartRender(options);
+                while (view->IsRendering())
+                    pov_base::Delay(1);
+            }
+            while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
+            POVMS_Object statistics(kPOVObjectClass_ParserStatistics);
+            parsed.GetStatistics(statistics);
+            picture.nodes = statistics.TryGetInt(kPOVAttrib_BSPNodes, 0);
+            picture.most = statistics.TryGetInt(kPOVAttrib_BSPMaxObjects, 0);
+            picture.average = statistics.TryGetFloat(kPOVAttrib_BSPAverageObjects, 0.0);
+        },
+        [&](POVMS_Object& options)
+        {
+            options.SetBool(kPOVAttrib_Bounding, method != kUnbounded);
+            options.SetInt(kPOVAttrib_BoundingMethod, (method == kBSP) ? 2 : 1);
+            options.SetInt(kPOVAttrib_BoundingThreshold, 1);
+            options.SetInt(kPOVAttrib_MaxRenderThreads, threads);
+        });
+    BOOST_REQUIRE_MESSAGE(outcome.error.empty(), outcome.error);
+    for (const Vector3d& pixel : picture.pixels)
+        BOOST_REQUIRE_MESSAGE(pixel[X] >= 0.0, "a pixel that has not been rendered");
+    return picture;
+}
 
 BOOST_AUTO_TEST_SUITE( Bounds )
 
@@ -665,6 +900,89 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                 BOOST_CHECK_CLOSE_FRACTION(direction.toctr.length(), 1.0, 1.0e-9);
                 BOOST_CHECK_CLOSE_FRACTION(direction.left.length(), 1.0, 1.0e-9);
                 BOOST_CHECK_SMALL(dot(direction.toctr, direction.left), 1.0e-9);
+            }
+    }
+
+    // changes.txt: "With BSP bounding (`+BM2`), an object that stands exactly on a plane now looks the same as with the default method."
+
+    BOOST_AUTO_TEST_CASE( ObjectOnAPlaneSearch )
+    {
+        for (Method method : { kSlabs, kBSP })
+        {
+            Sphere *ball = new Sphere();
+            ball->Center = Vector3d(5.0, 1.0, 0.0);
+            ball->Radius = 0.5;
+            ball->Compute_BBox();
+            Box *box = new Box();
+            box->bounds[0] = Vector3d(-1.0, 0.0, -1.0);
+            box->bounds[1] = Vector3d(1.0, 2.0, 1.0);
+            box->Compute_BBox();
+            Plane *floor = new Plane();
+            Search search(method, { ball, box }, { floor });
+
+            BOOST_TEST_CONTEXT("method " << int(method))
+            {
+                // from inside the box, its bottom and the plane are at the same depth
+                for (const Vector3d& direction : { Vector3d(0.0, -1.0, 0.0), Vector3d(0.3, -1.0, 0.2), Vector3d(-0.6, -1.0, 0.1) })
+                    BOOST_CHECK(search.First(Vector3d(0.1, 1.0, 0.2), direction) == floor);
+                // a finite object in front of the plane
+                BOOST_CHECK(search.First(Vector3d(5.1, 3.0, 0.0), Vector3d(0.0, -1.0, 0.0)) == ball);
+                BOOST_CHECK(search.First(Vector3d(0.1, 3.0, 0.2), Vector3d(0.0, -1.0, 0.0)) == box);
+                BOOST_CHECK(search.First(Vector3d(-4.0, 2.0, 0.0), Vector3d(4.0, -1.0, 0.0)) == box);
+                // past all finite objects, but not past the plane
+                BOOST_CHECK(search.First(Vector3d(0.0, 1.0, 30.0), Vector3d(0.0, -1.0, 0.0)) == floor);
+                BOOST_CHECK(search.First(Vector3d(0.0, 9.0, 0.0), Vector3d(1.0, -0.1, 0.0)) == floor);
+                // past all
+                BOOST_CHECK(search.First(Vector3d(0.0, 9.0, 0.0), Vector3d(1.0, 0.1, 0.0)) == nullptr);
+                // the plane does not count
+                BOOST_CHECK(search.First(Vector3d(0.1, 1.0, 0.2), Vector3d(0.3, -1.0, 0.2), floor) == box);
+                BOOST_CHECK(search.First(Vector3d(5.1, 3.0, 0.0), Vector3d(0.0, -1.0, 0.0), floor) == ball);
+                BOOST_CHECK(search.First(Vector3d(0.0, 1.0, 30.0), Vector3d(0.0, -1.0, 0.0), floor) == nullptr);
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( ObjectOnAPlanePicture )
+    {
+        const Vector3d red(1.0, 0.0, 0.0), blue(0.25, 0.5, 0.75), green(0.0, 1.0, 0.0), none(0.0, 0.0, 0.0);
+        const std::string glow = " finish { emission 1 ambient 0 diffuse 0 } ",
+                          floor = "plane { y, 0 pigment { rgb <0.25, 0.5, 0.75> }" + glow, box = "box { <-1, 0, -1>, <1, 2, 1> pigment { rgbt <1, 0, 0, 0.5> }" + glow + "}\n",
+                          ball = "sphere { <2.625, 1, 1.625>, 0.5 pigment { rgb <0, 1, 0> }" + glow + "}\n",
+                          // each pixel is a square of 0.25
+                          fromAbove = "camera { orthographic location <0, 5, 0> direction -y right 8*x up 6*z }\n",
+                          // a ceiling that only a light below the floor could reach
+                          fromBelow = "camera { orthographic location <0, 3, 0> direction y right 8*x up 6*z }\n"
+                                      "light_source { <0, -5, 0>, 1 }\nplane { -y, -4 pigment { rgb 1 } finish { ambient 0 diffuse 1 } }\n";
+        for (bool planeFirst : { true, false })
+            for (Method method : { kUnbounded, kSlabs, kBSP })
+            {
+                if ((method == kUnbounded) && !planeFirst)
+                    continue; // without bounding, the order in the scene decides
+                BOOST_TEST_CONTEXT("method " << int(method) << ", the plane is " << (planeFirst ? "first" : "last"))
+                {
+                    const auto scene = [&](const std::string& camera, const std::string& more, const std::string& last = "")
+                    {
+                        return camera + (planeFirst ? floor + more + "}\n" + box + ball + last : last + box + ball + floor + more + "}\n");
+                    };
+                    const Picture above = Render(scene(fromAbove, ""), method);
+                    above.Check(15, 11, 0.5 * red + 0.5 * blue);    // the plane, through the box
+                    above.Check(17, 13, 0.5 * red + 0.5 * blue);
+                    above.Check(26, 5, green);                      // an object in front of the plane
+                    above.Check(1, 1, blue);                        // the plane alone
+                    const Picture without = Render(scene(fromAbove, "no_image"), method);
+                    without.Check(15, 11, 0.75 * red);              // only the box, top and bottom
+                    without.Check(26, 5, green);
+                    without.Check(1, 1, none);
+                    // (the box is wide enough for all rays to the light, as the plane is asked first once it has cast a shadow by itself)
+                    const Picture below = Render(scene(fromBelow, "", "box { <-9, 0, -9>, <9, 2.5, 9> pigment { rgbt 1 } }\n"), method);
+                    for (const Vector3d& pixel : below.pixels)
+                        BOOST_REQUIRE_SMALL(pixel.length(), 1e-6);  // no light comes through the floor
+                    const Picture lit = Render(scene(fromBelow, "no_shadow"), method);
+                    BOOST_CHECK_GT(lit.At(1, 1)[X], 0.5);
+                    BOOST_CHECK_GT(lit.At(1, 1)[Y], 0.5);
+                    BOOST_CHECK_SMALL(lit.At(26, 5)[Y] - lit.At(26, 18)[Y], 1e-3);
+                    BOOST_CHECK_LT(lit.At(15, 11)[Y], 0.3);         // the box still dims it
+                }
             }
     }
 

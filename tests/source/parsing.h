@@ -47,6 +47,8 @@ namespace pov
 class Scene;
 }
 
+class POVMS_Object;
+
 namespace pov_tests
 {
 
@@ -70,7 +72,7 @@ extern const std::string kVersion, kObject;
 /// @param  scene   The scene.
 /// @param  files   Files for it.
 /// @param  then    Gets the scene, once it has been parsed, and the context that all its messages go to.
-/// @param  more    Adds options for the parser to the name of the scene.
+/// @param  more    Sets further options for the parser and the bounding.
 ///
 Outcome Parse(const std::string& scene, Files files = Files(), const std::function<void(pov::Scene&, void *)>& then = nullptr,
               const std::function<void(POVMS_Object&)>& more = nullptr);
