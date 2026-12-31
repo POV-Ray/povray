@@ -738,7 +738,8 @@ int main (int argc, char **argv)
     if (!running_benchmark && session->GetBoolOption("Real_Time_Raytracing", false))
     {
 #ifdef RTR_HACK
-        if (!UnixWindowDisplay::Connected() && !session->OptionPresent("Shared_Memory_File"))
+        // (an empty name turns the buffer off)
+        if (!UnixWindowDisplay::Connected() && session->GetOptions().GetOptions().TryGetUCS2String(kPOVAttrib_SharedMemory, "").empty())
         {
             fprintf(stderr, "%s: real-time raytracing (+RTR) shows its frames in the preview window, and there is none; not rendering.\n", PACKAGE);
             session->Shutdown();
