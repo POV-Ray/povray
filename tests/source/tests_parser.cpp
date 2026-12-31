@@ -999,6 +999,28 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 { kPrint + "#declare D = dictionary { .a: 1, .a: 2, .a: 3 } #declare E = D; #declare E2 = E; " + print, "3 3 3" },
             });
         }
+
+        BOOST_AUTO_TEST_CASE( LoopOverAParameter )
+        {
+            // The loop variable can be a parameter of the macro, whatever stands for that in the call.
+            const std::string start = kPrint + "#macro Loop(I) #for (I, 0, 2) N(I) #end S(\"/\") #end #declare V = 7; #declare T = \"text\"; ";
+            CheckAll({
+                // these worked before
+                { start + "Loop(7) Loop(V + 0) N(V)", "0 1 2 / 0 1 2 / 7" },
+                { kPrint + "#macro Loop(P) #local I = P; #for (I, 0, 2) N(I) #end #end #declare V = 7; Loop(V) N(V)", "0 1 2 7" },
+                // these ended with an error after the first round
+                { start + "Loop(V)", "0 1 2 /" },
+                { start + "Loop(V) Loop(V) #declare V = 5; Loop(V)", "0 1 2 / 0 1 2 / 0 1 2 /" },
+                { start + "#macro Outer(P) Loop(P) #end Outer(V)", "0 1 2 /" },
+                { start + "Loop(T)", "0 1 2 /" },
+                { kPrint + "#macro Loop(I) #for (I, 2, 0, -1) N(I) #end #end #declare V = 7; Loop(V)", "2 1 0" },
+                // an element of an array; the others keep their values
+                { start + "#declare A = array[3] { 10, 20, 30 } Loop(A[1]) N(A[0]) N(A[2])", "0 1 2 / 10 30" },
+                { start + "#declare A = array[3] { \"a\", \"b\", \"c\" } Loop(A[1]) S(A[0]) S(A[2])", "0 1 2 / a c" },
+            });
+            CheckError(kPrint + "#macro Loop(I) #for (I, 0, 2) N(I) #declare I = \"text\"; #end #end #declare V = 7; Loop(V)", "#for loop variable must remain defined and numerical during loop.");
+            CheckError(kPrint + "#macro Loop(I) #for (I, 0, 2) N(I) #undef I #end #end #declare V = 7; Loop(V)", "#for loop variable must remain defined");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

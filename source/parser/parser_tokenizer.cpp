@@ -2554,10 +2554,19 @@ void Parser::Parse_Directive(int After_Hash)
 
                     {
                         SYM_ENTRY* Entry = Find_Symbol(Table_Index, Cond_Stack[CS_Index].Loop_Identifier);
-                        if ((Entry == nullptr) || (Entry->Token_Number != FLOAT_ID_TOKEN))
+                        TOKEN type = (Entry != nullptr) ? Entry->Token_Number : IDENTIFIER_TOKEN;
+                        void* data = (Entry != nullptr) ? Entry->Data : nullptr;
+                        if (type == PARAMETER_ID_TOKEN)
+                        {
+                            // The loop variable is a parameter of the macro, and stands for a variable of the caller's.
+                            POV_PARAM* parameter = reinterpret_cast<POV_PARAM *>(data);
+                            type = ((parameter->array != nullptr) ? parameter->array->ElementType(parameter->arrayIndex) : *parameter->NumberPtr);
+                            data = *parameter->DataPtr;
+                        }
+                        if ((type != FLOAT_ID_TOKEN) || (data == nullptr))
                             Error ("#for loop variable must remain defined and numerical during loop.");
 
-                        DBL* CurrentPtr = reinterpret_cast<DBL *>(Entry->Data);
+                        DBL* CurrentPtr = reinterpret_cast<DBL *>(data);
                         DBL  End        = Cond_Stack[CS_Index].For_Loop_End;
                         DBL  Step       = Cond_Stack[CS_Index].For_Loop_Step;
 
@@ -4890,9 +4899,9 @@ int Parser::Parse_For_Param (char** IdentifierPtr, DBL* EndPtr, DBL* StepPtr)
 
     LValue_Ok = false;
 
-    *Token.NumberPtr = FLOAT_ID_TOKEN;
-    Test_Redefine(Previous,Token.NumberPtr,*Token.DataPtr, true);
-    *Token.DataPtr   = reinterpret_cast<void *>(Create_Float());
+    // (A parameter of a macro can stand for an element of an array.)
+    const LValue variable = { Token.NumberPtr, Token.DataPtr, Previous, nullptr, ((Temp_Entry == nullptr) ? Token.array : nullptr), Token.arrayIndex, true, false };
+    Assign_LValue(variable, FLOAT_ID_TOKEN, reinterpret_cast<void *>(Create_Float()));
     DBL* CurrentPtr = (reinterpret_cast<DBL *>(*Token.DataPtr));
 
     size_t len = strlen(Token.Token_String)+1;
