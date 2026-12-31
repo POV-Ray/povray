@@ -618,7 +618,7 @@ EXTRA_DIST = \\
   bootstrap kde_install.sh \\
   doc icons include ini scenes scripts \\
   povray.conf povray.ini.in changes.txt revision.txt \\
-  source/povms/povms.c unix/povconfig unix/write-build-id.sh
+  source/povms/povms.c tests/render unix/povconfig unix/write-build-id.sh
 
 # Additional files to clean with 'make distclean'.
 DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini \$(top_builddir)/unix/build_id.h
@@ -630,10 +630,16 @@ CONFIG_CLEAN_FILES =
 unit-tests: all
 	cd \$(top_builddir)/tests && \$(MAKE) \$(AM_MAKEFLAGS) check
 
-# Render a test scene for 'make check', which runs the unit tests before this as tests/ is one of the SUBDIRS.
+# Render a test scene and run the render tests (tests/render) for 'make check', which runs the unit tests before this
+# as tests/ is one of the SUBDIRS.
 # This is meant to run before 'make install'.
 check-local:
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/scenes/advanced/biscuit.pov -f +d +p +v +w320 +h240 +a0.3 +L\$(top_srcdir)/include
+	@if command -v python3 > /dev/null; then \\
+	  python3 \$(top_srcdir)/tests/render/run.py \$(top_builddir)/unix/povray; \\
+	else \\
+	  echo "Skipping the render tests, which need Python 3"; \\
+	fi
 
 # Install scripts in povlibdir.
 nobase_povlib_SCRIPTS = `echo $scriptfiles`
