@@ -403,10 +403,12 @@ add_read_conf()
 install_dir()
 {
   if [ -z "$POVINI" ] ; then
-    test -r "$SYSCONFDIR/povray.ini" && POVINI="$SYSCONFDIR/povray.ini"
-    test -r "$HOME/.povrayrc" && POVINI="$HOME/.povrayrc"
-    test -r "$SYSCONFDIR/$POV_DIR/$VERSION/povray.ini" && POVINI="$SYSCONFDIR/$POV_DIR/$VERSION/povray.ini"
-    test -r "$HOME/.$POV_DIR/$VERSION/povray.ini" && POVINI="$HOME/.$POV_DIR/$VERSION/povray.ini"
+    # the last file that names the directory; the one of the user may have all its settings commented out
+    for INI in "$SYSCONFDIR/povray.ini" "$HOME/.povrayrc" "$SYSCONFDIR/$POV_DIR/$VERSION/povray.ini" "$HOME/.$POV_DIR/$VERSION/povray.ini" ; do
+      if grep -E -i "^library_path=.*share/$VER_DIR" "$INI" > /dev/null 2>&1 ; then
+        POVINI="$INI"
+      fi
+    done
   fi
 
   if [ ! -z "$POVINI" ] ; then
