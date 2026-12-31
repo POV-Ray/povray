@@ -909,6 +909,29 @@ bool Parser::expr_err(ExprNode *&, int stage, int)
 }
 
 
+/// Whether the operands on both sides of an operator can be combined, without regard to what stands in front of them.
+///
+/// Operators of the same rank are applied from left to right: `x/2*3` is `(x/2)*3`, and not `x/(2*3)`.
+static bool can_combine_operands(const ExprNode *node)
+{
+    const ExprNode *left = node->prev;
+    if (left->prev == nullptr)
+        return true; // nothing stands in front of them
+    switch (node->op)
+    {
+        case OP_ADD: // (Constants are not subtracted any more at this point.)
+        case OP_AND:
+        case OP_OR:
+            return (left->op == node->op);
+        case OP_MUL:
+        case OP_DIV:
+            return (left->op == OP_MUL);
+        default:
+            return false;
+    }
+}
+
+
 /*****************************************************************************
 *
 * FUNCTION
@@ -1023,6 +1046,11 @@ void Parser::optimise_expr(ExprNode *node)
             left = ptr->prev->child;
             right = ptr->child;
 
+            // (Doing it twice at each level would take twice as long with each level.)
+            if (right != done)
+                optimise_expr(right);
+
+            // To subtract a constant is to add it with the other sign, which can be combined with what follows.
             if ((right != nullptr) && (ptr->op == OP_SUB))
             {
                 if(right->op == OP_CONSTANT)
@@ -1032,11 +1060,7 @@ void Parser::optimise_expr(ExprNode *node)
                 }
             }
 
-            // (Doing it twice at each level would take twice as long with each level.)
-            if (right != done)
-                optimise_expr(right);
-
-            if ((left != nullptr) && (right != nullptr) &&
+            if ((left != nullptr) && (right != nullptr) && can_combine_operands(ptr) &&
                 (((ptr->op != OP_MUL) && (ptr->op != OP_DIV)) ||
                  !left_subtree_has_variable_expr(ptr)))
             {
