@@ -530,8 +530,8 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, cons
             RGBAFloat pixel = ToRGBAFloat(mailbox.GetWorkingGamma(), mailbox.GetGreyscale(), *c);
             unsigned int left = (unsigned int)(p->x());
             unsigned int top  = (unsigned int)(p->y());
-            for(unsigned int y = top; (y < top + size) && (y < height); y++)
-                for(unsigned int x = left; (x < left + size) && (x < width); x++)
+            for(unsigned int y = top; (y < top + size) && (y <= renderArea.bottom); y++)
+                for(unsigned int x = left; (x < left + size) && (x <= renderArea.right); x++)
                     frame[size_t(y) * width + x] = pixel;
         }
 
@@ -579,6 +579,13 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, cons
             // (used by continue-trace to identify blocks that do not need to be rendered again)
             pixelblockmsg.SetInt(kPOVAttrib_PixelId, serial);
         pixelblockmsg.SetInt(kPOVAttrib_PixelSize, size);
+        if ((size > 1) && !relevant)
+        {
+            // Squares that are only for the display may reach over the edge of what is rendered, and nothing would cover them there later.
+            // (Those that make up the image never do, see TraceTask::SimpleSamplingM0P().)
+            pixelblockmsg.SetInt(kPOVAttrib_Right, renderArea.right);
+            pixelblockmsg.SetInt(kPOVAttrib_Bottom, renderArea.bottom);
+        }
 
         pixelblockmsg.SetInt(kPOVAttrib_ViewId, viewId);
         pixelblockmsg.SetSourceAddress(sceneData->backendAddress);

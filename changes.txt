@@ -638,6 +638,9 @@ Miscellaneous:
     ray before had just missed it. This left wrong pixels in a few pictures,
     most of them close to the edge of the surface.
 
+  - If only a part of an image is rendered, radiosity no longer leaves
+    coloured squares beside it on the display.
+
   - A pause or a stop no longer has to wait until all photons are sorted. This
     takes several seconds if there are many millions of them.
 

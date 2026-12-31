@@ -595,6 +595,18 @@ public:
         return count;
     }
 
+    /// Counts the pixels of the display that have been drawn although they are not in the given part.
+    int CountOutside(unsigned int left, unsigned int top, unsigned int right, unsigned int bottom) const
+    {
+        int count = 0;
+        for (unsigned int i = 0; i < screen->pixels.size(); ++i)
+        {
+            const unsigned int x = i % screen->GetWidth(), y = i / screen->GetWidth();
+            count += ((x < left) || (x > right) || (y < top) || (y > bottom)) && (screen->pixels[i][3] != 0);
+        }
+        return count;
+    }
+
 private:
     SceneData scene;
     ViewData view;
@@ -1089,6 +1101,41 @@ BOOST_AUTO_TEST_SUITE( MosaicPreview )
                     render(continued, false, unfinished);
                     render(continued, true, finished);
                     BOOST_CHECK_EQUAL(continued.CountDifferent(plain), 0);
+                }
+            }
+        });
+        BOOST_CHECK(parsed);
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE( RadiosityPreview )
+
+    BOOST_AUTO_TEST_CASE( StaysInThePart )
+    {
+        // The pretrace is shown in squares. What they cover outside the part that is rendered would stay on the display, as nothing else is drawn there.
+        const std::string wall = pov_tests::kVersion +
+            "global_settings { assumed_gamma 1 radiosity { count 5 pretrace_start 0.2 pretrace_end 0.04 } }\n"
+            "camera { orthographic location <0.5, 0.5, -1> direction z right x up y } light_source { <1, 2, -3>, 1 } plane { z, 0 pigment { rgb 1 } }\n";
+        const int width = 50, height = 36;
+        const struct { int left, top, right, bottom, size; } cases[] = {
+            { 1, 1, 50, 36, 8 }, { 4, 7, 47, 31, 8 }, { 4, 7, 47, 31, 11 }, { 1, 1, 9, 8, 32 }, { 21, 3, 21, 30, 8 }
+        };
+
+        bool parsed = false;
+        pov_tests::Parse(wall, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+        {
+            parsed = true;
+            for (const auto& c : cases)
+            {
+                Picture picture(width, height);
+                PictureReceiver receiver(context, picture);
+                const BlockSettings settings = { width, height, c.size, 0, 0, float(c.left), float(c.top), float(c.right), float(c.bottom) };
+                BOOST_TEST_CONTEXT("part " << c.left << "," << c.top << " to " << c.right << "," << c.bottom << ", blocks of " << c.size)
+                {
+                    BOOST_CHECK_EQUAL(Render(scene, context, settings, [](POVMS_Object&) {}), "");
+                    BOOST_CHECK_GT(picture.traced, (c.right - c.left + 1) * (c.bottom - c.top + 1)); // (there has been a pretrace)
+                    BOOST_CHECK_EQUAL(picture.CountOutside(c.left - 1, c.top - 1, c.right - 1, c.bottom - 1), 0);
                 }
             }
         });
