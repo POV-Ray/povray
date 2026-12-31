@@ -80,6 +80,10 @@ const int OK_T     =  32;
 const int OK_U     =  64;
 const int OK_V     = 128;
 
+/// If a patch of the surface is divided and the one beside it isn't, there may be a gap between the triangles that stand for them. So a
+/// ray that passes a triangle at less than this part of its sides crosses it as well.
+const DBL TRIANGLE_TOLERANCE = 0.01;
+
 
 /*****************************************************************************
  *
@@ -186,10 +190,6 @@ bool Parametric::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThr
 static bool Cross_Triangle(const Vector3d& P, const Vector3d& D, const Vector3d& Corner, const Vector3d& Side1, const Vector3d& Side2,
                            DBL& Part1, DBL& Part2, DBL& Depth)
 {
-    // If a patch of the surface is divided and the one beside it isn't, there may be a gap between their triangles. So a ray that
-    // passes a triangle at less than this part of its sides crosses it as well.
-    const DBL Tolerance = 0.01;
-
     const Vector3d From = P - Corner;
     const Vector3d Q = cross(D, Side2);
     const DBL Volume = dot(Side1, Q);
@@ -198,7 +198,7 @@ static bool Cross_Triangle(const Vector3d& P, const Vector3d& D, const Vector3d&
 
     Part1 = dot(From, Q) / Volume;
     Part2 = dot(D, cross(From, Side1)) / Volume;
-    if (!((Part1 >= -Tolerance) && (Part2 >= -Tolerance) && (Part1 + Part2 <= 1.0 + Tolerance)))
+    if (!((Part1 >= -TRIANGLE_TOLERANCE) && (Part2 >= -TRIANGLE_TOLERANCE) && (Part1 + Part2 <= 1.0 + TRIANGLE_TOLERANCE)))
         return false;
 
     // Taken from the point in the triangle, it can't be far off, no matter how thin the triangle is.
@@ -206,7 +206,51 @@ static bool Cross_Triangle(const Vector3d& P, const Vector3d& D, const Vector3d&
     Depth = dot(Point, D) / D.lengthSqr();
 
     // At a pole, one side of the triangle has no length, but for rounding errors. The point is then anywhere, and not on the ray.
-    return ((Point - Depth * D).lengthSqr() <= Sqr(Tolerance) * max(Side1.lengthSqr(), Side2.lengthSqr()));
+    return ((Point - Depth * D).lengthSqr() <= Sqr(TRIANGLE_TOLERANCE) * max(Side1.lengthSqr(), Side2.lengthSqr()));
+}
+
+
+/// Whether a ray starts on the surface in the place of a triangle that it crosses, and not only near it.
+///
+/// @param[in]  fn0, fn1, fn2   Functions of the surface.
+/// @param[in]  low, high       Patch that the triangle belongs to.
+/// @param[in]  along           Parameter that changes along the first side of the triangle.
+/// @param[in]  Corner          Corner that the triangle and the patch have in common.
+/// @param[in]  Side, Across    The sides that start there. The second one goes across the patch.
+/// @param[in]  Way             From where the ray starts, or has met the surface before, to where it crosses the triangle.
+///
+bool Parametric::Starts_On_Triangle(GenericScalarFunctionInstance& fn0, GenericScalarFunctionInstance& fn1, GenericScalarFunctionInstance& fn2,
+                                    const Vector2d& low, const Vector2d& high, int along,
+                                    const Vector3d& Corner, const Vector3d& Side, const Vector3d& Across, const Vector3d& Way) const
+{
+    // (All distances from the plane of the triangle are multiplied by the length of this normal.)
+    const Vector3d Normal = cross(Side, Across);
+    const DBL Distance = fabs(dot(Way, Normal));
+
+    // The ray that has found this point may have had larger patches, above all if it went along an axis. So the point can be off the surface
+    // by the accuracy, which is a length in the space of the scene. And a ray may meet the surface beside a triangle, at a corner by almost
+    // three times the tolerance.
+    Vector3d SceneNormal = Normal;
+    if (Trans != nullptr)
+        MTransNormal(SceneNormal, Normal, Trans);
+    const DBL Inexact = accuracy * SceneNormal.length() +
+                        3.0 * TRIANGLE_TOLERANCE * sqrt(max(Side.lengthSqr(), Across.lengthSqr())) * Normal.length();
+    if (Distance <= Inexact)
+        return true;
+
+    // A curved surface bulges from the triangle, by the most halfway along one of its sides. Near its edge, the next triangle is up to four
+    // times as far from the plane of this one, or up to six times if it is twice as long.
+    const int other = (along == U ? V : U);
+    for (int side = 0; side < 3; side++)
+    {
+        Vector2d Halfway;
+        Halfway[along] = (side == 2 ? high[along] : (low[along] + high[along]) / 2.0);
+        Halfway[other] = (side == 0 ? low[other] : (low[other] + high[other]) / 2.0);
+        const Vector3d Point(fn0.Evaluate(Halfway), fn1.Evaluate(Halfway), fn2.Evaluate(Halfway));
+        if (!(Distance > Inexact + 6.0 * fabs(dot(Point - Corner, Normal)))) // (true as well if the point is not a number)
+            return true;
+    }
+    return false;
 }
 
 
@@ -477,9 +521,11 @@ DBL Parametric::Find_Nearest(const Vector3d& P, const Vector3d& D, DBL Depth1, D
                     (Depth >= Depth1) && (Depth <= Depth2) && (Depth < TResult))
                 {
                     // A ray that runs along a curved surface may cross the triangles in its place up to half their length farther on.
-                    // So whatever is this close behind a wall that the ray starts on, or has met before, is that wall once more.
+                    // So whatever is this close behind a wall that the ray starts on, or has met before, is that wall once more. But the ray
+                    // may also start near the surface, not on it, or two walls may be this close together.
                     const DBL Length = sqrt(max(Side[along].lengthSqr(), Across.lengthSqr()) / D.lengthSqr());
-                    if (Depth > Wall + 0.5 * Length)
+                    if ((Depth > Wall + 0.5 * Length) ||
+                        !Starts_On_Triangle(fn0, fn1, fn2, low_vect, hi_vect, along, Corner, Side[along], Across, (Depth - Wall) * D))
                     {
                         const int other = (along == U ? V : U);
                         TResult = Depth;
