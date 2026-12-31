@@ -657,7 +657,9 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                             SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                         if (++x == width)
                         {
-                            y++;
+                            if (++y == height)
+                                break ;
+                            line = orien != 0 ? y : height - y - 1 ;
                             x = 0;
                         }
                     }
@@ -673,7 +675,9 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                         image->SetIndexedValue (x, line, (unsigned char) temp) ;
                         if (++x == width)
                         {
-                            y++;
+                            if (++y == height)
+                                break ;
+                            line = orien != 0 ? y : height - y - 1 ;
                             x = 0;
                         }
                     }
