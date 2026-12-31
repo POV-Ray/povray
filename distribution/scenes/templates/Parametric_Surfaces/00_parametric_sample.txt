@@ -5,7 +5,7 @@ parametric {
   function { v },                         // y-axis
   function { u*v*cos (15*v) }             // z-axis
   <0,0>, <1,1>
-  //contained_by { sphere { 0,1 } } // texturing problem, use box instead to see!
+  //contained_by { sphere { 0,1.5 } } // does as well; a smaller one cuts it off
   contained_by { box { <-1,-1,-1>, <1,1,1> } }
   // max_gradient 2
   accuracy 0.005        // 0.001 default, lower slower but better
