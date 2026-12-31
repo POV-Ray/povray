@@ -1127,6 +1127,10 @@ Miscellaneous:
     with "a parse error" if it was given on the command line. It now draws the
     same message there as in an INI file, and the render goes on.
 
+  - In the parameters of a shell-out, `%%` stood for two percent signs instead
+    of one, as documented. A percent sign at the very end of a command made
+    POV-Ray read beyond the end of it.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault

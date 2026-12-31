@@ -722,28 +722,30 @@ BOOST_AUTO_TEST_SUITE( Shellout )
     // The substitution table of 3.2.6.1, in a parameter string. The class is given the scene
     // name and the output file name by its caller (vfe.cpp decides their form), so %s and %o
     // are checked to give what the class was given.
-    // NB: no case may end in a lone `%` (ExpandParameters reads past the end of the string).
     BOOST_AUTO_TEST_CASE( Substitutions )
     {
         struct Case
         {
             const char *params;
             const char *expected;
-            const char *defect;     // known defect, or nullptr
         };
         static const Case cases[] = {
-            { "%o",             "mysce012.tga",                 nullptr },  // "Output file name with extension and embedded frame number if any"
-            { "%s",             "myscene",                      nullptr },  // "Scene name derived by stripping path and ext from input name"
-            { "%n",             "12",                           nullptr },  // "Frame number of this frame"
-            { "%k",             "0.250000",                     nullptr },  // "Clock value of this frame"; the number format pins current behaviour, no documented rule
-            { "%h",             "240",                          nullptr },  // "Height of image in pixels"
-            { "%w",             "320",                          nullptr },  // "Width of image in pixels"
-            { "-m %s %o",       "-m myscene mysce012.tga",      nullptr },  // the manual's pkzip example
-            { "%s%n.%w",        "myscene12.320",                nullptr },
-            { "a 'b c' \"d\"",  "a 'b c' \"d\"",                nullptr },  // text without a % passes unchanged
-            { "%x %O",          "%x %O",                        nullptr },  // pins current behaviour, no documented rule: other letters pass unchanged
-            { "%%",             "%",        "%% gives two percent characters; the manual's table says \"A single % sign\"" },
-            { "100%% of %w",    "100% of 320", "%% gives two percent characters; the manual's table says \"A single % sign\"" },
+            { "%o",             "mysce012.tga" },               // "Output file name with extension and embedded frame number if any"
+            { "%s",             "myscene" },                    // "Scene name derived by stripping path and ext from input name"
+            { "%n",             "12" },                         // "Frame number of this frame"
+            { "%k",             "0.250000" },                   // "Clock value of this frame"; the number format pins current behaviour, no documented rule
+            { "%h",             "240" },                        // "Height of image in pixels"
+            { "%w",             "320" },                        // "Width of image in pixels"
+            { "-m %s %o",       "-m myscene mysce012.tga" },    // the manual's pkzip example
+            { "%s%n.%w",        "myscene12.320" },
+            { "a 'b c' \"d\"",  "a 'b c' \"d\"" },              // text without a % passes unchanged
+            { "%x %O",          "%x %O" },                      // pins current behaviour, no documented rule: other letters pass unchanged
+            { "%%",             "%" },                          // "A single % sign"
+            { "100%% of %w",    "100% of 320" },
+            { "%%s %%%s %%%%",  "%s %myscene %%" },
+            { "100%",           "100%" },                       // one at the very end stands for itself
+            { "%",              "%" },
+            { "%s%",            "myscene%" },
         };
         for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
         {
@@ -758,10 +760,7 @@ BOOST_AUTO_TEST_SUITE( Shellout )
                 sp.ProcessEvent(SP::preFrame);
                 BOOST_REQUIRE_EQUAL(sp.params.size(), 1u);
                 BOOST_CHECK_EQUAL(sp.RawParameters(SP::preFrame), c.params);
-                if (c.defect)
-                    KNOWN_DEFECT_EQUAL(c.defect, sp.params[0], std::string(c.expected));
-                else
-                    BOOST_CHECK_EQUAL(sp.params[0], c.expected);
+                BOOST_CHECK_EQUAL(sp.params[0], c.expected);
             }
         }
     }

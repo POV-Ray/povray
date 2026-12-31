@@ -107,7 +107,13 @@ void ShelloutAction::ExpandParameters(const string& scene, const string& ofn, un
         switch (*++cmd)
         {
             case '%':
-                parameters.append("%%");
+                parameters.push_back('%');
+                break;
+
+            case '\0':
+                // a percent character at the very end stands for itself; the loop has to find the end of the string next
+                parameters.push_back('%');
+                --cmd;
                 break;
 
             case 'o':
