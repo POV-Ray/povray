@@ -633,6 +633,9 @@ Miscellaneous:
     of one, as documented. A percent sign at the very end of a command made
     POV-Ray read beyond the end of it.
 
+    `%w` and `%h` were 0 if no image size was given; they are now 160 and 120,
+    the size that is rendered in this case.
+
   - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
     identifier 'N'"), or counted a wrong number of values if the scene had a
     variable `N` of its own.
