@@ -233,12 +233,18 @@ string GetProgressTime(POVMS_Object& obj, POVMSType key);
 
 #define RENDER_STATE_SIG "POV-Ray Render State File\0\0"
 #define RENDER_STATE_VER "0001"
+#define RENDER_STATE_SIZE_SIG "Image size\0"
 
+/// The beginning of a state file.
+///
+/// Versions that do not know the size of the image write what happens to be in memory from there on, which is why it has a mark of its own.
 typedef struct
 {
     unsigned char sig[28];
     unsigned char ver[4];
-    unsigned char reserved[480];
+    unsigned char sizeSig[12];      ///< @ref RENDER_STATE_SIZE_SIG if the header holds the size of the image.
+    unsigned char size[2][4];       ///< Width and height of the image, each with its lowest byte first.
+    unsigned char reserved[460];    ///< Zero.
 } Backup_File_Header;
 
 class RenderFrontendBase : public POVMS_MessageReceiver

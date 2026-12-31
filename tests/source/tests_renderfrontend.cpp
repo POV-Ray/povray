@@ -63,6 +63,8 @@
 #ifdef _WIN32
 #include <process.h>
 #else
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -315,6 +317,18 @@ public:
         write(&header, sizeof(header));
     }
 
+    /// Says in the header how large the picture is.
+    StateFile& Size(unsigned int width, unsigned int height)
+    {
+        std::string text = "Image size";
+        text.resize(12);
+        for (unsigned int number : { width, height })
+            for (int shift = 0; shift < 32; shift += 8)
+                text += char((number >> shift) & 0xFF);
+        bytes.replace(32, text.size(), text);
+        return *this;
+    }
+
     /// Adds pixels of an unfinished block, or those that finish the block of the given number.
     StateFile& Add(POVMS_Message msg, int number = -1)
     {
@@ -405,16 +419,33 @@ public:
     std::string stateFile;                  ///< What was in the state file at that time.
     std::string stateFiles;                 ///< If the render was to finish: whether the state file was there then, and after the image had been written.
 
-    explicit ContinuedRender(const StateFile& unfinished, bool finish = false)
+    /// @param  exists  Whether there is a state file; without one, the render begins anew.
+    /// @param  pipe    Whether it is a named pipe with the same content, whose length nobody can tell. (Not for Windows.)
+    explicit ContinuedRender(const StateFile& unfinished, bool finish = false, bool exists = true, bool pipe = false)
     {
         typedef RenderFrontend<ParserMessageHandler, FileMessageHandler, RenderMessageHandler, ImageMessageHandler> Frontend;
 
         const std::string name = ScratchName();
         stateFileName = name + ".pov-state";
-        std::FILE *file = std::fopen(stateFileName.c_str(), "wb");
-        BOOST_REQUIRE(file != nullptr);
-        std::fwrite(unfinished.bytes.data(), 1, unfinished.bytes.size(), file);
-        std::fclose(file);
+        std::FILE *file = nullptr;
+#ifndef _WIN32
+        int end = -1;
+        if (pipe)
+        {
+            // (open in both directions, so that nobody waits for somebody at the other end)
+            BOOST_REQUIRE_EQUAL(mkfifo(stateFileName.c_str(), 0600), 0);
+            end = open(stateFileName.c_str(), O_RDWR | O_NONBLOCK);
+            BOOST_REQUIRE_GE(end, 0);
+            BOOST_REQUIRE_EQUAL(write(end, unfinished.bytes.data(), unfinished.bytes.size()), ssize_t(unfinished.bytes.size()));
+        }
+#endif
+        if (exists && !pipe)
+        {
+            file = std::fopen(stateFileName.c_str(), "wb");
+            BOOST_REQUIRE(file != nullptr);
+            std::fwrite(unfinished.bytes.data(), 1, unfinished.bytes.size(), file);
+            std::fclose(file);
+        }
 
         POVMSContext frontContext = nullptr;
         POVMSContext backContext = nullptr;
@@ -473,7 +504,16 @@ public:
         POVMS_CloseContext(frontContext);
         POVMS_CloseContext(backContext);
 
-        file = std::fopen(stateFileName.c_str(), "rb");
+#ifndef _WIN32
+        if (pipe)
+        {
+            char bytes[1024];
+            for (ssize_t n = read(end, bytes, sizeof(bytes)); n > 0; n = read(end, bytes, sizeof(bytes)))
+                stateFile.append(bytes, size_t(n));
+            close(end);
+        }
+#endif
+        file = (pipe ? nullptr : std::fopen(stateFileName.c_str(), "rb"));
         if (file != nullptr)
         {
             for (int c = std::fgetc(file); c != EOF; c = std::fgetc(file))
@@ -922,6 +962,85 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
                 BOOST_CHECK(render.stateFile == file.bytes);
             }
         }
+    }
+
+    BOOST_AUTO_TEST_CASE( SizeInTheHeader )
+    {
+        // the finished block would fit into a picture of any of these sizes
+        const struct { unsigned int width, height; } sizes[] = { { 10, 6 }, { 10, 7 }, { 10, 5 }, { 11, 6 }, { 9, 6 }, { 6, 10 }, { 10, 6 + 256 }, { 10 + 65536, 6 } };
+        for (const auto& size : sizes)
+        {
+            BOOST_TEST_CONTEXT(size.width << " x " << size.height)
+            {
+                StateFile file;
+                file.Size(size.width, size.height).Add(Block(0, 0, 3, 3, 0.1f), 0);
+                const ContinuedRender render(file);
+                const bool same = (size.width == 10) && (size.height == 6);
+                BOOST_CHECK_EQUAL(render.error.empty(), same);
+                BOOST_CHECK_EQUAL(render.Finished(), same ? "1+" : "not started");
+                BOOST_CHECK(render.stateFile == file.bytes);
+                if (!same)
+                {
+                    const std::string text = std::to_string(size.width) + " x " + std::to_string(size.height) + ", not 10 x 6";
+                    BOOST_CHECK_MESSAGE(render.error.find(text) != std::string::npos, "the error names both sizes: " << render.error);
+                    BOOST_CHECK_MESSAGE(render.error.find(render.stateFileName) != std::string::npos, "the error names the state file: " << render.error);
+                }
+            }
+        }
+    }
+
+    BOOST_AUTO_TEST_CASE( NothingRenderedYet )
+    {
+        // then there is nothing to lose, and the size may be another one
+        StateFile other, expected;
+        other.Size(320, 240);
+        expected.Size(kWidth, kHeight);
+        for (const StateFile& file : { other, expected, StateFile() })
+        {
+            const ContinuedRender render(file);
+            BOOST_CHECK_EQUAL(render.error, "");
+            BOOST_CHECK_EQUAL(render.Finished(), "0+");
+            BOOST_CHECK(render.stateFile == expected.bytes);
+        }
+    }
+
+#ifndef _WIN32
+    BOOST_AUTO_TEST_CASE( LengthUnknown )
+    {
+        // A file can be too long for the functions that tell its length. It must not be taken for one in which nothing has been rendered yet, as
+        // that is replaced by a new one. A pipe has no length either.
+        StateFile file;
+        file.Size(kWidth, kHeight).Add(Block(0, 0, 3, 3, 0.1f), 0);
+        const ContinuedRender render(file, false, true, true);
+        BOOST_CHECK_EQUAL(render.stateFile.size(), file.bytes.size());
+        BOOST_CHECK(render.stateFile == file.bytes);
+        BOOST_CHECK_MESSAGE(render.start == nullptr, "the render is not started");
+        BOOST_CHECK_MESSAGE(render.error.find("length") != std::string::npos, "the error says what is wrong: " << render.error);
+        BOOST_CHECK_MESSAGE(render.error.find(render.stateFileName) != std::string::npos, "the error names the state file: " << render.error);
+    }
+#endif
+
+    BOOST_AUTO_TEST_CASE( HeaderWithoutSize )
+    {
+        // versions that do not know of it leave what was in memory
+        StateFile file;
+        for (size_t i = 32; i < 512; ++i)
+            file.bytes[i] = char(i * 7 + 1);
+        file.Add(Block(0, 0, 3, 3, 0.1f), 0);
+        const ContinuedRender render(file);
+        BOOST_CHECK_EQUAL(render.error, "");
+        BOOST_CHECK_EQUAL(render.Finished(), "1+");
+    }
+
+    BOOST_AUTO_TEST_CASE( NewStateFile )
+    {
+        StateFile expected;
+        expected.Size(kWidth, kHeight);
+        BOOST_CHECK_EQUAL(expected.bytes.size(), 512);
+        const ContinuedRender render(expected, false, false);
+        BOOST_CHECK_EQUAL(render.error, "");
+        BOOST_CHECK_EQUAL(render.Finished(), "0+");
+        BOOST_CHECK(render.stateFile == expected.bytes);
     }
 
     BOOST_AUTO_TEST_CASE( DamagedFile )
