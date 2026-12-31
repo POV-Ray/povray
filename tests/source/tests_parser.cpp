@@ -797,6 +797,37 @@ BOOST_AUTO_TEST_SUITE( Parser )
             });
         }
 
+
+        BOOST_AUTO_TEST_CASE( Keys )
+        {
+            // The manual, "Dictionary Identifiers": keys in square brackets can be arbitrary string expressions.
+            const std::string start = kPrint + "#macro K(I) concat(\"k\", str(I, 0, 0)) #end #declare I = 1; #declare D = dictionary { [\"k1\"]: 5, .k2: 6 } ";
+            CheckAll({
+                // these worked before
+                { start + "N(D[\"k1\"]) N(D[K(2)]) N(defined(D[\"k1\"])) N(defined(D[\"k3\"]))", "5 6 1 0" },
+                { start + "#declare D[concat(\"k\", \"3\")] = 7; N(D.k3)", "7" },
+                // these did not
+                { start + "#ifdef (D[concat(\"k\", str(I, 0, 0))]) N(1) #else N(0) #end #ifndef (D[concat(\"k\", \"4\")]) N(1) #else N(0) #end", "1 1" },
+                { start + "N(defined(D[K(1)])) N(defined(D[K(4)]))", "1 0" },
+                { start + "#declare D[K(2)] = 9; #declare D[K(3)] = 7; N(D.k2) N(D.k3)", "9 7" },
+                { start + "#undef D[K(2)] N(defined(D.k2)) N(defined(D.k1))", "0 1" },
+                { start + "#declare D.k4 = dictionary { .a: 1 } #declare D[K(4)][concat(\"a\", \"\")] = 2; N(D.k4.a)", "2" },
+            });
+            BOOST_CHECK_EQUAL(Parse(kVersion + start + "#ifdef (D[concat(\"k\", \"1\")]) #end" + kObject).warnings.find("reserved keyword"), std::string::npos);
+            // these ended in a crash
+            const std::string unset = start + "#declare Names = array[2]; #declare Names[0] = \"k1\"; #declare Numbers = array[2]; #declare Numbers[0] = 1; ";
+            for (const char *key : { "Names[1]", "concat(\"k\", str(Numbers[1], 0, 0))" })
+                BOOST_TEST_CONTEXT(key)
+                {
+                    const std::string element = "D[" + std::string(key) + "]";
+                    CheckError(unset + "N(" + element + ")", "Attempt to access uninitialized array element.");
+                    CheckError(unset + "#declare " + element + " = 5;", "Attempt to access uninitialized array element.");
+                    CheckError(unset + "#undef " + element, "Attempt to access uninitialized array element.");
+                    CheckError(unset + "#ifdef (" + element + ") #end", "Attempt to access uninitialized array element.");
+                    CheckError(unset + "N(defined(" + element + "))", "Attempt to access uninitialized array element.");
+                    CheckError(unset + "#fopen File \"data.txt\" read #read (File, " + element + ")", "Attempt to access uninitialized array element.", { { "data.txt", "1, 2" } });
+                }
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

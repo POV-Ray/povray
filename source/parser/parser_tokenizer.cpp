@@ -704,7 +704,20 @@ void Parser::Read_Symbol(const RawToken& rawToken)
 
                                 Hold<SymbolTable> dictionaryHold(table);
                                 Parse_Square_Begin();
-                                dictIndex = Parse_C_String();
+                                {
+                                    // As a subscript of an array, a key is an expression of its own: macros are called in it, and
+                                    // what it uses must have a value, whatever is being read around it.
+                                    bool oldLValueOk = LValue_Ok;
+                                    bool oldInsideIfdef = Inside_Ifdef;
+                                    bool oldOkToDeclare = IsOkToDeclare();
+                                    LValue_Ok = false;
+                                    Inside_Ifdef = false;
+                                    SetOkToDeclare(true);
+                                    dictIndex = Parse_C_String();
+                                    LValue_Ok = oldLValueOk;
+                                    Inside_Ifdef = oldInsideIfdef;
+                                    SetOkToDeclare(oldOkToDeclare);
+                                }
                                 Parse_Square_End();
                                 if (dictionaryHold.Lost())
                                     Error("Cannot access a dictionary element: the dictionary was undefined or replaced while the element's index was being read.");
