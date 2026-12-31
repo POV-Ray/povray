@@ -47,6 +47,8 @@
 
 #include "vfe.h"
 
+#include <windows.h>
+
 #ifndef _CONSOLE
 #error "You must define _CONSOLE in windows/povconfig/syspovconfig.h prior to building the console version, otherwise you will get link errors."
 #endif
@@ -195,6 +197,12 @@ int main (int argc, char **argv)
       return result;
     }
   }
+
+  // default number of render threads: the number of processors, as in the version with the window
+  // (`+WT` and `Work_Threads` replace it)
+  SYSTEM_INFO sysinfo;
+  GetSystemInfo (&sysinfo);
+  opts.SetThreadCount (sysinfo.dwNumberOfProcessors);
 
   if ((s = std::getenv ("POVINC")) != nullptr)
     opts.AddLibraryPath (s);

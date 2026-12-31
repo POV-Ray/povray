@@ -151,6 +151,10 @@ Changed Behaviour
     that had started, so that a script or batch file could not tell a failure
     from a success. The exit code of a successful render is still 0.
 
+  - The Windows console program now renders on all processors by default, as
+    the other versions do and as the documentation says. It used to take two
+    render threads on any machine. `+WT2` gives the old behaviour.
+
   - With `metallic`, a `specular` highlight now takes the light's colour by
     the angle between the light and the halfway vector, the angle Fresnel
     highlights use, instead of the angle between the light and the surface
