@@ -11127,7 +11127,7 @@ void *Parser::Copy_Identifier (void *Data, int Type)
             New = reinterpret_cast<void *>(new Media(*(reinterpret_cast<Media *>(Data))));
             break;
         case INTERIOR_ID_TOKEN:
-            New = reinterpret_cast<void *>(new Interior(*(reinterpret_cast<Interior *>(Data))));
+            New = reinterpret_cast<void *>(new InteriorPtr(new Interior(**reinterpret_cast<InteriorPtr *>(Data))));
             break;
         case MATERIAL_ID_TOKEN:
             New = reinterpret_cast<void *>(Copy_Material(reinterpret_cast<MATERIAL *>(Data)));
