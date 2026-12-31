@@ -42,6 +42,7 @@
 #include "parser/configparser.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -385,6 +386,13 @@ class Parser : public SceneTask
                 Hold& operator=(const Hold&) = delete;
         };
 
+        /// What a value is read for.
+        struct RValueTarget
+        {
+            std::function<bool()> lost; ///< Whether the target is gone, because it was undefined or went out of scope.
+            bool complete;              ///< Set if the value was complete while the target was still there.
+        };
+
         struct MacroParameter
         {
             char*   name;
@@ -496,7 +504,7 @@ class Parser : public SceneTask
         void Destroy_Ident_Data (void *Data, int Type);
         bool PassParameterByReference (int oldTableIndex);
         POV_PARAM *Create_Parameter ();
-        bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
+        bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target = nullptr);
         const char *Get_Token_String (TOKEN Token_Id);
         void Test_Redefine(TOKEN Previous, TOKEN *NumberPtr, void *Data, bool allow_redefine = true);
         void Assign_LValue(const LValue& lvalue, TOKEN type, void *data);

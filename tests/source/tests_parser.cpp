@@ -905,6 +905,30 @@ BOOST_AUTO_TEST_SUITE( Parser )
                     CheckError(unset + "#fopen File \"data.txt\" read #read (File, " + element + ")", "Attempt to access uninitialized array element.", { { "data.txt", "1, 2" } });
                 }
         }
+
+        BOOST_AUTO_TEST_CASE( TextureAtTheEnd )
+        {
+            // To see whether a texture has more layers, the parser has to read on behind it.
+            const std::string t = "texture { pigment { rgb 1 } } ";
+            CheckAll({
+                // these worked before
+                { kPrint + "#macro M() #local T = " + t + "; #end M() M() N(1)", "1" },
+                { kPrint + "#macro M() #local P = pigment { rgb 1 } #end M() M() N(1)", "1" },
+                { kPrint + "#macro M() #declare T = " + t + "#end M() M() N(defined(T))", "1" },
+                { kPrint + "#macro M() #local T = " + t + t + " #local X = 5; N(X) #end M() M()", "5 5" },
+                { kPrint + "#declare T = " + t + "#undef T N(defined(T))", "0" },
+                // these were refused: the target of the assignment is gone, but the value was complete before
+                { kPrint + "#macro M() #local T = " + t + "#end M() M() N(1)", "1" },
+                { kPrint + "#macro M() #local T = " + t + t + "#end M() M() N(1)", "1" },
+                { kPrint + "#macro M() #local A = array[2]; #local A[1] = " + t + "#end M() M() N(1)", "1" },
+            });
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#include \"last.inc\" N(1)", { { "last.inc", "#local T = " + t + "\n" } }), "1");
+            // the value is not complete when the target goes
+            CheckError("#macro M() #local X = #end M() 5;", "went out of scope");
+            CheckError("#macro M() #local T = texture { pigment { rgb 1 } #end M() }", "went out of scope");
+            CheckError("#macro M() #local T = #end M() " + t, "went out of scope");
+            CheckError("#declare T = " + t + "#declare T = texture { pigment { rgb 1 } #undef T }", "went out of scope");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

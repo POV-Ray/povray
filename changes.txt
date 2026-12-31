@@ -1360,6 +1360,10 @@ Miscellaneous:
     `#undef` and on the left of `#declare`, a macro or a function in it was not
     recognised, and an array element without a value crashed POV-Ray.
 
+  - A `#local` that gives an identifier a texture can now be the last statement
+    of a macro or an include file without a semicolon behind it. This used to
+    write to memory that had been freed.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
