@@ -1061,6 +1061,9 @@ Miscellaneous:
     identifier 'N'"), or counted a wrong number of values if the scene had a
     variable `N` of its own.
 
+  - The macros `Rand_Gamma` and `Rand_Beta` of `rand.inc` ended with a parse
+    error for a shape parameter below 0.5.
+
   - The macros `Round_Conic_Torus` and `Round_Conic_Prism` of `shapes3.inc`
     made a `union` if their last parameter asked for a `merge`, so transparent
     objects showed their inner surfaces.
