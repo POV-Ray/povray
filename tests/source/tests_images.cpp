@@ -999,6 +999,22 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             }
     }
 
+    BOOST_AUTO_TEST_CASE( TransparentAsAWholeBefore38 )
+    {
+        // In scenes for older versions the transparency of the scene is added to that of the picture. The colour stays as it is there, too, also
+        // if the data has been multiplied by the alpha, as in TIFF and OpenEXR files.
+        for (int interpolation : { pov::NO_INTERPOLATION, pov::BILINEAR, pov::BICUBIC, pov::NORMALIZED_DIST })
+            for (bool premultiplied : { false, true })
+                BOOST_TEST_CONTEXT("interpolate " << interpolation << (premultiplied ? ", premultiplied" : ""))
+                {
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGB_Int8,   -1.0f, premultiplied, 0.0f,  0.5f, true, interpolation), "800 400 200 0 500");
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGB_Int8,   -1.0f, premultiplied, 0.75f, 0.0f, true, interpolation), "800 400 200 750 0");
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGBA_Int16,  1.0f, premultiplied, 0.25f, 0.5f, true, interpolation), "800 400 200 250 500");
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGBA_Int16,  0.6f, premultiplied, 0.75f, 0.0f, true, interpolation), "800 400 200 750 400");
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGBA_Int16,  0.6f, premultiplied, 0.25f, 0.5f, true, interpolation), "800 400 200 250 900");
+                }
+    }
+
     BOOST_AUTO_TEST_CASE( NearestColour )
     {
         // A colour that is written to a picture with a palette becomes the colour of the palette that comes nearest.
@@ -1277,6 +1293,42 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                     for (unsigned y = 0; y < 3; ++y)
                         for (unsigned x = 0; x < 10; ++x)
                             BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(x, y)), Index(kept[y][x]));
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( PaletteWithTransparency )
+        {
+            // `transmit N` and `transmit all` in a scene set the transparency of colours of the palette, and leave the colours as they are.
+            const Indices rows = { "0123", "3210" };
+            for (unsigned bits : { 2u, 4u, 8u })
+                BOOST_TEST_CONTEXT(bits << " bits")
+                {
+                    const Bytes file = PaletteTiff(rows, bits, kFour).Make({ PackRows(rows, bits, 1) }, 2);
+                    std::unique_ptr<unsigned char[]> data(new unsigned char[file.size()]);
+                    std::copy(file.begin(), file.end(), data.get());
+                    pov_base::IMemStream stream(data.get(), file.size(), "test");
+                    std::unique_ptr<Image> image(Image::Read(Image::TIFF, &stream));
+                    BOOST_REQUIRE(image != nullptr);
+                    pov::RGBFTColour before[4], after;
+                    for (unsigned x = 0; x < 4; ++x)
+                        image->GetRGBFTValue(x, 0, before[x], false);
+                    std::vector<Image::RGBFTMapEntry> palette; // as the parser does it
+                    image->GetColourMap(palette);
+                    image->SetColourMap(palette);
+                    for (unsigned i = 0; i < 4; ++i)
+                    {
+                        float r, g, b, f, t;
+                        image->GetRGBFTIndexedValue((unsigned char)(i), r, g, b, f, t);
+                        image->SetRGBFTIndexedValue((unsigned char)(i), r, g, b, f, i * 0.25f);
+                    }
+                    for (unsigned x = 0; x < 4; ++x)
+                    {
+                        image->GetRGBFTValue(x, 0, after, false);
+                        BOOST_CHECK_CLOSE(after.red()   + 1.0, before[x].red()   + 1.0, 0.001);
+                        BOOST_CHECK_CLOSE(after.green() + 1.0, before[x].green() + 1.0, 0.001);
+                        BOOST_CHECK_CLOSE(after.blue()  + 1.0, before[x].blue()  + 1.0, 0.001);
+                        BOOST_CHECK_CLOSE(double(after.transm()) + 1.0, x * 0.25 + 1.0, 0.001);
+                    }
                 }
         }
 

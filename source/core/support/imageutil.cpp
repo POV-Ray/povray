@@ -412,9 +412,11 @@ void image_colour_at(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& 
 
     // If either source or destination uses premultiplied alpha, make sure interpolation is done in premultiplied space
     // as it makes the mathematical operations cleaner -- unless the alpha channel is modulated by "transmit all" or
-    // "filter all", in which case we prefer non-premultiplied space.
-    bool getPremul = doProperTransmitAll ? (premul && image->data->IsPremultiplied()) :
-                                           (premul || image->data->IsPremultiplied());
+    // "filter all", in which case we prefer non-premultiplied space. The same goes for "transmit all" in legacy mode, which
+    // is added to each sample: a colour that was multiplied by the alpha of the image must not be divided by the new one.
+    bool addsTransmitAll = image->AllTransmitLegacyMode && !image->data->IsIndexed() && (image->AllTransmit != 0.0);
+    bool getPremul = (doProperTransmitAll || addsTransmitAll) ? (premul && image->data->IsPremultiplied()) :
+                                                                (premul || image->data->IsPremultiplied());
 
     switch(image->Interpolation_Type)
     {
