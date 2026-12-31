@@ -629,6 +629,10 @@ Miscellaneous:
     with "a parse error" if it was given on the command line. It now draws the
     same message there as in an INI file, and the render goes on.
 
+  - In the parameters of a shell-out, `%%` stood for two percent signs instead
+    of one, as documented. A percent sign at the very end of a command made
+    POV-Ray read beyond the end of it.
+
   - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
     identifier 'N'"), or counted a wrong number of values if the scene had a
     variable `N` of its own.
