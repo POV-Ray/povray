@@ -1355,6 +1355,11 @@ Miscellaneous:
     message that says so. Loops, macros that call themselves, and objects or
     textures that are built from one another are not limited by this.
 
+  - The key of a dictionary element in square brackets is now read as an
+    expression of its own everywhere. In `#ifdef`, `#ifndef`, `defined()`,
+    `#undef` and on the left of `#declare`, a macro or a function in it was not
+    recognised, and an array element without a value crashed POV-Ray.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
