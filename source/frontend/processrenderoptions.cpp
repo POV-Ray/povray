@@ -478,7 +478,9 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                     if (ptr == nullptr)
                     {
                         ParseError("No value given for '%s' in 'Declare' option; expected Declare=NAME=NUMBER, or"
-                                   " for a string Declare='NAME=\"text\"' with the whole setting in single quotes.", param);
+                                   " for a string Declare='NAME=\"text\"' with the whole setting in single quotes."
+                                   " On a command line, where the shell takes away one pair of quotes, write"
+                                   " \"Declare='NAME=\\\"text\\\"'\".", param);
                         err = kParseErr;
                     }
                 }
