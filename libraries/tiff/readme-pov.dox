@@ -4,16 +4,17 @@
 @ingroup PovLibraries
 @brief Source code of _libtiff_ 3rd party TIFF library.
 
-This directory contains a slightly adapted libtiff 3.8.2 source distribution,
-and is part of the POV-Ray source distribution package.
+This directory contains the library part of the libtiff 4.7.2 source distribution, and is part of the POV-Ray source
+distribution package. It is only used for the Windows version.
 
 @note
-    This distribution of libtiff differs from the original in the omission of
-    a config file, `libtiff/tiffconf.h`, which is instead re-created during the
-    build process.
+    Upstream's files are unchanged, but only those that POV-Ray needs are here: the library itself, without its tools,
+    tests and manual, and without the codecs that would need further libraries. The settings for Visual C++,
+    `libtiff/tif_config.h.vc` and `libtiff/tiffconf.h.vc`, are ours; the build process copies them to `tif_config.h` and
+    `tiffconf.h`.
 
-Official libtiff source distribution packages can be obtained via <http://simplesystems.org/libtiff/>.
+Official libtiff source distribution packages can be obtained via <https://libtiff.gitlab.io/libtiff/>.
 
-See `COPYRIGHT` file in this directory for licensing information.
+See `LICENSE.md` file in this directory for licensing information.
 
 */

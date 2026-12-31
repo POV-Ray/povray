@@ -44,6 +44,9 @@
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_error.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\libraries\tiff\libtiff\tif_extension.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_fax3.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -54,6 +57,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_getimage.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\libraries\tiff\libtiff\tif_hash_set.c">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_jpeg.c">
@@ -124,6 +130,9 @@
     <ClInclude Include="..\..\libraries\tiff\libtiff\tif_fax3.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\libraries\tiff\libtiff\tif_hash_set.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\libraries\tiff\libtiff\tif_predict.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -134,6 +143,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\libraries\tiff\libtiff\tiffiop.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\libraries\tiff\libtiff\tiffvers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\libraries\tiff\libtiff\uvcode.h">
