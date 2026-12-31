@@ -1173,6 +1173,38 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceOfUndefinedFunctions )
     }
 }
 
+BOOST_AUTO_TEST_CASE( ParametricSurfaceAtTheEndOfItsFunctions )
+{
+    // Half a tube around the z axis. Two of its functions end where the range of u and v does, and are not a number beyond that. The surface goes right to its edges, and has a direction there.
+    typedef const std::vector<double> Uv;
+    World world;
+    Shape half(MakeParametricOf([](Uv& p) { return p[0]; }, [](Uv& p) { return std::sqrt(1.0 - p[0] * p[0]); }, [](Uv& p) { return std::asin(p[1]); },
+                                Vector2d(-1.0, -1.0), Vector2d(1.0, 1.0), Vector3d(-1.7), Vector3d(1.7), 0.01, 10.0));
+    int seen = 0, wrong = 0;
+    for (double angle = 0.01; angle < M_PI; angle += 0.02)
+    {
+        for (double z = -1.56; z < 1.57; z += 0.06)
+        {
+            const Vector3d normal(std::cos(angle), std::sin(angle), 0.0);
+            TraceTicket ticket(5, 0.0);
+            Ray ray(ticket, normal * 3.0 + Vector3d(0.0, 0.0, z), -normal);
+            IStack found(world.thread->stackPool);
+            half->All_Intersections(ray, found, world.thread.get());
+            if (found->size() > 0)
+            {
+                Vector3d result;
+                half->Normal(result, &found->top(), world.thread.get());
+                seen++;
+                wrong += !(std::fabs(dot(result, normal)) > 0.99); // (a parametric surface has no inside, so its normal may point either way)
+                while (found->size() > 0)
+                    found->pop();
+            }
+        }
+    }
+    BOOST_CHECK_GT(seen, 7500);
+    BOOST_CHECK_MESSAGE(wrong == 0, wrong << " of " << seen << " points have a normal that is wrong, or none at all");
+}
+
 BOOST_AUTO_TEST_CASE( ParametricSurfaceOfSteepFunctions )
 {
     // The steeper the functions, the larger the smallest patches of the surface that the search looks at, and the farther away
