@@ -228,6 +228,34 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 }
     }
 
+    BOOST_AUTO_TEST_CASE( ExponentsOfPolynomials )
+    {
+        // changes.txt: "An exponent that is negative or greater than the order is now a parse error. One that is not an integer is still rounded down, now with a
+        // warning."
+        const std::string begin = "polynomial { 3, xyz(", end = "): 1, xyz(0,0,0): -0.5 }";
+        for (const char *term : { "-1,1,0", "1,-1,0", "0,1,-1", "-1,-1,-1", "-0.5,1,0", "4,0,0", "0,4,0", "0,0,4", "5,-1,-1", "1e10,0,0", "-1e10,0,0", "4294967295,1,0" })
+            BOOST_TEST_CONTEXT(term)
+                CheckError(begin + term + end, "Exponent of polynom is out of range");
+        CheckError(begin + "2,2,0" + end, ""); // each is in range, but not their sum
+
+        const auto parse = [&](const char *term)
+        {
+            return Parse(kVersion + kPrint + "#declare P = " + begin + term + end + " N(inside(P, 0.4*x)) N(inside(P, 0.6*x)) N(inside(P, 0.8*x))" + kObject);
+        };
+        const struct { const char *term, *inside; bool warns; } table[] = {
+            { "1,0,0", "1 0 0 ", false }, { "2,0,0", "1 1 0 ", false }, { "3,0,0", "1 1 0 ", false },
+            { "1.7,0,0", "1 0 0 ", true }, { "2.5,0,0", "1 1 0 ", true },
+        };
+        for (const auto& row : table)
+            BOOST_TEST_CONTEXT(row.term)
+            {
+                const Outcome outcome = parse(row.term);
+                BOOST_CHECK_EQUAL(outcome.error, "");
+                BOOST_CHECK_EQUAL(outcome.debug.substr(0, outcome.debug.find('\n')), row.inside);
+                BOOST_CHECK_EQUAL(outcome.warnings.find("rounding down fractional value") != std::string::npos, row.warns);
+            }
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
