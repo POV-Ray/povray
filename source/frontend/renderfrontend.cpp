@@ -836,17 +836,13 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
     const unsigned int width = ropts.TryGetInt(kPOVAttrib_Width, 160);
     const unsigned int height = ropts.TryGetInt(kPOVAttrib_Height, 120);
 
-    // Note: due to the fact that tellg() only returns a 32-bit int on some platforms,
-    // currently this code will only work properly with a state file that is < 4gb in
-    // size, which works out to a render of roughly 16k*16k pixels.
-
     serial = 0;
     vd.imageBackup.reset();
     MakeBackupPath(ropts, vd, outputpath);
 
     std::unique_ptr<IStream> inbuffer(new IFileStream(vd.imageBackupFile().c_str()));
 
-    size_t pos = sizeof(Backup_File_Header);
+    POV_OFF_T pos = sizeof(Backup_File_Header);
 
     if (inbuffer != nullptr)
     {
@@ -944,7 +940,7 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                 throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot append to state output file.");
 
             vd.imageBackup->seekg(0, IOBase::seek_end);
-            vd.imageBackup->seekg(min((POV_OFF_T)pos, vd.imageBackup->tellg()), IOBase::seek_set);
+            vd.imageBackup->seekg(min(pos, vd.imageBackup->tellg()), IOBase::seek_set);
         }
         else
             throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot create state output file stream.");

@@ -157,7 +157,7 @@ class IFileStream final : public IStream
 
         virtual bool eof() const override { return(fail ? true : feof(f) != 0); }
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set) override;
-        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : POV_FTELL(f)); }
         virtual bool clearstate() override { if (f != nullptr) fail = false; return !fail; }
 
         virtual bool read(void *buffer, size_t exactCount) override;
@@ -218,7 +218,7 @@ class OStream : public IOBase
         virtual ~OStream() override;
 
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set) override;
-        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : POV_FTELL(f)); }
         virtual inline bool clearstate() override { if (f != nullptr) fail = false; return !fail; }
         virtual bool eof() const override { return(fail ? true : feof(f) != 0); }
 

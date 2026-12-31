@@ -219,6 +219,10 @@ namespace pov
 // use a larger buffer for more efficient parsing
 #define DEFAULT_ITEXTSTREAM_BUFFER_SIZE 65536
 
+// `long` has 32 bits in 64-bit programs too, so the standard functions can't deal with files of more than 2 GB
+#define POV_FSEEK(stream,offset,whence) _fseeki64(stream,offset,whence)
+#define POV_FTELL(stream) _ftelli64(stream)
+
 // this adds some useful debugging information to each POV-Ray SDL object
 #if defined _DEBUG
   #define OBJECT_DEBUG_HELPER

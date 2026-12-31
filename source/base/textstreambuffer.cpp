@@ -125,7 +125,7 @@ void TextStreamBuffer::printfile(const char *filename, POV_OFF_T offset, POV_LON
 
     if (file != nullptr)
     {
-        fseek(file, offset, SEEK_SET);
+        POV_FSEEK(file, offset, SEEK_SET);
         printfile(file, lines);
         fclose(file);
     }
@@ -136,7 +136,7 @@ void TextStreamBuffer::printfile(FILE *file, POV_LONG lines)
     if (file != nullptr)
     {
         bool stopposset = (lines < 0); // only if walking backwards stop at current position
-        POV_OFF_T stoppos = (POV_OFF_T)(ftell(file));
+        POV_OFF_T stoppos = (POV_OFF_T)(POV_FTELL(file));
         int chr = 0;
 
         if(lines < 0)
@@ -147,12 +147,12 @@ void TextStreamBuffer::printfile(FILE *file, POV_LONG lines)
             // back to the end of that line. Thus, the next step will walk forward
             // again to the beginning of the right line, which is the desired
             // position. Do not change this behavior without testing! [trf]
-            for(POV_OFF_T pos = (POV_OFF_T)(ftell(file)) - 1; (lineoffset < 1) && (pos >= 0); pos--)
+            for(POV_OFF_T pos = (POV_OFF_T)(POV_FTELL(file)) - 1; (lineoffset < 1) && (pos >= 0); pos--)
             {
                 // WARNING: Expensive way to walk backward through a file, but will only
                 // be used when problems are encountered anyway, and then it most likely
                 // does not matter if the output of the message takes a tiny bit longer!
-                fseek(file, pos, SEEK_SET);
+                POV_FSEEK(file, pos, SEEK_SET);
 
                 chr = fgetc(file);
 
@@ -169,7 +169,7 @@ void TextStreamBuffer::printfile(FILE *file, POV_LONG lines)
 
             // beginning of file was previously reached
             if(lineoffset < 1)
-                fseek(file, 0, SEEK_SET);
+                POV_FSEEK(file, 0, SEEK_SET);
 
             while(lineoffset > 0)
             {
@@ -194,7 +194,7 @@ void TextStreamBuffer::printfile(FILE *file, POV_LONG lines)
         {
             chr = fgetc(file);
 
-            if((stopposset == true) && (stoppos == ((POV_OFF_T)(ftell(file)) - 1))) // only if walking backwards stop at initial position
+            if((stopposset == true) && (stoppos == ((POV_OFF_T)(POV_FTELL(file)) - 1))) // only if walking backwards stop at initial position
                 break;
 
             // count newlines in file and replace newlines with system specific newline character
@@ -205,7 +205,7 @@ void TextStreamBuffer::printfile(FILE *file, POV_LONG lines)
                     ungetc(chr, file);
                 else
                 {
-                    if((stopposset == true) && (stoppos == ((POV_OFF_T)(ftell(file)) - 1))) // only if walking backwards stop at initial position
+                    if((stopposset == true) && (stoppos == ((POV_OFF_T)(POV_FTELL(file)) - 1))) // only if walking backwards stop at initial position
                         break;
                 }
                 printf("\n");

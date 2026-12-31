@@ -1418,6 +1418,12 @@ Miscellaneous:
     further, this is now an error. POV-Ray used to read the same part again and
     again, and could hang.
 
+  - Windows: a loop in a scene or include file that begins behind the first 2 GB
+    of the file works. It ended with the error "Unable to seek in input file
+    for #while directive". A render of more than about 100 million pixels,
+    whose state file has more than 2 GB, can be continued. That ended with the
+    error "Cannot access data in file".
+
   - A directive between the parameters of `trace()`, `inside()`,
     `dimension_size()` or `#for` that undefines or replaces one of them no
     longer crashes POV-Ray. The same goes for `trace(M(), ...)` and
