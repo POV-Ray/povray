@@ -305,12 +305,16 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
         boost::scoped_array<unsigned char> buf (new unsigned char [TIFFStripSize(tif)] ());
 
+        bool incomplete = false;
+
         //read the tiff lines and save them in the image
         //with RGB mode, we have to change the order of the 3 samples RGB <=> BGR
         for (int row=0;row<height;row+=RowsPerStrip)
         {
             nrow = (row + (int)RowsPerStrip > height ? height - row : RowsPerStrip);
-            TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf.get(), nrow * LineSize);
+            // Like `TIFFReadRGBAImage()` below, we show what there is of a damaged file.
+            if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf.get(), nrow * LineSize) < 0)
+                incomplete = true;
             for (int l = 0, offset = 0; l < nrow ; l++, offset += LineSize)
                 for (int x = 0 ; x < width ; x++)
                 {
@@ -320,6 +324,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                     image->SetIndexedValue (fromRight ? width-1-x : x, fromBottom ? height-1-(row+l) : row+l, index & (cmap_len - 1)) ;
                 }
         }
+
+        if (incomplete)
+            options.warnings.push_back ("Warning: part of the TIFF file is missing or damaged; the picture is not complete");
     }
     else
     {
