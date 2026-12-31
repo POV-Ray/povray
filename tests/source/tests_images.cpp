@@ -1529,6 +1529,23 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( SeveralPictures )
+        {
+            // The header ends with one white space, or with the two of a Windows line end. A first pixel of 10 looks like the second one.
+            const Bytes next = "P5\n1 1\n255\n" + Byte(0x55);
+            CheckAll(Image::PPM, {
+                { "CR, first pixel is 10, another picture follows",    "P5\n2 1\n255\r" + Hex("0a 40") + next, "2x1: 0a0a0a 404040" },
+                { "the same with 16 bits",                             "P5\n1 1\n65535\r" + Hex("0a0a") + next, "1x1: 0a0a0a" },
+                { "the same in colour",                                "P6\n1 1\n255\r" + Hex("0a 40 80") + "P6\n1 1\n255\n" + Hex("010203"), "1x1: 0a4080" },
+                // these worked before
+                { "CR, first pixel is 10",                             "P5\n2 1\n255\r" + Hex("0a 40"), "2x1: 0a0a0a 404040" },
+                { "CR, another first pixel, another picture follows",  "P5\n2 1\n255\r" + Hex("20 40") + next, "2x1: 202020 404040" },
+                { "CR LF",                                             "P5\r\n2 1\r\n255\r\n" + Hex("20 40"), "2x1: 202020 404040" },
+                { "CR LF, another picture follows",                    "P5\r\n2 1\r\n255\r\n" + Hex("20 40") + next, "2x1: 202020 404040" },
+                { "CR LF, first pixel is 10",                          "P5\r\n2 1\r\n255\r\n" + Hex("0a 40"), "2x1: 0a0a0a 404040" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( CutShort )
         {
             const Bytes files[] = {
