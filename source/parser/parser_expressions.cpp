@@ -3285,7 +3285,7 @@ GenericSpline *Parser::Parse_Spline()
     if (!New)
     {
         if (Old)
-            New = new LinearSpline(*Old);
+            New = Old->Clone();
         else
             New = new LinearSpline();
     }

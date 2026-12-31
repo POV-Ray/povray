@@ -341,6 +341,21 @@ BOOST_AUTO_TEST_SUITE( Parser )
                     BOOST_CHECK_MESSAGE(error.find("include file " + name + ".") != std::string::npos, "got: " << error);
                 }
         }
+
+        BOOST_AUTO_TEST_CASE( KindOfACopy )
+        {
+            // A spline that is made from another one is of the same kind, if none is given.
+            for (const char *kind : { "linear_spline", "quadratic_spline", "cubic_spline", "natural_spline" })
+                BOOST_TEST_CONTEXT(kind)
+                {
+                    const std::string start = kPrint + "#declare A = spline { " + kind + " 0, <0,0,0>, 1, <1,0,0>, 2, <8,0,0>, 3, <27,0,0> } ";
+                    const std::string print = "F(B(0.5).x) F(B(1.5).x) F(B(2.5).x)";
+                    const std::string plain = Debug(start + "#declare B = A; " + print);
+                    BOOST_CHECK_EQUAL(Debug(start + "#declare B = spline { A } " + print), plain);
+                    BOOST_CHECK_EQUAL(Debug(start + "#declare B = spline { A 4, <64,0,0> } #declare C = spline { A " + kind + " 4, <64,0,0> } F(B(1.5).x - C(1.5).x) F(B(3.5).x - C(3.5).x)"), "0.00 0.00");
+                }
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#declare A = spline { cubic_spline 0, 0, 1, 1, 2, 8, 3, 27 } #declare B = spline { A linear_spline } F(B(1.5).x)"), "4.50");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
     BOOST_AUTO_TEST_SUITE( Read )
