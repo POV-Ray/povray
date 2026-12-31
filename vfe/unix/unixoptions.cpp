@@ -929,6 +929,8 @@ namespace vfePlatform
                 {
                     option_name = boost::to_lower_copy(line.substr(0, pos));
                     option_val = line.substr(pos+1, line.length()-pos-1);
+                    boost::trim(option_name);
+                    boost::trim(option_val);
                 }
 #ifdef UNIX_DEBUG
                 cerr << "CUSTOM OPTION:" << endl;
