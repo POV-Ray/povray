@@ -944,6 +944,61 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                 }
     }
 
+    /// The colour of a picture of 4 by 4 pixels in the middle, as an `image_map` shows it: "red green blue filter transmit", in thousandths.
+    /// The picture has the colour (0.8, 0.4, 0.2) everywhere. `premultiplied` is what the reader says about the data; `alpha` < 0: none.
+    std::string ColourInImageMap(ImageDataType type, float alpha, bool premultiplied, float filterAll, float transmitAll, bool before38, int interpolation)
+    {
+        pov::ImageData map;
+        map.data = Image::Create(4, 4, type);
+        map.data->SetPremultiplied(premultiplied);
+        const float f = (premultiplied && (alpha >= 0.0f)) ? alpha : 1.0f;
+        for (unsigned y = 0; y < 4; ++y)
+            for (unsigned x = 0; x < 4; ++x)
+            {
+                if (alpha >= 0.0f)
+                    map.data->SetRGBAValue(x, y, 0.8f * f, 0.4f * f, 0.2f * f, alpha);
+                else
+                    map.data->SetRGBValue(x, y, 0.8f, 0.4f, 0.2f);
+            }
+        map.iwidth = map.iheight = 4;
+        map.width = map.height = 4.0f;
+        map.Interpolation_Type = interpolation;
+        map.AllFilter = filterAll;
+        map.AllTransmit = transmitAll;
+        map.AllTransmitLegacyMode = before38;
+        pov::RGBFTColour colour;
+        int index;
+        pov::image_colour_at(&map, 2.25, 1.75, colour, &index, false);
+        std::string result;
+        for (double value : { colour.red(), colour.green(), colour.blue(), colour.filter(), colour.transm() })
+            result += (result.empty() ? "" : " ") + std::to_string(std::lround(value * 1000.0));
+        return result;
+    }
+
+    BOOST_AUTO_TEST_CASE( TransparentAsAWhole )
+    {
+        // "You can give the entire image a `filter` or `transmit` value using `filter all` or `transmit all`", says the documentation. If the
+        // picture has an alpha channel, its opacity is multiplied by that of the scene since version 3.8. The colour stays as it is.
+        for (int interpolation : { pov::NO_INTERPOLATION, pov::BILINEAR, pov::BICUBIC, pov::NORMALIZED_DIST })
+            BOOST_TEST_CONTEXT("interpolate " << interpolation)
+            {
+                for (bool premultiplied : { false, true })
+                    for (ImageDataType type : { ImageDataType::RGB_Int8, ImageDataType::RGB_Int16 })
+                    {
+                        BOOST_CHECK_EQUAL(ColourInImageMap(type, -1.0f, premultiplied, 0.0f,  0.0f, false, interpolation), "800 400 200 0 0");
+                        BOOST_CHECK_EQUAL(ColourInImageMap(type, -1.0f, premultiplied, 0.0f,  0.5f, false, interpolation), "800 400 200 0 500");
+                        BOOST_CHECK_EQUAL(ColourInImageMap(type, -1.0f, premultiplied, 0.75f, 0.0f, false, interpolation), "800 400 200 750 0");
+                        BOOST_CHECK_EQUAL(ColourInImageMap(type, -1.0f, premultiplied, 0.25f, 0.5f, false, interpolation), "800 400 200 250 500");
+                    }
+                for (bool premultiplied : { false, true })
+                {
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGBA_Int16, 1.0f, premultiplied, 0.25f, 0.5f, false, interpolation), "800 400 200 250 500");
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGBA_Int16, 0.6f, premultiplied, 0.0f,  0.0f, false, interpolation), "800 400 200 0 400");
+                    BOOST_CHECK_EQUAL(ColourInImageMap(ImageDataType::RGBA_Int16, 0.6f, premultiplied, 0.25f, 0.5f, false, interpolation), "800 400 200 150 700");
+                }
+            }
+    }
+
     BOOST_AUTO_TEST_CASE( NearestColour )
     {
         // A colour that is written to a picture with a palette becomes the colour of the palette that comes nearest.
