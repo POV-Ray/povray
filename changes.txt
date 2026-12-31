@@ -825,6 +825,10 @@ Miscellaneous:
     that only has this version got a POV-Ray that cannot read or write OpenEXR
     files.
 
+  - Large pictures are kept in a temporary file while they are rendered. On
+    Windows this failed if the name of the folder for temporary files had
+    certain characters, such as an S with a caron or a euro sign.
+
   - OpenEXR pictures that begin above row 0 can now be read. They crashed the
     64-bit versions of POV-Ray.
 
