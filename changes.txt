@@ -196,9 +196,9 @@ Changed Behaviour
     photon pass.
 
     These tests never truncate or remove an existing file, and leave pipes,
-    FIFOs and devices alone; with `+CC`, though, the render state file
-    handling still opens and removes an existing output file, so a FIFO as
-    the output file needs `-CC`.
+    FIFOs and devices alone. Such an output file now also works with a render
+    state file (`+CC`, the default), which used to hang at a FIFO and to
+    replace a link to a device by a file.
 
   - `file_exists()` now returns false for a file that is found but cannot be
     opened, as documented.

@@ -742,7 +742,7 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StartRender(ViewId
                     throw POV_EXCEPTION(kCannotHandleRequestErr, "Cannot continue trace if output to STDOUT or STDERR is specified");
 
             // File_Length returns -1 if the file doesn't exist
-            if ((filename.length() == 0) || (GetFileLength(filename.c_str()) <= 0))
+            if ((filename.length() == 0) || IsSpecialFile(filename) || (GetFileLength(filename.c_str()) <= 0))
             {
                 if(obj.TryGetBool(kPOVAttrib_BackupTrace, true) == true)
                 {
