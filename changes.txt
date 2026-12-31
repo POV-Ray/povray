@@ -1214,6 +1214,11 @@ Miscellaneous:
     array, was left out and both were identifiers, the second one was taken
     twice: `M(A B)` was read as `M(B, B)`.
 
+  - An identifier can now be used directly behind the `#declare` or `#local`
+    that gives it its first value, if that is a texture without a semicolon
+    behind it, as in `#local T = texture { ... } T`. It was said to be
+    undeclared.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
