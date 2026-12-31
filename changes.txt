@@ -616,6 +616,9 @@ Miscellaneous:
     post-frame command and the end of the frame take. With a preview window,
     the key is now asked for when these are done; one pressed before was lost.
 
+  - In the SDL preview window on Unix, a turn of the mouse wheel ended the pause
+    at the end of a render (`+P`), as if a button had been clicked.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault
