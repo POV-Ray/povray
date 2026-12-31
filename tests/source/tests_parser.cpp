@@ -326,6 +326,28 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Functions )
+
+        BOOST_AUTO_TEST_CASE( NestedMinusSigns )
+        {
+            // Each level used to take twice as long as the one inside it: with 24 levels it was 0.2 s, with 60 it would have been hundreds of years.
+            for (int depth : { 1, 2, 3, 60, 190 })
+                BOOST_TEST_CONTEXT(depth << " levels")
+                {
+                    std::string minus, end;
+                    for (int i = 0; i < depth; ++i)
+                    {
+                        minus += "-(";
+                        end += ")";
+                    }
+                    const std::string value = (depth % 2 == 0) ? "7" : "-7";
+                    BOOST_CHECK_EQUAL(Debug(kPrint + "#declare Fn = function(x) { " + minus + "x" + end + " } N(Fn(7))"), value);
+                    BOOST_CHECK_EQUAL(Debug(kPrint + "#declare Fn = function(x) { " + minus + "3 + 4" + end + " } N(Fn(1))"), value);
+                }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Splines )
 
         // The manual, "Splines": an entry is a value and a vector. changes.txt: "A spline entry with fewer components than the entry before it no

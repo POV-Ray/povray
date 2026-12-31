@@ -949,6 +949,7 @@ bool Parser::expr_err(ExprNode *&, int stage, int)
 void Parser::optimise_expr(ExprNode *node)
 {
     ExprNode *left,*right,*ptr,*temp;
+    ExprNode *done = nullptr; // what stands behind a minus sign, once it has been optimised
     DBL result;
     bool have_result;
     int op,cnt;
@@ -993,6 +994,7 @@ void Parser::optimise_expr(ExprNode *node)
                 if (ptr != nullptr)
                 {
                     optimise_expr(ptr->child);
+                    done = ptr->child;
                     if (ptr->child != nullptr)
                     {
                         left = ptr->child;
@@ -1037,7 +1039,9 @@ void Parser::optimise_expr(ExprNode *node)
                 }
             }
 
-            optimise_expr(right);
+            // (Doing it twice at each level would take twice as long with each level.)
+            if (right != done)
+                optimise_expr(right);
 
             if ((left != nullptr) && (right != nullptr) &&
                 (((ptr->op != OP_MUL) && (ptr->op != OP_DIV)) ||
