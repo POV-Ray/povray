@@ -2527,12 +2527,19 @@ void Parser::Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a)
     }
     Parse_End();
 
-    // At the end of the whole array, the next word must not be looked up yet: it may be the array's own name, and that still
-    // stands for the array's old value.
-    RawToken nextRawToken;
-    if ((Sub > 0) || (PeekRawToken(nextRawToken) && (nextRawToken.lexeme.category == Lexeme::kOther) && (nextRawToken.lexeme.text == ",")))
+    // (A comma behind the whole array separates it from the next item of the list it stands in, so it is not for us.)
+    if (Sub > 0)
         Parse_Comma();
 };
+
+/// Skips a comma behind the values of an array that is declared by itself. It separates nothing, but it has always been accepted.
+void Parser::Skip_Stray_Comma()
+{
+    // The next word must not be looked up yet: it may be the array's own name, and that still stands for the array's old value.
+    RawToken nextRawToken;
+    if (PeekRawToken(nextRawToken) && (nextRawToken.lexeme.category == Lexeme::kOther) && (nextRawToken.lexeme.text == ","))
+        Parse_Comma();
+}
 
 void Parser::Parse_Fopen(void)
 {

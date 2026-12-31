@@ -947,6 +947,7 @@ class Parser final
         void Invoke_Macro(void);
         void Return_From_Macro(void);
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
+        void Skip_Stray_Comma ();
 
         void Parse_Fopen(void);
         void FileBusyError(const DATA_FILE *file);

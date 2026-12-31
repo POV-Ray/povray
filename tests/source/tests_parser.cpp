@@ -969,6 +969,28 @@ BOOST_AUTO_TEST_SUITE( Parser )
                 }
             CheckError("#for (I, 0, 2 #undef I) #end", "#for loop variable must remain defined");
         }
+
+        BOOST_AUTO_TEST_CASE( ArrayInAList )
+        {
+            // An array with its values must leave the comma behind it to the list it stands in.
+            const std::string start = kPrint + "#macro M(P, optional Q) N(P[1]) N(defined(Q)) #end ";
+            CheckAll({
+                // these worked before
+                { kPrint + "#declare A = array[2] { 5, 6 } N(A[1])", "6" },
+                { kPrint + "#declare A = array[2] { 5, 6 }, N(A[1])", "6" },
+                { kPrint + "#declare A = array[2] { 5, 6 }; #declare B = array[1] { 7 }; N(A[1]) N(B[0])", "6 7" },
+                { kPrint + "#declare A = array[2][2] { { 1, 2 }, { 3, 4 } } N(A[1][0])", "3" },
+                { kPrint + "#declare A = array[2][2] { { 1, 2 } { 3, 4 } } N(A[1][0])", "3" },
+                { kPrint + "#declare A = array[2][2] { { 1, 2, }, { 3, 4, }, } N(A[1][0])", "3" },
+                { kPrint + "#declare A = array[2] { array[2] { 1, 2 }, array[1] { 3 } } N(A[0][1]) N(A[1][0])", "2 3" },
+                { kPrint + "#declare D = dictionary { .a: array[2] { 1, 2 }, .b: 3 } N(D.a[1]) N(D.b)", "2 3" },
+                { start + "M(array[2] { 5, 6 }, 7)", "6 1" },
+                { kPrint + "#declare (Q, A) = (3, array[2] { 1, 2 }); N(A[1]) N(Q)", "2 3" },
+                // these were refused
+                { kPrint + "#declare (A, Q) = (array[2] { 1, 2 }, 3); N(A[1]) N(Q)", "2 3" },
+                { start + "M(array[2] { 5, 6 }, )", "6 0" },
+            });
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
