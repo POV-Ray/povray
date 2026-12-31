@@ -361,10 +361,12 @@
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_dirwrite.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_dumpmode.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_error.c" />
+    <ClCompile Include="..\..\libraries\tiff\libtiff\tif_extension.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_fax3.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_fax3sm.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_flush.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_getimage.c" />
+    <ClCompile Include="..\..\libraries\tiff\libtiff\tif_hash_set.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_jpeg.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_luv.c" />
     <ClCompile Include="..\..\libraries\tiff\libtiff\tif_lzw.c" />
@@ -389,10 +391,12 @@
     <ClInclude Include="..\..\libraries\tiff\libtiff\t4.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\tif_dir.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\tif_fax3.h" />
+    <ClInclude Include="..\..\libraries\tiff\libtiff\tif_hash_set.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\tif_predict.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\tiff.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\tiffio.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\tiffiop.h" />
+    <ClInclude Include="..\..\libraries\tiff\libtiff\tiffvers.h" />
     <ClInclude Include="..\..\libraries\tiff\libtiff\uvcode.h" />
   </ItemGroup>
   <ItemGroup>
