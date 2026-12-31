@@ -929,6 +929,46 @@ BOOST_AUTO_TEST_SUITE( Parser )
             CheckError(kPrint + "#macro Loop(I) #for (I, 0, 2) N(I) #declare I = \"text\"; #end #end #declare V = 7; Loop(V)", "#for loop variable must remain defined and numerical during loop.");
             CheckError(kPrint + "#macro Loop(I) #for (I, 0, 2) N(I) #undef I #end #end #declare V = 7; Loop(V)", "#for loop variable must remain defined");
         }
+
+        BOOST_AUTO_TEST_CASE( DirectivesInArguments )
+        {
+            // A directive between the arguments can undefine or replace what an argument in front of it refers to.
+            const std::string ball = kPrint + "#declare O = sphere { 0, 1 } #declare M = <0,0,0>; ";
+            CheckAll({
+                // these worked before
+                { ball + "#declare P = trace(O, <0,0,-5>, z, M); N(P.z) N(M.z) N(inside(O, <0,0,0>)) N(inside(O, <0,0,2>))", "-1 -1 1 0" },
+                { ball + "#declare P = trace(O, <0,0,-5> #declare X = 5; , z); N(P.z) N(X)", "-1 5" },
+                { kPrint + "#declare A = array[2][3]; N(dimension_size(A, 1)) N(dimension_size(A, 2)) N(dimension_size(A, 2 #declare X = 5;)) N(X)", "2 3 3 5" },
+                { kPrint + "#for (I, 0, 2 #declare X = 5;) N(I) #end N(X)", "0 1 2 5" },
+                { kPrint + "#for (I, 1, I + 2) N(I) #end", "1 2 3" },
+                // these read freed memory
+                { kPrint + "#declare A = array[2][3]; N(dimension_size(A, #undef A 2))", "3" },
+                { ball + "#declare P = trace(O, <0,0,-5> #undef O , z); N(P.z) N(defined(O))", "-1 0" },
+                { ball + "#declare P = trace(O, #undef O <0,0,-5>, z, M); N(P.z) N(M.z)", "-1 -1" },
+                { ball + "N(inside(O, #undef O <0,0,0>)) N(defined(O))", "1 0" },
+                { ball + "#declare L = array[1] { O } #declare P = trace(L[0], <0,0,-5> #undef L , z); N(P.z)", "-1" },
+                { ball + "#macro Local() #local B = sphere { 0, 2 } B #end #declare P = trace(Local(), <0,0,-5>, z); N(P.z) N(inside(Local(), <0,0,1.5>))", "-2 1" },
+                { kPrint + "#declare A = array[2][3]; N(dimension_size(A, #declare A = array[7]; 2)) N(dimension_size(A, 1))", "3 7" },
+            });
+            for (const char *change : { "#declare O = box { 0, 1 }", "#declare O = 5;" })
+                BOOST_TEST_CONTEXT(change)
+                {
+                    const std::string c = std::string(" ") + change + " ";
+                    CheckError(ball + "#declare P = trace(O, <0,0,-5>" + c + ", z);", "was undefined or replaced");
+                    CheckError(ball + "#declare P = trace(O," + c + "<0,0,-5>, z);", "was undefined or replaced");
+                    CheckError(ball + "N(inside(O," + c + "<0,0,0>))", "was undefined or replaced");
+                }
+            CheckError(ball + "#declare L = array[1] { O } #declare P = trace(L[0], <0,0,-5> #undef L[0] , z);", "was undefined or replaced");
+            for (const char *change : { "#undef I", "#declare I = \"text\";" })
+                for (const char *loop : { "#for (I, 0, 2 %) #end", "#for (I, 0 %, 2) #end", "#for (I, % 0, 2) #end", "#for (I, 0, 2, 1 %) #end" })
+                {
+                    std::string text = loop;
+                    text.replace(text.find('%'), 1, change);
+                    BOOST_TEST_CONTEXT(text)
+                        BOOST_CHECK(Parse(kVersion + text + kObject).ended);
+                }
+            CheckError("#for (I, 0, 2 #undef I) #end", "#for loop variable must remain defined");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

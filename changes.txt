@@ -1233,6 +1233,12 @@ Miscellaneous:
     further, this is now an error. POV-Ray used to read the same part again and
     again, and could hang.
 
+  - A directive between the parameters of `trace()`, `inside()`,
+    `dimension_size()` or `#for` that undefines or replaces one of them no
+    longer crashes POV-Ray. The same goes for `trace(M(), ...)` and
+    `inside(M(), ...)` if the object is a local one of the macro `M`. An object
+    that is replaced between the parameters is an error.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.

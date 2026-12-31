@@ -8761,6 +8761,23 @@ bool Parser::PassParameterByReference (const Reference& value, int callingContex
     }
 }
 
+Parser::ValueHold::ValueHold(const Reference& r) :
+    reference(r), arrayHold((r.array != nullptr) ? new Hold<POV_ARRAY>(r.array) : nullptr)
+{
+    SymbolTable::Acquire_Entry_Reference(reference.entry);
+}
+
+Parser::ValueHold::~ValueHold()
+{
+    try { SymbolTable::Release_Entry_Reference(reference.entry); }
+    catch (...) {}
+}
+
+TokenId Parser::ValueHold::Type() const
+{
+    return ((reference.array != nullptr) ? reference.array->ElementType(reference.arrayIndex) : *reference.NumberPtr);
+}
+
 Parser::POV_PARAM::POV_PARAM(const Reference& value) :
     NumberPtr(value.NumberPtr), DataPtr(value.DataPtr), entry(value.entry), array(value.array), arrayIndex(value.arrayIndex),
     arrayHold((value.array != nullptr) ? new Hold<POV_ARRAY>(value.array) : nullptr)

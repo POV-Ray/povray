@@ -366,6 +366,23 @@ class Parser final
             {}
         };
 
+        /// Keeps a value from being freed while the rest of a statement is read, as that can contain directives.
+        ///
+        /// If the value is undefined meanwhile, or goes out of scope, it can still be used. If it is replaced, this leads to the new one.
+        class ValueHold final
+        {
+            public:
+                ValueHold(const Reference& r);
+                ~ValueHold();
+                ValueHold(const ValueHold&) = delete;
+                ValueHold& operator=(const ValueHold&) = delete;
+                TokenId Type() const;
+                void* Data() const { return *reference.DataPtr; }
+            private:
+                const Reference reference;
+                const std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
+        };
+
         /// A macro parameter that refers to a value of the caller's.
         ///
         /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
