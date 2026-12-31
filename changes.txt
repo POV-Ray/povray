@@ -895,6 +895,11 @@ Miscellaneous:
     before it. In Arial, Times and Verdana, such letters are now farther from a
     "T" or "V". v3.7 has the same fault.
 
+  - Letters of `text` objects are no longer moved to the right in fonts whose
+    outlines do not have a point at their leftmost place, as in the italic
+    styles of DejaVu Serif, Linux Libertine and Linux Biolinum. They were in
+    v3.7 as well.
+
   - The space between letters of `text` objects no longer ignores most of what
     the font says about pairs of letters if its list is not sorted, as in
     Elephant. v3.7 has the same fault.
