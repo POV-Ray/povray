@@ -517,7 +517,9 @@ case "$1" in
 
 " > "$file"
 
-    grep -A 1000 -E "^#.*@@KDE_BEGIN@@" "./install" | grep -B 1000 -E "^#.*@@KDE_END@@" >> "$file"
+    # (VERSION names the folders of the installed program, which are others for a beta version.)
+    grep -A 1000 -E "^#.*@@KDE_BEGIN@@" "./install" | grep -B 1000 -E "^#.*@@KDE_END@@" \
+      | sed "s/^VERSION=.*/VERSION=$pov_version_dir/" >> "$file"
 
     echo "
 
