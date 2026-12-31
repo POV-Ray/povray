@@ -506,6 +506,19 @@ BOOST_AUTO_TEST_SUITE( Options )
             }
         }
 
+        // Of a number with other text behind it, which draws a warning, no more than 64 characters are kept.
+        // The number is always whole, and never alone.
+        BOOST_AUTO_TEST_CASE( LongNumbers )
+        {
+            const std::string zeros(63, '0'), text(100, 'x');
+            const std::vector<std::pair<std::string, std::string>> cases = {
+                { "25cm", "25cm" }, { zeros + "25cm", "25 cm" }, { zeros + "25  cm", "25 cm" }, { zeros + "25", "25" }, { zeros + "1e5e6", "100000 e6" },
+                { zeros + "7cm", "7 cm" }, { "-0.5" + zeros + "cm", "-0.5 cm" }, { zeros + "25" + text, "25 " + text.substr(0, 61) },
+                { "25" + text, "25" + text.substr(0, 62) }, { text, text.substr(0, 64) } };
+            for (const auto& c : cases)
+                BOOST_CHECK_EQUAL(Written("Declare=Count=" + c.first + "\n"), "Declare=Count=" + c.second + "\n");
+        }
+
         // A number has as many digits as it takes to read the same one again, and no more.
         BOOST_AUTO_TEST_CASE( Numbers )
         {
