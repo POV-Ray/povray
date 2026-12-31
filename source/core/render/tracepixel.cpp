@@ -779,11 +779,16 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
                 // currently, we ignore rays per pixel for this camera sub-type, and furthermore, we don't
                 // sum the meshes: mesh #0 is the left-most camera, and mesh #n is the right-most (we don't
                 // really care if the render width is not a multiple of the number of meshes).
-                unsigned int meshNo = (unsigned int) (x / (width / camera.Meshes.size()));
+                const unsigned int perMesh = (unsigned int) width / camera.Meshes.size();   // columns for each of them
+                const unsigned int column = (unsigned int) x;
+                // the columns that are left over on the right belong to none
+                if (column >= perMesh * camera.Meshes.size())
+                    return false;
+                const unsigned int meshNo = column / perMesh;
 
                 const Mesh *mesh = static_cast<const Mesh *>(camera.Meshes[meshNo]);
                 unsigned int numFaces = mesh->Data->Number_Of_Triangles;
-                unsigned int faceIndex = ((unsigned int) y * (unsigned int) ((unsigned int) width / camera.Meshes.size()) + (unsigned int) x);
+                unsigned int faceIndex = (unsigned int) y * perMesh + (column - meshNo * perMesh);
 
                 // if it's outside the mesh, don't trace the ray.
                 if (faceIndex >= numFaces)

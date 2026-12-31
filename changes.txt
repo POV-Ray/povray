@@ -964,6 +964,11 @@ Miscellaneous:
   - A `mesh_camera` with distribution method 1 and several rays per pixel now
     uses all of its rays.
 
+  - The second and further pictures of a `mesh_camera` with distribution method
+    2, for example the right one of a stereo pair, are no longer shifted by one
+    line each, with as many empty lines at their end. They were in v3.7 as
+    well.
+
   - A `mesh_camera` with distribution type 3, as used for baking textures, no
     longer leaves a part of the picture empty if a face of the mesh has no UV
     coordinates. That part was up to a tenth of the picture wide and high, in
