@@ -619,6 +619,10 @@ Miscellaneous:
   - In the SDL preview window on Unix, a turn of the mouse wheel ended the pause
     at the end of a render (`+P`), as if a button had been clicked.
 
+  - When a picture is scaled down to fit into the preview window on Unix, it now
+    fills the window. Black columns or rows were left at the edge, up to 3 of
+    them in ordinary pictures, and many in very wide or very high ones.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault
