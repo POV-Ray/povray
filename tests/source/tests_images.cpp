@@ -50,6 +50,8 @@
 #include "base/image/colourspace.h"
 #include "base/image/image.h"
 
+#include "core/support/imageutil.h"
+
 // this must be the last file included
 #include "base/povdebug.h"
 
@@ -896,6 +898,38 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                     BOOST_CHECK_NE(message.find("too large"), std::string::npos);
                 }
             }
+    }
+
+    BOOST_AUTO_TEST_CASE( InterpolatedIndex )
+    {
+        // changes.txt: "A `material_map` with `interpolate 3` or `4` no longer shows specks of the material before the right one"
+        // Where all pixels around a point have the same number in the palette, interpolation gives that number.
+        std::vector<Image::RGBMapEntry> palette;
+        for (unsigned i = 0; i < 256; ++i)
+            palette.push_back(Image::RGBMapEntry(i / 255.0f, 0.0f, 0.0f));
+        for (int type : { pov::NO_INTERPOLATION, pov::BILINEAR, pov::BICUBIC, pov::NORMALIZED_DIST })
+            for (unsigned number : { 0u, 1u, 5u, 77u, 255u })
+                BOOST_TEST_CONTEXT("interpolate " << type << ", index " << number)
+                {
+                    pov::ImageData map;
+                    map.data = Image::Create(8, 8, ImageDataType::Colour_Map, palette);
+                    map.iwidth = map.iheight = 8;
+                    map.width = map.height = 8.0f;
+                    map.Interpolation_Type = type;
+                    for (unsigned y = 0; y < 8; ++y)
+                        for (unsigned x = 0; x < 8; ++x)
+                            map.data->SetIndexedValue(x, y, (unsigned char)(number));
+                    unsigned wrong = 0;
+                    for (int y = 0; y < 97; ++y)
+                        for (int x = 0; x < 97; ++x)
+                        {
+                            pov::RGBFTColour colour;
+                            int index = -2;
+                            pov::image_colour_at(&map, 2.0 + x * (4.0 / 97.0), 2.0 + y * (4.0 / 97.0), colour, &index);
+                            wrong += (index != int(number));
+                        }
+                    BOOST_CHECK_EQUAL(wrong, 0u);
+                }
     }
 
     BOOST_AUTO_TEST_SUITE( Iff )
