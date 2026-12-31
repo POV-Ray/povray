@@ -1687,7 +1687,10 @@ int ProcessOptions::Parse_CL_Option(const char *&commandline, POVMSObjectPtr obj
         return kParseErr;
     }
 
-    err = Process_INI_Option(table, value, obj);
+    if(table->key == 0)
+        ParseError("INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
+    else
+        err = Process_INI_Option(table, value, obj);
     delete[] value;
     value = nullptr;
 

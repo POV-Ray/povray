@@ -637,6 +637,24 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK(!q.Messages().empty());
         }
 
+        // Options of old versions that do nothing any more draw a message, here as in an INI file, and are no error.
+        BOOST_AUTO_TEST_CASE( ObsoleteOptions )
+        {
+            for (const std::string option : { "Buffer_Size=128", "Buffer_Output=on", "Create_Histogram=off" })
+            {
+                BOOST_TEST_CONTEXT( option )
+                {
+                    Parsed line((option + " +W320").c_str()), file = Parsed::IniFile(option + "\nWidth=320\n");
+                    BOOST_CHECK(line.Ok());
+                    BOOST_CHECK_EQUAL(line.Int(kPOVAttrib_Width), 320);
+                    BOOST_REQUIRE_EQUAL(line.Messages().size(), 1u);
+                    BOOST_CHECK(line.Messages()[0].find("is no longer used") != std::string::npos);
+                    BOOST_CHECK(file.Ok());
+                    BOOST_CHECK(file.Messages() == line.Messages());
+                }
+            }
+        }
+
         BOOST_AUTO_TEST_CASE( QuotedValues )
         {
             BOOST_CHECK_EQUAL(Parsed("+I\"My Scenes/a b.pov\"").String(kPOVAttrib_InputFile), "My Scenes/a b.pov");

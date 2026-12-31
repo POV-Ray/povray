@@ -1123,6 +1123,10 @@ Miscellaneous:
   - An empty string set via `Declare`, as in `Declare='Suffix=""'`, came out
     as a string that holds a double quote.
 
+  - An option that is no longer used, such as `Buffer_Size`, stopped POV-Ray
+    with "a parse error" if it was given on the command line. It now draws the
+    same message there as in an INI file, and the render goes on.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault
