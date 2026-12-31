@@ -138,6 +138,7 @@ IBufferedTextStream::~IBufferedTextStream()
 int IBufferedTextStream::getchar()
 {
     int chr = 0;
+    const bool putBack = (ungetbuffer != EOF); // (A line end that was put back is a complete one.)
 
     if(ungetbuffer != EOF)
     {
@@ -160,14 +161,14 @@ int IBufferedTextStream::getchar()
 
     if(chr == 10)
     {
-        if(buffer[bufferoffset] == 13)
+        if(!putBack && (buffer[bufferoffset] == 13))
             bufferoffset++;
         chr = '\n';
         lineno++;
     }
     else if(chr == 13)
     {
-        if(buffer[bufferoffset] == 10)
+        if(!putBack && (buffer[bufferoffset] == 10))
             bufferoffset++;
         chr = '\n';
         lineno++;
@@ -331,6 +332,7 @@ IMemTextStream::~IMemTextStream()
 int IMemTextStream::getchar()
 {
     int chr = 0;
+    const bool putBack = (ungetbuffer != EOF); // (A line end that was put back is a complete one.)
 
     if(ungetbuffer != EOF)
     {
@@ -353,14 +355,14 @@ int IMemTextStream::getchar()
 
     if(chr == 10)
     {
-        if((bufferoffset < maxbufferoffset) && (buffer[bufferoffset] == 13))
+        if(!putBack && (bufferoffset < maxbufferoffset) && (buffer[bufferoffset] == 13))
             bufferoffset++;
         chr = '\n';
         lineno++;
     }
     else if(chr == 13)
     {
-        if((bufferoffset < maxbufferoffset) && (buffer[bufferoffset] == 10))
+        if(!putBack && (bufferoffset < maxbufferoffset) && (buffer[bufferoffset] == 10))
             bufferoffset++;
         chr = '\n';
         lineno++;
