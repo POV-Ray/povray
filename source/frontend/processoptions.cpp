@@ -171,6 +171,8 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
             // fully process lines in desired sections
             else
             {
+                std::string unknownkey;
+
                 switch(token)
                 {
                     // end of file
@@ -201,7 +203,7 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                         {
                             file->ungetchar(token);
                             ITextStream::FilePos backtrackpos = file->tellg();
-                            err = Parse_INI_Option(file, section);
+                            err = Parse_INI_Option(file, section, unknownkey);
                             // only one option is allowed per line
                             if(err == kNoErr)
                                 currentline += Parse_INI_Skip_Line(file);
@@ -244,6 +246,10 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
 
                     if(err == kFalseErr)
                         err = ProcessUnknownString(plainstring, obj);
+
+                    // (only now, since a line may also be just the name of a file, such as the scene)
+                    if((err != kNoErr) && !unknownkey.empty())
+                        ParseErrorAt(file, "Unknown key '%s' in INI file.", unknownkey.c_str());
 
                     if (plainstring != nullptr)
                         delete[] plainstring;
@@ -1093,7 +1099,10 @@ int ProcessOptions::Parse_INI_Skip_Line(ITextStream *file)
     return linecount;
 }
 
-int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
+/// Reads an option such as `Width=320` from an INI file.
+/// @param[out] unknownkey  The word at the beginning, if it is not the name of an option. This is not reported
+///                         here, as the line may have another meaning.
+int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj, std::string& unknownkey)
 {
     struct INI_Parser_Table *table = parse_ini_table;
     char *value = nullptr;
@@ -1120,7 +1129,7 @@ int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
     // return if no valid keyword has been found
     if (table->keyword == nullptr)
     {
-        ParseErrorAt(file, "Unknown key '%s' in INI file.", key);
+        unknownkey = key;
         delete[] key;
         return kParseErr;
     }

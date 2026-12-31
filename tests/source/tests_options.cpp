@@ -1131,6 +1131,23 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(Parsed::IniFile("../lib/\n").List(kPOVAttrib_LibraryPath), "../lib/");
             BOOST_CHECK_EQUAL(Parsed::IniFile("~/x.pov\n").String(kPOVAttrib_InputFile), "/home/me/x.pov");
             BOOST_CHECK_EQUAL(Parsed::IniFile("\"./x.pov\"\n").String(kPOVAttrib_InputFile), "./x.pov");
+
+            // such a word is no unknown option, unless nothing else can be made of it
+            const struct { const char *line; const char *kinds; const char *scene; } cases[] = {
+                { "scene.pov", "", "scene.pov" }, { "scene.pov +W99", "", "scene.pov" }, { "lib/", "", "" }, { "my scene.pov", "W3", "my scene.pov" },
+                { "Nonsense=5", "E3 E3", "" }, { "Nonsense = 5", "W3 E3 E3", "" }, { "scene=1.pov", "E3 E3", "" }, { "Nonsense", "E0 E3 E3", "" } };
+            for (const auto& c : cases)
+            {
+                BOOST_TEST_CONTEXT( c.line )
+                {
+                    Parsed file = Parsed::IniFile(std::string("Width=160\n\n") + c.line + "\nHeight=120\n");
+                    BOOST_CHECK_EQUAL(file.Kinds(), c.kinds);
+                    BOOST_CHECK_EQUAL(file.String(kPOVAttrib_InputFile), c.scene);
+                    BOOST_CHECK_EQUAL(file.Ok(), std::string(c.kinds).find('E') == std::string::npos);
+                    if (!file.Ok())
+                        BOOST_CHECK(file.Messages()[file.Messages().size() - 2].find("Unknown key '") == 0);
+                }
+            }
         }
 
         BOOST_AUTO_TEST_CASE( OutputMetadata )

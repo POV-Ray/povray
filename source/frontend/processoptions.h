@@ -207,7 +207,7 @@ class ProcessOptions
         int Parse_INI_Specification(const char *, char *&, char *&);
         int Parse_INI_Skip_Space(ITextStream *, bool);
         int Parse_INI_Skip_Line(ITextStream *);
-        int Parse_INI_Option(ITextStream *, POVMSObjectPtr);
+        int Parse_INI_Option(ITextStream *, POVMSObjectPtr, std::string& unknownkey);
         int Parse_INI_Switch(ITextStream *, int, POVMSObjectPtr);
         char *Parse_INI_String(ITextStream *, int endchr = -1, bool smartmode = false);
         bool Parse_INI_String_Smartmode(ITextStream *);
