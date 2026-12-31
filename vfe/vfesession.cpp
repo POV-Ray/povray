@@ -705,6 +705,7 @@ void vfeSession::WorkerThread()
         {
           POV_LONG ts = GetTimestamp() + 2500;
           m_RenderCancelled = true;
+          m_Frontend->TakeNoMoreFrames ();
           while (POVMS_ProcessMessages (pov::POVMS_GUI_Context, false, false) == kFalseErr)
           {
             ProcessFrontend () ;
@@ -773,6 +774,7 @@ void vfeSession::WorkerThread()
   }
   if (m_LastError == vfeCaughtException || m_LastError == vfeCaughtCriticalError)
   {
+    m_Frontend->TakeNoMoreFrames ();
     while (POVMS_ProcessMessages (pov::POVMS_GUI_Context, false, false) == kFalseErr)
       ProcessFrontend () ;
     ProcessFrontend () ;

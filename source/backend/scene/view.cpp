@@ -1714,7 +1714,10 @@ RTRData::RTRData(ViewData& v, int mrt, double frameRate, bool ra) :
     if (mailbox != nullptr)
         mailbox->Open();
     else
+    {
+        receipt = FrameReceipt::Find(viewData.GetViewId());
         rtrPixels.resize(size_t(width) * size_t(height) * 5);
+    }
 }
 
 RTRData::~RTRData()
@@ -1855,6 +1858,10 @@ const Camera *RTRData::CompletedFrame()
                 if (renderAhead && !HoldFrame(lock))
                     return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
 
+                // without a mailbox, a frame is left out if the front end is too far behind: it would
+                // only wait, and so would all that follow it
+                const bool sendFrame = (mailbox == nullptr) && ((receipt == nullptr) || receipt->MaySend());
+
                 if (mailbox != nullptr)
                 {
                     // the frame just finished becomes the newest one in the mailbox, for the display
@@ -1862,7 +1869,7 @@ const Camera *RTRData::CompletedFrame()
                     // pixels are sent, so nothing can queue up however fast frames are finished.
                     mailbox->Publish();
                 }
-                else
+                else if (sendFrame)
                 {
                     POVMS_Message pixelblockmsg(kPOVObjectClass_PixelData, kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet);
                     POVMS_Attribute pixelattr(rtrPixels);
@@ -1896,10 +1903,11 @@ const Camera *RTRData::CompletedFrame()
 
                 numPixelsCompleted += static_cast<POV_LONG>(width) * height;
 
-                // with a mailbox, progress is reported a few times a second, not once per frame
+                // progress is reported with each frame that is sent, but with a mailbox, or while
+                // frames are left out, only a few times a second
                 // (the last test is for a clock that has been set back)
                 POV_LONG now = progressTimer.ElapsedRealTime();
-                if ((mailbox == nullptr) || (now - lastProgressTime >= 250) || (now < lastProgressTime))
+                if (sendFrame || (now - lastProgressTime >= 250) || (now < lastProgressTime))
                 {
                     lastProgressTime = now;
                     POVMS_Object obj(kPOVObjectClass_RenderProgress);

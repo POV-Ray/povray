@@ -225,6 +225,50 @@ class FrameMailbox final
         FrameMailbox& operator=(const FrameMailbox&) = delete;
 };
 
+/// Keeps the frames of a real-time render that are sent as messages from queueing up.
+///
+/// Where a display takes no frames from a @ref FrameMailbox, the back end sends each of them as a
+/// message. With this, it learns how many of them the front end has not dealt with yet, and
+/// leaves out the frames that are finished while there are two: the one that the front end is
+/// working on, and one for it to go on with, so that it need not wait for the next.
+///
+/// The front end creates it and registers it under the view's identifier. Where the back end finds
+/// none when the render starts, it sends every frame.
+///
+class FrameReceipt final
+{
+    public:
+
+        FrameReceipt() : mAwaited(0) {}
+
+        /// For the back end: asks whether a frame may be sent. If so, it has to be sent. To be
+        /// called by one thread at a time.
+        bool MaySend()
+        {
+            if (mAwaited >= 2)
+                return false;
+            ++mAwaited;
+            return true;
+        }
+
+        /// For the front end: tells that it has dealt with a frame that was sent.
+        void Acknowledge() { --mAwaited; }
+
+        /// Makes a receipt known as that of the view with the given identifier, in place of any
+        /// registered for it before. The registry does not keep the receipt alive.
+        static void Register(int viewId, const std::shared_ptr<FrameReceipt>& receipt);
+
+        /// Removes the registration of the given view's receipt, if any.
+        static void Unregister(int viewId);
+
+        /// Returns the receipt registered for the given view, or `nullptr` if there is none.
+        static std::shared_ptr<FrameReceipt> Find(int viewId);
+
+    private:
+
+        std::atomic<int> mAwaited;      ///< The number of frames that have been sent and not been dealt with.
+};
+
 /// @}
 ///
 //##############################################################################

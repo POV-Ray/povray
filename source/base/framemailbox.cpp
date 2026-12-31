@@ -62,17 +62,61 @@ namespace pov_base
 namespace
 {
 
-typedef std::map<int, std::weak_ptr<FrameMailbox>> MailboxRegistry;
-
-std::mutex& RegistryMutex()
+/// What has been registered under the identifiers of views.
+template<typename T>
+class Registry final
 {
-    static std::mutex theMutex;
-    return theMutex;
+    public:
+
+        void Register(int viewId, const std::shared_ptr<T>& item)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+
+            // forget what is no longer in use
+            for (auto i = mItems.begin(); i != mItems.end(); )
+            {
+                if (i->second.expired())
+                    i = mItems.erase(i);
+                else
+                    ++i;
+            }
+
+            mItems[viewId] = item;
+        }
+
+        void Unregister(int viewId)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+
+            mItems.erase(viewId);
+        }
+
+        std::shared_ptr<T> Find(int viewId)
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+
+            const auto i = mItems.find(viewId);
+            if (i == mItems.end())
+                return std::shared_ptr<T>();
+
+            return i->second.lock();
+        }
+
+    private:
+
+        std::mutex                      mMutex;
+        std::map<int, std::weak_ptr<T>> mItems;
+};
+
+Registry<FrameMailbox>& Mailboxes()
+{
+    static Registry<FrameMailbox> theRegistry;
+    return theRegistry;
 }
 
-MailboxRegistry& Registry()
+Registry<FrameReceipt>& Receipts()
 {
-    static MailboxRegistry theRegistry;
+    static Registry<FrameReceipt> theRegistry;
     return theRegistry;
 }
 
@@ -272,38 +316,34 @@ void FrameMailbox::Close()
 
 void FrameMailbox::Register(int viewId, const std::shared_ptr<FrameMailbox>& mailbox)
 {
-    std::lock_guard<std::mutex> lock(RegistryMutex());
-    MailboxRegistry& registry = Registry();
-
-    // forget the mailboxes that are no longer in use
-    for (MailboxRegistry::iterator i = registry.begin(); i != registry.end(); )
-    {
-        if (i->second.expired())
-            registry.erase(i++);
-        else
-            ++i;
-    }
-
-    registry[viewId] = mailbox;
+    Mailboxes().Register(viewId, mailbox);
 }
 
 void FrameMailbox::Unregister(int viewId)
 {
-    std::lock_guard<std::mutex> lock(RegistryMutex());
-
-    Registry().erase(viewId);
+    Mailboxes().Unregister(viewId);
 }
 
 std::shared_ptr<FrameMailbox> FrameMailbox::Find(int viewId)
 {
-    std::lock_guard<std::mutex> lock(RegistryMutex());
-    MailboxRegistry& registry = Registry();
+    return Mailboxes().Find(viewId);
+}
 
-    MailboxRegistry::iterator i = registry.find(viewId);
-    if (i == registry.end())
-        return std::shared_ptr<FrameMailbox>();
+//******************************************************************************
 
-    return i->second.lock();
+void FrameReceipt::Register(int viewId, const std::shared_ptr<FrameReceipt>& receipt)
+{
+    Receipts().Register(viewId, receipt);
+}
+
+void FrameReceipt::Unregister(int viewId)
+{
+    Receipts().Unregister(viewId);
+}
+
+std::shared_ptr<FrameReceipt> FrameReceipt::Find(int viewId)
+{
+    return Receipts().Find(viewId);
 }
 
 //******************************************************************************

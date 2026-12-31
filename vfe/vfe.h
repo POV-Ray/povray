@@ -359,6 +359,9 @@ namespace vfe
       // TODO: take care of any pending messages (e.g. a thread waiting on a blocking send)
       virtual void InvalidateBackend() { backendAddress = POVMSInvalidAddress; }
 
+      // to be called before the messages that are still in the queue are handled for the last time
+      virtual void TakeNoMoreFrames() { renderFrontend.TakeNoMoreFrames(viewId); }
+
     protected:
       virtual Console *CreateConsole()
         { return new vfeConsole(m_Session, m_Session->GetConsoleWidth()); }
