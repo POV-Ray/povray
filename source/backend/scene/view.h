@@ -114,7 +114,8 @@ class RTRData final
         std::condition_variable event;
         int width;
         int height;
-        unsigned int numPixelsCompleted;
+        /// the pixels of all frames so far, which soon are more than 32 bits can count
+        POV_LONG numPixelsCompleted;
         /// set once the render is being stopped
         bool stopping;
         /// used to limit the rate of progress messages when a mailbox is used

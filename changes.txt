@@ -674,6 +674,10 @@ Miscellaneous:
     showed a black picture: only the first preview pass was ever rendered,
     over and over. The mosaic preview is now left out of real-time renders.
 
+  - The status line of a real-time raytracing render showed negative numbers
+    of frames after some minutes (at 640x480 and 60 frames per second, after
+    about two), and later began to count from zero again.
+
   - A real-time raytracing render could stop completing frames for good, when
     a render thread's wait for the others ended by its time limit just as the
     frame was completed. A real-time render in which a render thread fails
