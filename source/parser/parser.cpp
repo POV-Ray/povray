@@ -9324,6 +9324,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         if (!Parse_RValue (IDENTIFIER_TOKEN, &(rvalue->Token_Number), &(rvalue->Data), nullptr, false, false, true, true, false, MAX_NUMBER_OF_TABLES) ||
             (rvalue->Token_Number != ARRAY_ID_TOKEN))
             Expectation_Error("array RValue");
+        Skip_Stray_Comma();
         POV_ARRAY *a = reinterpret_cast<POV_ARRAY *>(rvalue->Data);
         if (a->maxDim != 0)
             Error ("cannot bulk-assign from multi-dimensional array");
@@ -9957,6 +9958,8 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
 
         CASE (ARRAY_TOKEN)
             Temp_Data  = reinterpret_cast<void *>(Parse_Array_Declare());
+            if (SemiFlag)
+                Skip_Stray_Comma();
             *NumberPtr = ARRAY_ID_TOKEN;
             Test_Redefine(Previous,NumberPtr,*DataPtr, allow_redefine);
             *DataPtr   = Temp_Data;

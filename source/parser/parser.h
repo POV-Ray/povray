@@ -1018,6 +1018,7 @@ class Parser : public SceneTask
         void Add_Entry (SYM_TABLE *table, SYM_ENTRY *Table_Entry);
         void Add_Entry (int Index,SYM_ENTRY *Table_Entry);
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
+        void Skip_Stray_Comma ();
 
         void Parse_Fopen(void);
         void FileBusyError(const DATA_FILE *file);
