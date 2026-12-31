@@ -484,7 +484,8 @@ static void ConvertColor (Image::RGBAMapEntry *pixel, unsigned pixelsize, const 
 *
 *   Reads a Targa image into an RGB image buffer.  Handles 8, 16, 24, 32 bit
 *   formats.  Raw or color mapped. Simple raster and RLE compressed pixel
-*   encoding. Right side up or upside down orientations.
+*   encoding. Right side up or upside down orientations, rows from left to right
+*   or from right to left.
 *
 * CHANGES
 *
@@ -543,6 +544,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     height = tgaheader[14] + (tgaheader[15] << 8);
     psize  = tgaheader[16];
     orien  = tgaheader[17] & 0x20; /* Right side up ? */
+    bool from_right = (tgaheader[17] & 0x10) != 0;
 
     if ((width == 0) || (height == 0))
         throw POV_EXCEPTION(kFileDataErr, "Invalid targa file (image has no pixels)");
@@ -621,6 +623,8 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     if (undeclaredAlpha)
         pixels.resize(SafeUnsignedProduct<size_t>(width, height));
 
+    auto column = [&](int x) { return from_right ? int(width) - 1 - x : x; };
+
     if (compressed)
     {
         /* RLE compressed images */
@@ -648,9 +652,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                     while (h-- >= 0)
                     {
                         if (undeclaredAlpha)
-                            pixels[size_t(line) * width + x] = PackedPixel(pixel);
+                            pixels[size_t(line) * width + column(x)] = PackedPixel(pixel);
                         else
-                            SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                            SetEncodedRGBAValue (image.get(), column(x), line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                         if (++x == width)
                         {
                             if (++y == height)
@@ -668,7 +672,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         throw POV_EXCEPTION(kFileDataErr, "Invalid color map index in targa image");
                     while (h-- >= 0)
                     {
-                        image->SetIndexedValue (x, line, (unsigned char) temp) ;
+                        image->SetIndexedValue (column(x), line, (unsigned char) temp) ;
                         if (++x == width)
                         {
                             if (++y == height)
@@ -695,9 +699,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         }
                         ConvertColor (&pixel, psize, bytes, grey);
                         if (undeclaredAlpha)
-                            pixels[size_t(line) * width + x] = PackedPixel(pixel);
+                            pixels[size_t(line) * width + column(x)] = PackedPixel(pixel);
                         else
-                            SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                            SetEncodedRGBAValue (image.get(), column(x), line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                     }
                     else
                     {
@@ -705,7 +709,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                             throw POV_EXCEPTION(kFileDataErr, "Cannot read data from targa image");
                         if ((unsigned char) temp >= cmlen)
                             throw POV_EXCEPTION(kFileDataErr, "Invalid color map index in targa image");
-                        image->SetIndexedValue (x, line, (unsigned char) temp) ;
+                        image->SetIndexedValue (column(x), line, (unsigned char) temp) ;
                     }
 
                     if (++x == width)
@@ -737,9 +741,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                     }
                     ConvertColor (&pixel, psize, bytes, grey);
                     if (undeclaredAlpha)
-                        pixels[size_t(line) * width + x] = PackedPixel(pixel);
+                        pixels[size_t(line) * width + column(x)] = PackedPixel(pixel);
                     else
-                        SetEncodedRGBAValue (image.get(), x, line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
+                        SetEncodedRGBAValue (image.get(), column(x), line, gamma, 255, pixel.r, pixel.g, pixel.b, pixel.a, premul);
                 }
                 else
                 {
@@ -747,7 +751,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
                         throw POV_EXCEPTION(kFileDataErr, "Cannot read data from targa image");
                     if ((unsigned char) temp >= cmlen)
                         throw POV_EXCEPTION(kFileDataErr, "Invalid color map index in targa image");
-                    image->SetIndexedValue (x, line, (unsigned char) temp) ;
+                    image->SetIndexedValue (column(x), line, (unsigned char) temp) ;
                 }
             }
         }
