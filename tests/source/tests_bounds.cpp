@@ -496,6 +496,28 @@ BOOST_AUTO_TEST_SUITE( Bounds )
         BOOST_CHECK(SameBox(shape->BBox, static_cast<CSG *>(shape.get())->children[1]->BBox));
     }
 
+    BOOST_AUTO_TEST_CASE( SubsurfaceRaysNearASideOfABox )
+    {
+        // Rays for subsurface light transport start just below a surface, and that surface may lie in a side of the object's box.
+        World world;
+        for (const Vector3d& up : { Vector3d(1.0, 0.0, 0.0), Vector3d(0.0, 1.0, 0.0), Vector3d(0.0, 0.0, -1.0) })
+            for (double below : { 0.1, 0.0002, 0.00005, 0.00001 })
+                BOOST_TEST_CONTEXT("start " << below << " below the surface at <" << up[X] << ", " << up[Y] << ", " << up[Z] << ">")
+                {
+                    const Shape shape(new Quadric());
+                    dynamic_cast<Quadric&>(*shape).Square_Terms = Vector3d(1.0, 1.0, 1.0);
+                    dynamic_cast<Quadric&>(*shape).Constant = -1.0;
+                    Make_BBox(shape->BBox, -1.0, -1.0, -1.0, 2.0, 2.0, 2.0);
+                    TraceTicket ticket(1, 0.0);
+                    Intersection hit;
+                    const Ray inside(ticket, up * (1.0 - below), up, Ray::SubsurfaceRay);
+                    BOOST_REQUIRE(Find_Intersection(&hit, shape.get(), inside, world.thread.get()));
+                    BOOST_CHECK_CLOSE_FRACTION(hit.Depth, below, 1e-6);
+                    const Ray ordinary(ticket, up * (1.0 - below), up, Ray::OtherRay);
+                    BOOST_CHECK_EQUAL(Find_Intersection(&hit, shape.get(), ordinary, world.thread.get()), below > 0.0001);
+                }
+    }
+
     BOOST_AUTO_TEST_CASE( PhotonTargets )
     {
         // Photons are shot at a circle around the box of the target. If the target is infinite, only the finite objects of the scene count.

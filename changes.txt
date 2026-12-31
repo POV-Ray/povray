@@ -1201,6 +1201,11 @@ Miscellaneous:
   - An `ovus` no longer gets holes and a ragged surface if it is seen from
     about 1000 times its size or more, as it did in v3.7 as well.
 
+  - Objects with `subsurface` light transport no longer lose a part of their
+    light at surfaces that lie in a side of their bounding box, for example at
+    the top of a `difference` or `prism`. They were up to a few percent too
+    dark there, and more with little `translucency` or a large `mm_per_unit`.
+
   - A ray that passes through very many transparent surfaces with the same
     medium on both sides no longer crashes POV-Ray: after 512 such surfaces it
     ends as a ray does at `max_trace_level`.
