@@ -459,9 +459,12 @@ namespace vfePlatform
         len = 256;  // default buffer size
         char *tmp = new char[len];
 
-        while (getcwd(tmp, len) == nullptr)  // buffer is too small
+        while (getcwd(tmp, len) == nullptr)
         {
+            const int error = errno;
             delete[] tmp;
+            if (error != ERANGE)  // not a matter of the buffer: the directory has been deleted, or may not be read
+                return "./";
             len *= 2;  // double buffer size and try again
             tmp = new char[len];
         }
