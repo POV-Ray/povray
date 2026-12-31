@@ -88,6 +88,9 @@ using namespace pov;
 
 const int MAX_BRACES = 200;
 
+/// Largest number of expressions and directives that may be nested in each other, as each takes some space on the stack.
+const int MAX_NESTING = 1000;
+
 const int MAX_NUMBER_OF_TABLES = 100;
 const int TOKEN_OVERFLOW_RESET_COUNT = 2500;
 const int MAX_PARAMETER_LIST = 56;
@@ -714,6 +717,30 @@ class Parser : public SceneTask
 
         /// true if a #version statement is being parsed
         bool parsingVersionDirective;
+
+        /// Counts a level of nested expressions or directives for as long as it exists.
+        ///
+        /// A directive is nested if it stands where the one before still waits for something, such as its value.
+        /// What a loop or a macro repeats is not nested, nor is an object that is built from another one.
+        ///
+        class NestingLevel final
+        {
+            public:
+                NestingLevel(Parser& parser, const char *error) :
+                    mLevels(parser.mNestingLevels)
+                {
+                    if (mLevels >= MAX_NESTING)
+                        parser.Error("%s", error);
+                    ++mLevels;
+                }
+                ~NestingLevel() { --mLevels; }
+                NestingLevel(const NestingLevel&) = delete;
+                NestingLevel& operator=(const NestingLevel&) = delete;
+            private:
+                int& mLevels;
+        };
+
+        int mNestingLevels = 0;
 
         vector<BraceStackEntry> maBraceStack;
         bool Destroying_Frame;

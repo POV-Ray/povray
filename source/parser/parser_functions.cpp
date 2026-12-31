@@ -317,6 +317,7 @@ void Parser::FNSyntax_DeleteExpression(ExprNode *node)
 
 ExprNode *Parser::parse_expr()
 {
+    const NestingLevel nestingLevel(*this, "Too many nested expressions.");
     ExprNode *current = nullptr;
     ExprNode *node = nullptr;
     TOKEN token;

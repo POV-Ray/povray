@@ -2076,6 +2076,7 @@ void Parser::Where_Warning(POVMSObjectPtr msg)
 
 void Parser::Parse_Directive(int After_Hash)
 {
+    const NestingLevel nestingLevel(*this, "Too many nested directives. Is the value of a '#declare' missing?");
     DBL Value, Value2;
     int Flag;
     char *ts;

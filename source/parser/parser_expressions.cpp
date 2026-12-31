@@ -665,6 +665,7 @@ void Parser::Parse_Spline_Call(EXPRESS& Express, int *Terms)
 
 void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 {
+    const NestingLevel nestingLevel(*this, "Too many nested expressions.");
     int i = 0;
     POV_LONG l1,l2;
     DBL Val,Val2;
@@ -2005,22 +2006,25 @@ void Parser::Parse_Express (EXPRESS& Express,int *Terms)
 
     EXPECT_ONE
         CASE (QUESTION_TOKEN)
-            if (Local_Terms1 != 1)
-                Error("Conditional must evaluate to a float.");
-            Parse_Express(Local_Express1,&Local_Terms1);
-            GET(COLON_TOKEN);
-            Parse_Express(Local_Express2,&Local_Terms2);
-            if (ftrue(Express[0]))
             {
-                Chosen = &Local_Express1;
-                *Terms = Local_Terms1;
+                const NestingLevel nestingLevel(*this, "Too many nested expressions.");
+                if (Local_Terms1 != 1)
+                    Error("Conditional must evaluate to a float.");
+                Parse_Express(Local_Express1,&Local_Terms1);
+                GET(COLON_TOKEN);
+                Parse_Express(Local_Express2,&Local_Terms2);
+                if (ftrue(Express[0]))
+                {
+                    Chosen = &Local_Express1;
+                    *Terms = Local_Terms1;
+                }
+                else
+                {
+                    Chosen = &Local_Express2;
+                    *Terms = Local_Terms2;
+                }
+                POV_MEMCPY(Express,Chosen,sizeof(EXPRESS));
             }
-            else
-            {
-                Chosen = &Local_Express2;
-                *Terms = Local_Terms2;
-            }
-            POV_MEMCPY(Express,Chosen,sizeof(EXPRESS));
         END_CASE
 
         OTHERWISE
