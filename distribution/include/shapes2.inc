@@ -25,6 +25,10 @@
 */
 
 
+#ifndef(Cone_Y)
+#include "shapes_old.inc"
+#end
+
 // Shapes by Tom Price [75300,620]:
 #declare Tetrahedron =
  intersection

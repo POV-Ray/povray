@@ -654,6 +654,12 @@ Miscellaneous:
   - The macros `Rand_Gamma` and `Rand_Beta` of `rand.inc` ended with a parse
     error for a shape parameter below 0.5.
 
+  - The include files `shapes2.inc`, `shapesq.inc`, `skies.inc`,
+    `stones1.inc`, `stones2.inc`, `stones.inc`, `stoneold.inc` and
+    `stdcam.inc` ended with a parse error unless the scene had included
+    `shapes.inc` or `colors.inc` before. They now include what they need, if
+    the scene has not.
+
   - The macros `Round_Conic_Torus` and `Round_Conic_Prism` of `shapes3.inc`
     made a `union` if their last parameter asked for a `merge`, so transparent
     objects showed their inner surfaces.
