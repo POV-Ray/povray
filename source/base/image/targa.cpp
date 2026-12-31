@@ -370,12 +370,19 @@ void Write (OStream *file, const Image *image, const ImageWriteOptions& options)
     file->write(foo,sizeof(foo));
 }
 
-static void ConvertColor (Pixel *pixel, unsigned pixelsize, const unsigned char *bytes)
+static void ConvertColor (Pixel *pixel, unsigned pixelsize, const unsigned char *bytes, bool grey)
 {
     unsigned char r;
     unsigned char g;
     unsigned char b;
     unsigned char a = 255; // default to solid colour
+
+    if (grey && (pixelsize == 16)) // 8 bits of grey and 8 of alpha
+    {
+        pixel->r = pixel->g = pixel->b = bytes[0];
+        pixel->a = bytes[1];
+        return;
+    }
 
     switch (pixelsize)
     {
@@ -562,6 +569,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     bool undeclaredAlpha = !opaque && ((tgaheader[17] & 0x0F) == 0);
     vector<PackedPixel> pixels;
     bool compressed = ftype == 9 || ftype == 10 || ftype == 11;
+    bool grey = ftype == 3 || ftype == 11;
 
     /* Determine if this is a supported Targa type */
     if (ftype < 1 || ftype > 11 || (ftype > 3 && ftype < 9))
@@ -640,7 +648,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                             throw POV_EXCEPTION(kFileDataErr, "Cannot read data from targa image");
                         bytes[k] = (unsigned char) temp;
                     }
-                    ConvertColor (&pixel, psize, bytes);
+                    ConvertColor (&pixel, psize, bytes, grey);
                     while (h-- >= 0)
                     {
                         if (undeclaredAlpha)
@@ -685,7 +693,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                                 throw POV_EXCEPTION(kFileDataErr, "Cannot read data from targa image");
                             bytes[k] = (unsigned char) temp;
                         }
-                        ConvertColor (&pixel, psize, bytes);
+                        ConvertColor (&pixel, psize, bytes, grey);
                         if (undeclaredAlpha)
                             pixels[size_t(line) * width + x] = PackedPixel(pixel);
                         else
@@ -727,7 +735,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
                             throw POV_EXCEPTION(kFileDataErr, "Cannot read data from targa image");
                         bytes[z] = (unsigned char) temp;
                     }
-                    ConvertColor (&pixel, psize, bytes);
+                    ConvertColor (&pixel, psize, bytes, grey);
                     if (undeclaredAlpha)
                         pixels[size_t(line) * width + x] = PackedPixel(pixel);
                     else

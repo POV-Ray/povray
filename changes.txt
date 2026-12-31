@@ -958,6 +958,9 @@ Miscellaneous:
     leave the spare bits at zero are now opaque. They used to come out
     completely transparent.
 
+  - Greyscale Targa pictures with 16 bits per pixel are now read as 8 bits of
+    grey and 8 of alpha. They used to come out in wrong colours.
+
   - GIF pictures whose colour table is marked as sorted can now be read.
 
   - A `material_map` with `interpolate 3` or `4` no longer shows specks of the
