@@ -964,6 +964,11 @@ Miscellaneous:
   - A `mesh_camera` with distribution method 1 and several rays per pixel now
     uses all of its rays.
 
+  - A `mesh_camera` with distribution type 3, as used for baking textures, no
+    longer leaves a part of the picture empty if a face of the mesh has no UV
+    coordinates. That part was up to a tenth of the picture wide and high, in
+    v3.7 as well.
+
   - A `lemon` is no longer drawn with holes, nor does it disappear when the
     camera is far away or photons come from a distant light source.
 

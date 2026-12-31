@@ -847,6 +847,11 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
 
                                 // derive the barycentric co-ordinates from the UV co-ords
                                 double scale = (P2u - P1u) * (P3v - P1v) - (P3u - P1u) * (P2v - P1v);
+
+                                // a face without UV co-ordinates has <0,0> at each corner and covers no part of the picture
+                                if (scale == 0.0)
+                                    continue;
+
                                 double B1 = ((P2u - u) * (P3v - v) - (P3u - u) * (P2v - v)) / scale;
                                 double B2 = ((P3u - u) * (P1v - v) - (P1u - u) * (P3v - v)) / scale;
                                 double B3 = ((P1u - u) * (P2v - v) - (P2u - u) * (P1v - v)) / scale;
