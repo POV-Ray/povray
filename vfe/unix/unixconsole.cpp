@@ -707,6 +707,13 @@ int main (int argc, char **argv)
         fflush(stdout);
         if (error != vfeNoError)
             ErrorExit(session);
+
+        // the warnings that a render with these settings would print
+        vfeSession::MessageType type;
+        std::string str;
+        while (session->GetNextNonStatusMessage(type, str))
+            fprintf(stderr, "%s\n", str.c_str());
+
         session->Shutdown();
         delete session;
         return RETURN_OK;
