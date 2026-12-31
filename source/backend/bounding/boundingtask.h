@@ -77,6 +77,10 @@ class BoundingTask : public SceneTask
         unsigned int boundingThreshold;
         /// number of threads the BSP tree may be built with
         unsigned int buildThreads;
+        /// number of threads it was built with
+        unsigned int usedThreads;
+        /// CPU time of all of them but the task's own, in milliseconds
+        POV_LONG poolCPUTime;
 
         void SendFatalError(pov_base::Exception& e);
 };

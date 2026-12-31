@@ -50,6 +50,9 @@
 #include <boost/thread/condition.hpp>
 #endif
 
+// POV-Ray header files (base module)
+#include "base/timer.h"
+
 // POV-Ray header files (core module)
 #include "core/bounding/bsptree.h"
 #include "core/math/matrix.h"
@@ -328,6 +331,8 @@ BoundingTask::BSPBuildPool::~BSPBuildPool()
 
 void BoundingTask::BSPBuildPool::WorkerThread(unsigned int thread)
 {
+    pov_base::Timer timer;
+
     task.Initialize();
 
     boost::mutex::scoped_lock lock(mutex);
@@ -360,6 +365,9 @@ void BoundingTask::BSPBuildPool::WorkerThread(unsigned int thread)
         else
             workCondition.wait(lock);
     }
+
+    if(timer.HasValidThreadCPUTime())
+        task.poolCPUTime += timer.ElapsedThreadCPUTime();
 
     lock.unlock();
 
@@ -568,7 +576,9 @@ BoundingTask::BoundingTask(shared_ptr<BackendSceneData> sd, unsigned int bt, uns
     SceneTask(new TraceThreadData(dynamic_pointer_cast<SceneData>(sd), seed), boost::bind(&BoundingTask::SendFatalError, this, _1), "Bounding", sd),
     sceneData(sd),
     boundingThreshold(bt),
-    buildThreads(threads)
+    buildThreads(threads),
+    usedThreads(1),
+    poolCPUTime(0)
 {
 }
 
@@ -613,6 +623,7 @@ void BoundingTask::Run()
 
             if(threads > 1)
             {
+                usedThreads = threads;
                 BSPBuildPool pool(*this, threads); // its threads end before it goes out of scope
                 BuildBSPTree(*sceneData, progress, pool, objects);
             }
@@ -644,6 +655,9 @@ void BoundingTask::Finish()
     GetSceneDataPtr()->timeType = TraceThreadData::kBoundingTime;
     GetSceneDataPtr()->realTime = ConsumedRealTime();
     GetSceneDataPtr()->cpuTime = ConsumedCPUTime();
+    if(GetSceneDataPtr()->cpuTime >= 0) // otherwise it isn't known
+        GetSceneDataPtr()->cpuTime += poolCPUTime;
+    GetSceneDataPtr()->threads = usedThreads;
 }
 
 void BoundingTask::SendFatalError(Exception& e)

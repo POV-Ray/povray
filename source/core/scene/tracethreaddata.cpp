@@ -84,6 +84,7 @@ TraceThreadData::TraceThreadData(shared_ptr<SceneData> sd, size_t seed) :
     timeType = kUnknownTime;
     cpuTime = 0;
     realTime = 0;
+    threads = 1;
 
     stochasticRandomGenerator->Seed(stochasticRandomSeedBase);
 

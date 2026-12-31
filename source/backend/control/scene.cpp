@@ -292,7 +292,7 @@ void Scene::GetStatistics(POVMS_Object& parserStats)
             timeData[(*i)->timeType].cpuTime += (*i)->cpuTime;
         else
             timeData[(*i)->timeType].cpuTime = -1;
-        timeData[(*i)->timeType].samples++;
+        timeData[(*i)->timeType].samples += (*i)->threads;
     }
 
     for(size_t i = TraceThreadData::kUnknownTime; i < TraceThreadData::kMaxTimeType; i++)
