@@ -626,6 +626,7 @@ namespace vfePlatform
 
         // iteratively translate all symlinks in the path (dirname and basename)
 #ifdef HAVE_READLINK
+        int links = 0;
         i = 0;
         if(s[i] == '/')
             ++i;
@@ -638,6 +639,9 @@ namespace vfePlatform
             string tmp3 = unix_readlink(tmp1);
             if (tmp3.length() > 0)
             {
+                // a link can lead back to itself; the system gives up after about as many, too
+                if (++links > 40)
+                    return string("");
 #ifdef UNIX_DEBUG
                 cerr << "    ln: " << tmp1 << " -> " << tmp3 << endl;
                 cerr << "  " << tmp3 << tmp2 << endl;
@@ -765,6 +769,14 @@ namespace vfePlatform
                     }
                     string directory = s.substr(begin, i-begin) + "/";
                     s = CanonicalizePath(directory);
+                    if(s.empty())
+                    {
+                        fprintf(stderr,
+                            "%s: %s: %lu: ignored entry: too many symbolic links in '%s'\n",
+                            PACKAGE, conf_name.c_str(), line_number, directory.c_str()
+                        );
+                        return;
+                    }
 
 #ifdef UNIX_DEBUG
                     cerr << "PERMITTED ADD '" << s << "'" << endl;

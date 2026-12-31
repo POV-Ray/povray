@@ -1355,6 +1355,10 @@ Miscellaneous:
     message that says so. Loops, macros that call themselves, and objects or
     textures that are built from one another are not limited by this.
 
+  - Unix: a directory in `povray.conf` whose path has a symbolic link that
+    leads back to itself made POV-Ray hang at the start. Such an entry is now
+    ignored, with a message. v3.7 has the same fault.
+
   - A `parametric` whose `accuracy` or `max_gradient` is zero or negative no
     longer crashes or renders without end: as for an isosurface, the default
     value is used with a warning. A very small `accuracy` no longer crashes

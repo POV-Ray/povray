@@ -223,7 +223,10 @@ namespace vfePlatform
 
         /**
              Converts a file path to standard form replacing
-             relative notations.
+             relative notations and symbolic links.
+
+             @returns the path, or an empty string if it has too many links
+                      (one of them may lead back to itself)
         */
         string CanonicalizePath(const string &path);
 
