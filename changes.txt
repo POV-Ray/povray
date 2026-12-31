@@ -1113,6 +1113,10 @@ Miscellaneous:
     povray.conf lacks its closing bracket; a warning naming the file and line
     is printed instead.
 
+  - On Unix, the last line of `povray.conf` was ignored if the file did not end
+    with a line end. If that was the `forbidden` for shell-outs in the
+    system-wide file, a user could allow them.
+
   - An image width or height below 1 (`+W0`, `+H-100`) is now refused when the
     options are read. A negative value used to be taken as a size of thousands
     of millions of pixels.

@@ -872,21 +872,9 @@ namespace vfePlatform
         if(!user_mode)
             paths = m_permitted_paths;
 
+        // (this includes a last line that ends with the file, after which the stream is no longer "good")
         while(std::getline(Stream, line))
         {
-            // check for failbit and badbit and eofbit
-            if(!Stream.good())
-            {
-                // Only in case of the badbit we can assume that some lower
-                // level system API function has set errno and perror() can be
-                // used safely.
-                if(Stream.bad())
-                {
-                    fprintf(stderr, "%s: error while reading/opening configuration file ", PACKAGE);
-                    perror(conf_name.c_str());
-                }
-                break;
-            }
             // preprocess line
             line = pre_process_conf_line(line);
             ++line_number;
