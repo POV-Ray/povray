@@ -1244,7 +1244,7 @@ namespace vfePlatform
         return true;
     }
 
-    UnixOptionsProcessor::SettingsFileState UnixOptionsProcessor::settings_file_state(const std::string &name, std::string &reason)
+    UnixOptionsProcessor::SettingsFileState UnixOptionsProcessor::settings_file_state(const std::string &name, std::string &reason, bool ini)
     {
         struct stat info;
 
@@ -1268,6 +1268,12 @@ namespace vfePlatform
             reason = std::strerror(EISDIR);
             return SETFILE_UNUSABLE;
         }
+        // (the code that reads INI files has to know their length, and would take this for an empty one)
+        if (ini && (S_ISFIFO(info.st_mode) || S_ISSOCK(info.st_mode)))
+        {
+            reason = "it is a pipe, not a file";
+            return SETFILE_UNUSABLE;
+        }
         // (opening a pipe only to close it again would disturb it)
         if (S_ISREG(info.st_mode))
         {
@@ -1287,7 +1293,7 @@ namespace vfePlatform
     {
         std::string reason;
 
-        switch (settings_file_state(name, reason))
+        switch (settings_file_state(name, reason, true))
         {
             case SETFILE_USABLE:
                 return true;
@@ -1339,7 +1345,7 @@ namespace vfePlatform
         if ((povini != nullptr) && (*povini != '\0'))
         {
             std::string reason;
-            if (settings_file_state(povini, reason) != SETFILE_USABLE)
+            if (settings_file_state(povini, reason, true) != SETFILE_USABLE)
             {
                 fprintf(stderr, "%s: cannot read the file named by the environment variable POVINI, %s: %s\n", PACKAGE, povini, reason.c_str());
                 return false;
