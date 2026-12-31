@@ -849,6 +849,7 @@ class Parser final
 
         void Parse_Global_Settings();
         void Global_Setting_Warn();
+        int Parse_Max_Trace_Level();
 
         void Set_CSG_Children_Flag(ObjectPtr, unsigned int, unsigned int, unsigned int);
         void Set_CSG_Tree_Flag(ObjectPtr, unsigned int, int);

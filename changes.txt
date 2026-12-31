@@ -1188,6 +1188,10 @@ Miscellaneous:
     of its own to make a triangle. This used to crash POV-Ray. v3.7 has the
     same fault.
 
+  - A very large `max_trace_level` (2147483648 or more, for example `1e10`) was
+    taken for 1 without a warning, so the image had no reflections. As with
+    other numbers above 256, the level is now 256, and there is a warning.
+
   - A `parametric` whose `accuracy` or `max_gradient` is zero or negative no
     longer crashes or renders without end: as for an isosurface, the default
     value is used with a warning. A very small `accuracy` no longer crashes
