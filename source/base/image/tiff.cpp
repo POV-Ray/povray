@@ -208,10 +208,12 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
     if (RowsPerStrip > height)
         RowsPerStrip = height;
-    TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &Orientation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &SamplePerPixel);
     TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &ExtraSamples, &ExtraSampleInfo);
+    // If the file does not say what its samples mean, the library goes by their number, and so do we.
+    if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation))
+        PhotometricInterpretation = (SamplePerPixel - ExtraSamples == 3) ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK;
 
     // [CLi] TIFF provides alpha mode information in the TIFFTAG_EXTRASAMPLES field, so that's the preferred mode to use
     // for the image container unless the user overrides (e.g. to handle a non-compliant file).
@@ -251,7 +253,11 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         //load the palette
         int cmap_len = (1 << BitsPerSample);
 
-        TIFFGetField(tif, TIFFTAG_COLORMAP, &red, &green, &blue);
+        if (!TIFFGetField(tif, TIFFTAG_COLORMAP, &red, &green, &blue))
+        {
+            TIFFClose(tif);
+            throw POV_EXCEPTION(kFileDataErr, "Cannot read the palette of the TIFF file");
+        }
 
         vector<Image::RGBMapEntry> colormap ;
         Image::RGBMapEntry entry;
