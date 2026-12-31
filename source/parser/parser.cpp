@@ -9458,8 +9458,10 @@ void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
     Test_Redefine(previous, numberPtr, *lvalue.dataPtr, lvalue.allowRedefine || ((lvalue.array != nullptr) && lvalue.array->mixedType));
     *lvalue.dataPtr = data;
 
-    // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one.
-    if (Token.Unget_Token && CurrentTokenRefersToValue() && (Token.DataPtr == lvalue.dataPtr))
+    // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one, or to none.
+    // (A name that is in no table leaves the token's `DataPtr` as it was.)
+    const bool hadNoValue = (Token.Token_Id == IDENTIFIER_TOKEN) && (Token.table != nullptr);
+    if (Token.Unget_Token && (CurrentTokenRefersToValue() || hadNoValue) && (Token.DataPtr == lvalue.dataPtr))
     {
         Token.Token_Id = Conversion_Util_Table[type];
         Token.Function_Id = type;

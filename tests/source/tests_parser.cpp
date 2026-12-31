@@ -970,6 +970,24 @@ BOOST_AUTO_TEST_SUITE( Parser )
                     });
                 }
         }
+
+        BOOST_AUTO_TEST_CASE( WordReadBeforeTheFirstValue )
+        {
+            // the same, when the word behind the value stands for something that had no value yet
+            const std::string t = "texture { pigment { rgb 1 } } ";
+            CheckAll({
+                // these worked before
+                { kPrint + "#macro M() #local T = " + t + "; T #end sphere { 0, 1 texture { M() } } N(1)", "1" },
+                { kPrint + "#macro M() #local P = pigment { rgb 1 } P #end sphere { 0, 1 pigment { M() } } N(1)", "1" },
+                { kPrint + "#declare T = " + t + "#macro M() #declare T = " + t + "T #end sphere { 0, 1 texture { M() } } N(1)", "1" },
+                // these did not
+                { kPrint + "#macro M() #local T = " + t + "T #end sphere { 0, 1 texture { M() } } sphere { 0, 1 texture { M() } } N(1)", "1" },
+                { kPrint + "#macro M() #declare T = " + t + "T #end sphere { 0, 1 texture { M() } } N(1)", "1" },
+                { kPrint + "#declare D = dictionary {} #macro M() #declare D.T = " + t + "D.T #end sphere { 0, 1 texture { M() } } N(1)", "1" },
+                { "#version 3.1; " + kPrint + "#macro M() #local X = 5 X #end #declare Y = M() N(Y)", "5" },
+            });
+            CheckError("#macro M() #local T = " + t + "Unknown #end sphere { 0, 1 texture { M() } }", "undeclared identifier");
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
