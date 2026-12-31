@@ -1256,6 +1256,10 @@ Miscellaneous:
     UTF-8 and other encodings, ended the parsing with an error. Form feeds and
     vertical tabs count as blanks again, as in v3.7.
 
+  - File names with characters beyond U+FFFF, such as emoji, are now written
+    correctly to the file that `Create_Ini` makes, and found through library
+    paths with such characters. Other characters came out in their place.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
