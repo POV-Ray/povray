@@ -246,4 +246,44 @@ BOOST_AUTO_TEST_SUITE( StandardStreams )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( TextLines )
+
+        static std::string Lines(pov_base::ITextStream& text, bool putBack)
+        {
+            std::string result;
+            for (int c = text.getchar(); c != EOF; c = text.getchar())
+            {
+                if (putBack)
+                {
+                    text.ungetchar(c);
+                    BOOST_CHECK_EQUAL(text.getchar(), c);
+                }
+                if (c != '\n')
+                    result += char(c) + std::to_string(text.line()) + " ";
+            }
+            return result + "end " + std::to_string(text.line());
+        }
+
+        BOOST_AUTO_TEST_CASE( LineEnds )
+        {
+            // Whoever reads a character too many puts it back. With single CRs that used to skip the line behind it if it was empty, so messages named the wrong line.
+            for (const std::string end : { "\n", "\r\n", "\r", "\n\r" })
+                for (bool putBack : { false, true })
+                    BOOST_TEST_CONTEXT("line end " << int(end[0]) << ", " << end.size() << " characters, " << (putBack ? "" : "not ") << "put back")
+                    {
+                        const std::string file = "a" + end + "b" + end + end + "c" + end + end + end + "d" + end + end;
+                        const unsigned char *data = reinterpret_cast<const unsigned char *>(file.data());
+                        const pov_base::UCS2String name = pov_base::ASCIItoUCS2String("lines");
+                        pov_base::IBufferedTextStream buffered(name.c_str(), new pov_base::IMemStream(data, file.size(), "lines"));
+                        BOOST_CHECK_EQUAL(Lines(buffered, putBack), "a1 b2 c4 d7 end 9");
+                        pov_base::ITextStream::FilePos start;
+                        start.offset = 0;
+                        start.lineno = 1;
+                        pov_base::IMemTextStream kept(name.c_str(), data, file.size(), start);
+                        BOOST_CHECK_EQUAL(Lines(kept, putBack), "a1 b2 c4 d7 end 9");
+                    }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE_END()
