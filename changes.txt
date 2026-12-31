@@ -892,6 +892,10 @@ Miscellaneous:
   - TIFF pictures with a palette in a compression that cannot be read now give
     an error instead of a picture in one colour.
 
+  - POV-Ray for Windows now has version 4.7.2 of the TIFF library, instead of
+    3.8.2 from 2006, which could crash or hang on damaged files. TIFF pictures
+    with Deflate (ZIP) compression can now be read on Windows, too.
+
   - BMP pictures stored from top to bottom can now be read, and those with 1
     bit per pixel no longer come out in one flat colour.
 

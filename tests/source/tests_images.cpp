@@ -1321,6 +1321,21 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             BOOST_CHECK_EQUAL(r, 1.0f);
         }
 
+        BOOST_AUTO_TEST_CASE( Deflate )
+        {
+            // changes.txt: "TIFF pictures with Deflate (ZIP) compression can now be read on Windows, too."
+            const Indices rows = { "0123", "3210", "1122" };
+            for (unsigned compression : { 8u, 32946u }) // (the second is the older number for the same)
+                BOOST_TEST_CONTEXT("compression " << compression)
+                {
+                    BOOST_CHECK_EQUAL(Read(Image::TIFF, PaletteTiff(rows, 8, kFour, false, 0, compression).Make({ PngFile::Zlib(PackRows(rows, 8, 1)) }, 3)), Expected(rows, kFour));
+                    TiffFile rgb;
+                    rgb.Tag(256, TiffFile::kShort, { 2 }).Tag(257, TiffFile::kShort, { 1 }).Tag(258, TiffFile::kShort, { 8, 8, 8 })
+                       .Tag(259, TiffFile::kShort, { compression }).Tag(262, TiffFile::kShort, { 2 }).Tag(277, TiffFile::kShort, { 3 });
+                    BOOST_CHECK_EQUAL(Read(Image::TIFF, rgb.Make({ PngFile::Zlib(Hex("ff0000 00ff00")) }, 1)), "2x1: ff0000 00ff00");
+                }
+        }
+
         BOOST_AUTO_TEST_CASE( UnknownCompression )
         {
             // changes.txt: "TIFF pictures with a palette in a compression that cannot be read now give an error instead of a
