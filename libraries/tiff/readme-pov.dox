@@ -8,10 +8,16 @@ This directory contains the library part of the libtiff 4.7.2 source distributio
 distribution package. It is only used for the Windows version.
 
 @note
-    Upstream's files are unchanged, but only those that POV-Ray needs are here: the library itself, without its tools,
-    tests and manual, and without the codecs that would need further libraries. The settings for Visual C++,
-    `libtiff/tif_config.h.vc` and `libtiff/tiffconf.h.vc`, are ours; the build process copies them to `tif_config.h` and
-    `tiffconf.h`.
+    Only those of upstream's files that POV-Ray needs are here: the library itself, without its tools, tests and manual,
+    and without the codecs that would need further libraries. The settings for Visual C++, `libtiff/tif_config.h.vc` and
+    `libtiff/tiffconf.h.vc`, are ours; the build process copies them to `tif_config.h` and `tiffconf.h`.
+
+@note
+    Upstream's files are unchanged, except for one correction in `_TIFFReadEncodedTileAndAllocBuffer()` in
+    `libtiff/tif_read.c`: the size of an uncompressed tile is compared with the number of bytes that were read, and not
+    with the size of the buffer for them, which is rounded up to a multiple of 1,024. Without this, pictures in small
+    uncompressed tiles are refused, unless the file is mapped into memory, which POV-Ray does not do. A newer version of
+    the library needs the same correction if upstream has not made it by then.
 
 Official libtiff source distribution packages can be obtained via <https://libtiff.gitlab.io/libtiff/>.
 
