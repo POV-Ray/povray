@@ -22,6 +22,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `tests_numbers.cpp` | `int` and `div` beyond 2^31 (`base/mathutil.h`, `vm/fnpovfpu.cpp`), and the cache of the crackle pattern: what is in it never changes a value; the table of albedos for subsurface light transport, also outside of its range |
 | `tests_parser.cpp` | the parser: small scenes that are parsed as in POV-Ray, but not rendered, and what they print: `#read`, large integers, splines, mesh counts, arrays, dictionaries, macros and their parameters; files, cameras, polynomials and other parts of a scene that it once got wrong |
 | `tests_changing.cpp` | the parser again: arrays, dictionaries, macros, functions and splines that a scene undefines, replaces or gives another type while it uses them |
+| `tests_bounding.cpp` | the boxes that bound objects (`core/bounding`): how they are kept in single precision, and that the BSP tree hands over every object whose box a ray passes through |
 | `tests_bounds.cpp` | the bounding boxes of planes and polynomials that are clipped, transformed or part of an intersection: nothing that can be seen lies outside of them |
 | `tests_lemon.cpp` | where rays meet a `lemon` (`core/shape/lemon.cpp`), from near and far, from inside and from its surface |
 | `tests_camera.cpp` | the rays of a `mesh_camera` (`core/render/tracepixel.cpp`): which face each of them starts from |
