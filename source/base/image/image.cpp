@@ -768,10 +768,10 @@ class ColourMapImage : public Image
 
             for(size_t i = 0; i < colormap.size(); i++)
             {
-                float d(RGB2Gray(fabs(colormap[i].red - red), fabs(colormap[i].green - green), fabs(colormap[i].red - blue)));
+                float d(RGB2Gray(fabs(colormap[i].red - red), fabs(colormap[i].green - green), fabs(colormap[i].blue - blue)));
                 if(d < diff)
                 {
-                    d = diff;
+                    diff = d;
                     best = (unsigned char)i;
                 }
             }
@@ -785,11 +785,11 @@ class ColourMapImage : public Image
 
             for(size_t i = 0; i < colormap.size(); i++)
             {
-                float d((RGB2Gray(fabs(colormap[i].red - red), fabs(colormap[i].green - green), fabs(colormap[i].red - blue)) * 3.0f +
+                float d((RGB2Gray(fabs(colormap[i].red - red), fabs(colormap[i].green - green), fabs(colormap[i].blue - blue)) * 3.0f +
                          fabs(colormap[i].filter - alpha)) / 4.0f);  // with RGBAColourMap, .filter is actually alpha
                 if(d < diff)
                 {
-                    d = diff;
+                    diff = d;
                     best = (unsigned char)i;
                 }
             }
@@ -803,11 +803,11 @@ class ColourMapImage : public Image
 
             for(size_t i = 0; i < colormap.size(); i++)
             {
-                float d((RGB2Gray(fabs(colormap[i].red - red), fabs(colormap[i].green - green), fabs(colormap[i].red - blue)) * 3.0f +
+                float d((RGB2Gray(fabs(colormap[i].red - red), fabs(colormap[i].green - green), fabs(colormap[i].blue - blue)) * 3.0f +
                          fabs(colormap[i].filter - filter) + fabs(colormap[i].transm - transm)) / 5.0f);
                 if(d < diff)
                 {
-                    d = diff;
+                    diff = d;
                     best = (unsigned char)i;
                 }
             }
