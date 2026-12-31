@@ -212,7 +212,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
     TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
     TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);
-    TIFFGetField(tif, TIFFTAG_ORIENTATION, &Orientation);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &Orientation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &SamplePerPixel);
     TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &ExtraSamples, &ExtraSampleInfo);
 
@@ -236,30 +236,12 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
     LineSize = TIFFScanlineSize(tif);
 
-#if 0
-    // For now we are ignoring the orientation of the image...
-    switch (Orientation)
-    {
-    case ORIENTATION_TOPLEFT:
-        break;
-    case ORIENTATION_TOPRIGHT:
-        break;
-    case ORIENTATION_BOTRIGHT:
-        break;
-    case ORIENTATION_BOTLEFT:
-        break;
-    case ORIENTATION_LEFTTOP:
-        break;
-    case ORIENTATION_RIGHTTOP:
-        break;
-    case ORIENTATION_RIGHTBOT:
-        break;
-    case ORIENTATION_LEFTBOT:
-        break;
-    default:
-        break;
-    }
-#endif
+    // Whether the first row is the bottom one, and the first pixel of a row the rightmost one. This is for the images that we
+    // read ourselves; `TIFFReadRGBAImage()` takes care of it. Like the TIFF library, we do not swap rows and columns.
+    bool fromBottom = (Orientation == ORIENTATION_BOTRIGHT) || (Orientation == ORIENTATION_BOTLEFT) ||
+                      (Orientation == ORIENTATION_RIGHTBOT) || (Orientation == ORIENTATION_LEFTBOT);
+    bool fromRight  = (Orientation == ORIENTATION_TOPRIGHT) || (Orientation == ORIENTATION_BOTRIGHT) ||
+                      (Orientation == ORIENTATION_RIGHTTOP) || (Orientation == ORIENTATION_RIGHTBOT);
 
     //PhotometricInterpretation = 2 image is RGB
     //PhotometricInterpretation = 3 image have a color palette
@@ -321,7 +303,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
             TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf.get(), nrow * LineSize);
             for (int l = 0, offset = 0; l < nrow ; l++, offset += LineSize)
                 for (int x = 0 ; x < width ; x++)
-                    image->SetIndexedValue (x, row+l, buf[offset+x]) ;
+                    image->SetIndexedValue (fromRight ? width-1-x : x, fromBottom ? height-1-(row+l) : row+l, buf[offset+x]) ;
         }
     }
     else
