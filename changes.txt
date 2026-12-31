@@ -636,6 +636,10 @@ Miscellaneous:
     `%w` and `%h` were 0 if no image size was given; they are now 160 and 120,
     the size that is rendered in this case.
 
+  - Windows: a file on another computer can now be named with forward slashes
+    too, as in `//server/share/scene.pov`. This was taken for a path on the
+    current drive.
+
   - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
     identifier 'N'"), or counted a wrong number of values if the scene had a
     variable `N` of its own.
