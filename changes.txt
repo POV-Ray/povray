@@ -777,6 +777,11 @@ Miscellaneous:
     than the order is now a parse error. One that is not an integer is still
     rounded down, now with a warning.
 
+  - A `cubic`, `quartic`, `poly` or `polynomial` could not be seen along a
+    direction in which its equation is linear: a surface such as
+    z = x^3 - 3*x*y^2 was missing from the image of an orthographic camera
+    that looks along z, and let a parallel light through from there.
+
   - If only a part of an image is rendered, radiosity no longer leaves
     coloured squares beside it on the display.
 

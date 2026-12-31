@@ -223,6 +223,20 @@ BOOST_AUTO_TEST_SUITE( Parser )
             }
     }
 
+    BOOST_AUTO_TEST_CASE( PolynomialsLinearAlongTheRay )
+    {
+        // changes.txt: "A `cubic`, `quartic`, `poly` or `polynomial` could not be seen along a direction in which its equation is linear ..."
+        const std::string hit = kPrint + "#macro Hit(P, From, D) #local Normal = <0,0,0>; #local H = trace(P, From, D, Normal); F(H.x) F(H.y) F(H.z) N(vlength(Normal)) #end\n";
+        const std::string surface = hit + "#declare Heights = polynomial { 3, xyz(0,0,1): 1, xyz(3,0,0): -0.3, xyz(1,2,0): 0.9 }\n"; // z = 0.3 (x^3 - 3 x y^2)
+        BOOST_CHECK_EQUAL(Debug(surface + "Hit(Heights, <1, 1, -10>, z)"), "1.00 1.00 -0.60 1");
+        BOOST_CHECK_EQUAL(Debug(surface + "Hit(Heights, <-1, 1, 10>, -z)"), "-1.00 1.00 0.60 1");
+        BOOST_CHECK_EQUAL(Debug(surface + "Hit(Heights, <1, 1, 10>, z)"), "0.00 0.00 0.00 0"); // it is behind the start of this one
+        BOOST_CHECK_EQUAL(Debug(surface + "Hit(object { Heights rotate 90*x }, <1, 10, 1>, -y)"), "1.00 0.60 1.00 1");
+        for (const char *order : { "3", "4", "7", "35" })
+            BOOST_TEST_CONTEXT("order " << order)
+                BOOST_CHECK_EQUAL(Debug(hit + "Hit(polynomial { " + order + ", xyz(1,0,0): 1, xyz(0,0,0): -1 }, <5, 2, 3>, -x)"), "1.00 2.00 3.00 1");
+    }
+
     BOOST_AUTO_TEST_SUITE( Expressions )
 
         // The manual, "Float Functions". changes.txt: "`int`, `div` and the bitwise functions now give correct results beyond 2^31. `div` and
