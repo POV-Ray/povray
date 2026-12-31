@@ -490,6 +490,86 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Nesting )
+
+        // changes.txt: "Expressions or directives that are nested more than 1,000 levels deep"
+
+        static std::string Repeat(const std::string& text, int count)
+        {
+            std::string all;
+            for (int i = 0; i < count; ++i)
+                all += text;
+            return all;
+        }
+
+        /// Statements in which something is nested to a given depth, and what they print.
+        struct Nested
+        {
+            const char *what;
+            std::string (*statements)(int depth);
+            std::string expected;
+        };
+
+        static const std::vector<Nested> kNested = {
+            { "not",                    [](int n) { return "N(" + Repeat("!", n) + "1)"; },                                                     "1" },
+            { "minus",                  [](int n) { return "N(" + Repeat("-", n) + "1)"; },                                                     "1" },
+            { "conditions",             [](int n) { return "N((" + Repeat("0 ? 1 : ", n) + "7))"; },                                            "7" },
+            { "brackets in a function", [](int n) { return "#declare Fn = function(x) { " + Repeat("(", n) + "x" + Repeat(")", n) + " } N(Fn(7))"; }, "7" },
+            { "calls in a function",    [](int n) { return "#declare Fn = function(x) { " + Repeat("abs(", n) + "x" + Repeat(")", n) + " } N(Fn(-7))"; }, "7" },
+            { "declarations",           [](int n) { return Repeat("#declare A = ", n) + Repeat("7; ", n) + "N(A)"; },                           "7" },
+        };
+
+        BOOST_AUTO_TEST_CASE( Deep )
+        {
+            for (const Nested& nested : kNested)
+                BOOST_TEST_CONTEXT(nested.what)
+                {
+                    // these worked before
+                    for (int depth : { 2, 100, 980 })
+                        BOOST_CHECK_EQUAL(Debug(kPrint + nested.statements(depth)), nested.expected);
+                    // these did not, or only with a larger stack
+                    for (int depth : { 1001, 5000, 200000 })
+                        CheckError(kPrint + nested.statements(depth), "Too many nested ");
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( MissingValue )
+        {
+            // The value of a `#declare` is missing in a loop, so that each one is taken for the value of the one before.
+            CheckError("#for (I, 1, 100000) #declare A = #end", "Too many nested directives. Is the value of a '#declare' missing?");
+            CheckError("#for (I, 1, 100000) ##declare A = I; #end", "Too many nested ");
+            CheckError("#for (I, 1, 100000) #debug #end", "Too many nested directives.");
+        }
+
+        BOOST_AUTO_TEST_CASE( Braces )
+        {
+            const auto brackets = [](int n) { return kPrint + "#declare A = " + Repeat("(", n) + "7" + Repeat(")", n) + "; N(A)"; };
+            const auto unions = [](int n) { return Repeat("union { ", n) + "sphere { 0, 1 } sphere { 1, 1 } " + Repeat("} ", n); };
+            BOOST_CHECK_EQUAL(Debug(brackets(200)), "7");
+            BOOST_CHECK_EQUAL(Debug(unions(199)), "");
+            for (int depth : { 201, 1000, 100000 })
+            {
+                CheckError(brackets(depth), "Too many nested braces, parentheses etc.");
+                CheckError(unions(depth), "Too many nested braces, parentheses etc.");
+            }
+        }
+
+        BOOST_AUTO_TEST_CASE( NotNested )
+        {
+            // what a loop repeats, a macro that calls itself, and things that are built from the one before
+            CheckAll({
+                { kPrint + "#declare Total = 0; #for (I, 1, 20000) #declare Total = Total + (I - (I - 1)); #end N(Total)", "20000" },
+                { kPrint + "#declare Total = 0; #declare I = 0; #while (I < 3000) #if (I < 1500) #declare Total = Total + 1; #else #if (-(-I) > 0) #declare Total = Total + 2; #end #end #declare I = I + 1; #end N(Total)", "4500" },
+                { kPrint + "#macro Sum(K) #if (K > 0) K + Sum(K - 1) #else 0 #end #end #for (I, 1, 50) #declare Total = (Sum(80)); #end N(Total)", "3240" },
+                { "#declare P = pigment { rgb 1 } #for (I, 1, 2000) #declare P = pigment { gradient x pigment_map { [0 P] [1 rgb 0] } } #end sphere { 0, 1 pigment { P } }", "" },
+                { "#declare U = sphere { 0, 1 } #for (I, 1, 2000) #declare U = union { object { U } sphere { I, 1 } } #end object { U }", "" },
+            });
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#declare Total = 0; " + Repeat("#declare Total = Total + 1;\n", 5000) + "N(Total)"), "5000");
+            BOOST_CHECK_EQUAL(Debug(kPrint + "N(0" + Repeat(" + (1)", 5000) + ")"), "5000");
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Meshes )
 
         // changes.txt: "Negative counts in `mesh2` and `mesh_camera` are now errors."

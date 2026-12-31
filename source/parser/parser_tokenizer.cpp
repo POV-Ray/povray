@@ -1057,6 +1057,7 @@ bool Parser::IsEndOfInvokedMacro() const
 
 void Parser::Parse_Directive()
 {
+    const NestingLevel nestingLevel(*this, "Too many nested directives. Is the value of a '#declare' missing?");
     DBL Value, Value2;
     int Flag;
     char *ts;

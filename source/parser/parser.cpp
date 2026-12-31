@@ -865,6 +865,9 @@ bool Parser::Parse_Begin (TokenId tokenId, bool mandatory)
 
     if(CurrentTrueTokenId() == tokenId)
     {
+        if (maBraceStack.size() >= MAX_BRACES)
+            Error("Too many nested braces, parentheses etc.");
+
         maBraceStack.emplace_back(mToken);
         return true;
     }
