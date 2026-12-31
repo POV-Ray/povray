@@ -926,7 +926,7 @@ Miscellaneous:
 
   - When the system cannot start another render thread (many threads and
     little memory, most often on 32-bit systems), POV-Ray now fails the render
-    with "Out of memory" instead of crashing.
+    with a message that suggests using fewer threads, instead of crashing.
 
   - A write error at the end of an output image file (for example a full disk)
     is now reported and fails the render; before, a small image could be lost
