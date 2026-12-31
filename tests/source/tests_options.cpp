@@ -486,8 +486,12 @@ BOOST_AUTO_TEST_SUITE( Options )
 
         BOOST_AUTO_TEST_CASE( Declarations )
         {
-            for (const std::string setting : { "Declare=Number=0.1", "Declare=Pi=3.14159265358979", "Declare='Name=\"text\"'", "Declare='Name=\" two  words; 50% #1, C:\\\\dir \"'" })
+            for (const std::string setting : { "Declare=Number=0.1", "Declare=Pi=3.14159265358979", "Declare='Name=\"text\"'", "Declare='Name=\" two  words; 50% #1, C:\\\\dir \"'", "Declare='Empty=\"\"'" })
                 BOOST_CHECK_EQUAL(Written(setting + "\n"), setting + "\n");
+            // only what is between the quotes counts, and a missing one at the end is forgiven
+            BOOST_CHECK_EQUAL(Written("Declare='A= \"a\" b'\n"), "Declare='A=\"a\"'\n");
+            BOOST_CHECK_EQUAL(Written("Declare='A=\"a'\n"), "Declare='A=\"a\"'\n");
+            BOOST_CHECK_EQUAL(Written("Declare='A=\"'\n"), "Declare='A=\"\"'\n");
             BOOST_CHECK_EQUAL(Written("Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n"), "Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n");
             for (size_t length : { 499, 500, 501, 1000, 5000 })
             {

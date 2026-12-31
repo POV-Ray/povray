@@ -1120,6 +1120,9 @@ Miscellaneous:
     or fail. The numbers of other settings, such as `Clock`, were shortened to
     six digits; they now keep all the digits that count.
 
+  - An empty string set via `Declare`, as in `Declare='Suffix=""'`, came out
+    as a string that holds a double quote.
+
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
     after Stop in "Stopping", and the program had to be restarted. The fault

@@ -479,7 +479,8 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                     if (strchr(ptr, '"') != nullptr)
                     {
                         ptr = strchr(ptr, '"') + 1;
-                        strtok(ptr, "\"");
+                        if (char *end = strchr(ptr, '"'))
+                            *end = '\0';
                         err = POVMSUtil_SetString(&decobj, kPOVAttrib_Value, ptr);
                     }
                     else
