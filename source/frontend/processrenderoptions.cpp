@@ -580,8 +580,8 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                     if((letter != '\0') && (strchr("ISAQUFisaquf", letter) != nullptr))
                         i = (negate ? toupper(letter) : tolower(letter)); // upper-case indicates negation of the process result
                     else if(*param != '\0')
-                        ParseError("Unknown action '%s' for option '%s'; expected I, S, A, Q, U or F, with or without a `-` before it."
-                                   " The default, I (ignore), is used instead.", param, option->keyword);
+                        ParseWarning("Unknown action '%s' for option '%s'; expected I, S, A, Q, U or F, with or without a `-` before it."
+                                     " The default, I (ignore), is used instead.", param, option->keyword);
                     err = POVMSUtil_SetInt(&cmdobj, kPOVAttrib_ReturnAction, i);
                 }
             }

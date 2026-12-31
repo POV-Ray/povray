@@ -104,6 +104,22 @@ class IniOptions : public ProcessRenderOptions
             va_end(marker);
         }
 
+        virtual void ParseWarning(const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record(format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseWarningAt(ITextStream *, const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record(format, marker);
+            va_end(marker);
+        }
+
         virtual ITextStream *OpenFileForRead(const char *filename, POVMSObjectPtr)
         {
             if (std::string(filename) != "test.ini")

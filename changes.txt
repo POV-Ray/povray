@@ -1140,6 +1140,13 @@ Miscellaneous:
     `quickres.ini[Hgh]`, was ignored, and the render went on with other
     settings than expected. There is now a message about it.
 
+  - A remark about an INI file that does not stop the render, such as the one
+    about a file name with a space but no quotes, or about an option that is
+    no longer used, is now a warning. It counted as an error: POV-Ray for
+    Windows opened the INI file, and with `/EXIT` it ended with a non-zero
+    exit code although the image was rendered. The Unix version showed the
+    remark twice.
+
   - In the parameters of a shell-out, `%%` stood for two percent signs instead
     of one, as documented. A percent sign at the very end of a command made
     POV-Ray read beyond the end of it.
