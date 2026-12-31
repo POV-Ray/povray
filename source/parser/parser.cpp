@@ -8747,21 +8747,21 @@ void Parser::Assign_LValue(const LValue& lvalue, TokenId type, void *data)
     }
 }
 
-bool Parser::PassParameterByReference (int callingContext)
+bool Parser::PassParameterByReference (const Reference& value, int callingContext)
 {
-    if (mToken.is_dictionary_elem)
+    if (value.isDictionaryElement)
     {
         return true;
     }
     else
     {
-        return (mToken.context <= callingContext);
+        return (value.context <= callingContext);
     }
 }
 
-Parser::POV_PARAM::POV_PARAM(const Token_Struct& token) :
-    NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
-    arrayHold((token.array != nullptr) ? new Hold<POV_ARRAY>(token.array) : nullptr)
+Parser::POV_PARAM::POV_PARAM(const Reference& value) :
+    NumberPtr(value.NumberPtr), DataPtr(value.DataPtr), entry(value.entry), array(value.array), arrayIndex(value.arrayIndex),
+    arrayHold((value.array != nullptr) ? new Hold<POV_ARRAY>(value.array) : nullptr)
 {
     SymbolTable::Acquire_Entry_Reference(entry);
 }
@@ -8788,6 +8788,7 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
     InteriorPtr* Local_Interior;
     MATERIAL *Local_Material;
     void *Temp_Data;
+    Reference first;
     bool Found=true;
     int Temp_Count=3000000; // TODO FIXME - magic value!
     bool oldOkToDeclare = IsOkToDeclare();
@@ -8808,7 +8809,7 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
         CASE4 (PIGMENT_MAP_ID_TOKEN, MEDIA_ID_TOKEN,INTERIOR_ID_TOKEN,DENSITY_ID_TOKEN)
         CASE4 (DENSITY_MAP_ID_TOKEN, RAINBOW_ID_TOKEN, FOG_ID_TOKEN, SKYSPHERE_ID_TOKEN)
         CASE3 (MATERIAL_ID_TOKEN, STRING_ID_TOKEN, DICTIONARY_ID_TOKEN)
-            if ((ParFlag) && PassParameterByReference (old_table_index))
+            if ((ParFlag) && PassParameterByReference (mToken, old_table_index))
             {
                 // pass by reference
                 *NumberPtr = PARAMETER_ID_TOKEN;
@@ -8909,6 +8910,10 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
                 symbol_entry = nullptr;
             }
 
+            // To see where the expression ends, the parser reads one token too many. So if it is a single identifier, what that refers to
+            // has to be taken from here.
+            first = mToken;
+
             // parse the expression and determine if it was a callable identifier
             Terms = Parse_Unknown_Vector (Local_Express, true, &had_callable_identifier);
 
@@ -8927,15 +8932,15 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
                 // no tokens have been found or a function call had no parameters in parenthesis
                 Error("Identifier expected, incomplete function call or spline call found instead.");
 
-            if ((Temp_Count == 1) && PassParameterByReference (old_table_index))
+            if ((Temp_Count == 1) && PassParameterByReference (first, old_table_index))
             {
                 // only one identifier token has been found so pass it by reference
                 // It is important that functions are passed by value and not by reference! [trf]
                 if(!ParFlag || function_identifier)
                 {
                     // pass by value
-                    Temp_Data  = SymbolTable::Copy_Identifier(*mToken.DataPtr, *mToken.NumberPtr);
-                    *NumberPtr = *mToken.NumberPtr;
+                    Temp_Data  = SymbolTable::Copy_Identifier(*first.DataPtr, *first.NumberPtr);
+                    *NumberPtr = *first.NumberPtr;
                     Test_Redefine(Previous,NumberPtr,*DataPtr, allow_redefine);
                     *DataPtr   = Temp_Data;
                 }
@@ -8943,7 +8948,7 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
                 {
                     // pass by reference
                     *NumberPtr = PARAMETER_ID_TOKEN;
-                    *DataPtr   = reinterpret_cast<void *>(new POV_PARAM(mToken));
+                    *DataPtr   = reinterpret_cast<void *>(new POV_PARAM(first));
                 }
             }
             else // an expression has been found, so create a new identifier

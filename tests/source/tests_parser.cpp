@@ -852,6 +852,32 @@ BOOST_AUTO_TEST_SUITE( Parser )
             CheckError("#macro M() #local T = #end M() " + t, "went out of scope");
             CheckError("#declare T = " + t + "#declare T = texture { pigment { rgb 1 } #undef T }", "went out of scope");
         }
+
+        BOOST_AUTO_TEST_CASE( MissingComma )
+        {
+            // The parser does without a comma between two values, so it has to take the right ones.
+            const std::string start = kPrint + "#macro Show(P, Q) N(P) N(Q) #end #macro ShowY(P, Q) N(P.y) N(Q.y) #end #macro Set(P, Q) #declare P = P + 10; #end #declare A = 1; #declare B = 2; ";
+            for (const char *comma : { ", ", " " })
+                BOOST_TEST_CONTEXT("separated by '" << comma << "'")
+                {
+                    const std::string c = comma;
+                    CheckAll({
+                        { start + "Show(1" + c + "2) Show(A" + c + "2) Show(1" + c + "B)", "1 2 1 2 1 2" },
+                        { start + "#declare L = array[2] { 5, 6 } Show(L[0]" + c + "L[1])", "5 6" },
+                        // without the comma, these took the second value twice
+                        { start + "Show(A" + c + "B)", "1 2" },
+                        { start + "Set(A" + c + "B) N(A) N(B)", "11 2" },
+                        { start + "#declare V = <1,2,3>; #declare W = <4,5,6>; ShowY(V" + c + "W)", "2 5" },
+                        { start + "#declare V = <1,2>; #declare W = <4,5>; ShowY(V.u*x + V.v*y" + c + "W)", "2 5" },
+                        { start + "#declare V = <1,2>; #declare W = <4,5>; #macro ShowV(P, Q) N(P.v) N(Q.v) #end ShowV(V" + c + "W)", "2 5" },
+                        { start + "#declare V = rgb <1,2,3>; #declare W = rgb <4,5,6>; #macro ShowG(P, Q) N(P.green) N(Q.green) #end ShowG(V" + c + "W)", "2 5" },
+                        { start + "#declare Fn = function(x) { x + 1 } #declare Gn = function(x) { x + 2 } #macro Call(P, Q) N(P(10)) N(Q(10)) #end Call(Fn" + c + "Gn)", "11 12" },
+                        { start + "#declare Fn = function(x) { x + 1 } #declare Gn = function(x) { x + 2 } #declare L = array[2] { Fn" + c + "Gn } N(L[0](10)) N(L[1](10))", "11 12" },
+                        { start + "#declare S1 = spline { linear_spline 0, <1,1,1>, 1, <1,1,1> } #declare S2 = spline { linear_spline 0, <2,2,2>, 1, <2,2,2> } "
+                                  "#declare L = array[2] { S1" + c + "S2 } N(L[0](0.5).x) N(L[1](0.5).x)", "1 2" },
+                    });
+                }
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

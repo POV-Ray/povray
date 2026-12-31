@@ -349,6 +349,23 @@ class Parser final
             virtual POV_ARRAY* Clone() const override;
         };
 
+        /// What an identifier, or an element of an array or a dictionary, refers to.
+        struct Reference final
+        {
+            TokenId *NumberPtr = nullptr;
+            void **DataPtr = nullptr;
+            SYM_ENTRY *entry = nullptr;     ///< Symbol table entry these lead into, if any.
+            POV_ARRAY *array = nullptr;     ///< Array these lead into, if any.
+            size_t arrayIndex = 0;          ///< Which of the array's elements they lead to.
+            int context = 0;                ///< Table index of the symbol.
+            bool isDictionaryElement = false;
+            Reference() = default;
+            Reference(const Token_Struct& token) :
+                NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
+                context(token.context), isDictionaryElement(token.is_dictionary_elem)
+            {}
+        };
+
         /// A macro parameter that refers to a value of the caller's.
         ///
         /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
@@ -360,7 +377,7 @@ class Parser final
             POV_ARRAY *array;                           ///< Array these lead into, if any.
             size_t arrayIndex;                          ///< Which of the array's elements they lead to.
             std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
-            explicit POV_PARAM(const Token_Struct& token);
+            explicit POV_PARAM(const Reference& value);
             virtual ~POV_PARAM() override;
             virtual POV_PARAM* Clone() const override { POV_PARSER_PANIC(); return nullptr; }
         };
@@ -461,7 +478,7 @@ class Parser final
         void Parse_Default (void);
         void Parse_Declare (bool is_local, bool after_hash);
         void Parse_Matrix (MATRIX Matrix);
-        bool PassParameterByReference (int oldTableIndex);
+        bool PassParameterByReference (const Reference& value, int oldTableIndex);
         bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target = nullptr);
         const char *Get_Token_String (TokenId Token_Id);
         void Test_Redefine(TokenId Previous, TokenId *NumberPtr, void *Data, bool allow_redefine = true);
