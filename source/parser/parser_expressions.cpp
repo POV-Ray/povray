@@ -90,8 +90,9 @@ using namespace pov;
 /// Convert an operand of a bitwise function to an integer, limiting it to what the integer type can hold.
 static inline POV_LONG ToBits(DBL value)
 {
-    const DBL limit = 9223372036854774784.0; // the largest double below 2^63
-    return static_cast<POV_LONG>(clip(value, -limit, limit));
+    const DBL lowest = -9223372036854775808.0; // -2^63
+    const DBL highest = 9223372036854774784.0; // the largest double below 2^63
+    return static_cast<POV_LONG>(clip(value, lowest, highest));
 }
 
 
