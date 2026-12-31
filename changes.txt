@@ -622,6 +622,9 @@ Miscellaneous:
     or fail. The numbers of other settings, such as `Clock`, were shortened to
     six digits; they now keep all the digits that count.
 
+  - An empty string set via `Declare`, as in `Declare='Suffix=""'`, came out
+    as a string that holds a double quote.
+
   - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
     identifier 'N'"), or counted a wrong number of values if the scene had a
     variable `N` of its own.
