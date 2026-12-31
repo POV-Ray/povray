@@ -623,17 +623,17 @@ EXTRA_DIST = \\
 DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini \$(top_builddir)/unix/build_id.h
 CONFIG_CLEAN_FILES = 
 
-# Build and run the unit tests (tests/source) for 'make unit-tests' and 'make check'.
+# Build and run only the unit tests (tests/source).
 # The test program is built in tests/ and is never installed.
 .PHONY: unit-tests
 unit-tests: all
 	cd \$(top_builddir)/tests && \$(MAKE) \$(AM_MAKEFLAGS) check
 
-# Run the unit tests and render test scenes for 'make check'.
+# Render test scenes for 'make check', which has built everything and run the unit tests by then, as part of the directory 'tests'.
 # This is meant to run before 'make install'.
 # The second scene has a camera given only location and look_at. It is rendered with and without its object,
 # and the check fails if the two pictures are the same, i.e. if the camera saw nothing.
-check: unit-tests
+check-local:
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/scenes/advanced/biscuit.pov -f +d +p +v +w320 +h240 +a0.3 +L\$(top_srcdir)/include
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/unix/check_camera.pov +ocheck_camera.ppm +fp -d -p -a +w32 +h24
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/unix/check_camera.pov +ocheck_camera_bg.ppm +fp -d -p -a +w32 +h24 Declare=Background_Only=1
