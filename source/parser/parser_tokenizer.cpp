@@ -3367,18 +3367,16 @@ void Parser::Destroy_Table(int index)
 Parser::SYM_TABLE *Parser::Copy_Sym_Table (const Parser::SYM_TABLE *table)
 {
     SYM_TABLE *newTable = Create_Sym_Table (true);
-    SYM_ENTRY *Entry, *newEntry;
 
     for(int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
-        Entry = table->Table[i];
-
-        while(Entry)
+        // The order has to stay: if a name is there twice, the first one is the one that counts.
+        SYM_ENTRY **end = &(newTable->Table[i]);
+        for (const SYM_ENTRY *Entry = table->Table[i]; Entry != nullptr; Entry = Entry->next)
         {
-            newEntry = Copy_Entry (Entry);
-            newEntry->next = newTable->Table[i];
-            newTable->Table[i] = newEntry;
-            Entry = Entry->next;
+            *end = Copy_Entry (Entry);
+            (*end)->next = nullptr;
+            end = &((*end)->next);
         }
     }
 

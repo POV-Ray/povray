@@ -988,6 +988,17 @@ BOOST_AUTO_TEST_SUITE( Parser )
             });
             CheckError("#macro M() #local T = " + t + "Unknown #end sphere { 0, 1 texture { M() } }", "undeclared identifier");
         }
+
+        BOOST_AUTO_TEST_CASE( CopyOfADictionary )
+        {
+            const std::string print = "N(D.a) N(E.a) N(E2.a)";
+            CheckAll({
+                { kPrint + "#declare D = dictionary { .a: 1, .b: 2 } #declare E = D; #declare E2 = E; " + print, "1 1 1" },
+                // a key that is given twice has the last value, in a copy as well
+                { kPrint + "#declare D = dictionary { .a: 1, .a: 2 } #declare E = D; #declare E2 = E; " + print, "2 2 2" },
+                { kPrint + "#declare D = dictionary { .a: 1, .a: 2, .a: 3 } #declare E = D; #declare E2 = E; " + print, "3 3 3" },
+            });
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
