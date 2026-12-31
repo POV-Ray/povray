@@ -1363,6 +1363,11 @@ Miscellaneous:
   - An `ovus` no longer gets holes and a ragged surface if it is seen from
     about 1000 times its size or more, as it did in v3.7 as well.
 
+  - A light in the middle of a photon target, such as a lamp in a glass ball,
+    now shoots about as many photons as asked for with `count` or `spacing`.
+    Exactly in the center it shot five, whatever the number, and near it hardly
+    more, so the surroundings stayed dark. v3.7 has the same fault.
+
   - Parts of an object are no longer missing if a `disc`, or a `union` or
     `merge` that contains a `disc` or an inverted object, is intersected with
     it or used in its `clipped_by` or `bounded_by`. Of a ball cut in half by a

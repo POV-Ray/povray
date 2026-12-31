@@ -352,6 +352,7 @@ class ShootingDirection
         ObjectPtr target;
         Vector3d up, left, ctr, toctr; /* vectors to determine direction of shot */
         DBL dist;                      /* distance from light to center of bounding sphere */
+        DBL reach;                     ///< Distance from the light at which the photons are to have their separation.
         DBL rad;                       /* radius of bounding sphere */
 
         /// @param finiteSceneBounds  if given and the target is infinite (an unclipped plane, say), the bounding sphere

@@ -1493,6 +1493,12 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     toctr = ctr - light->Center;
     dist = toctr.length();
 
+    // The surface of the target is about as far away as its center. Only a light inside can be nearer to the center than to
+    // any side of the box, and in the center itself there would be no separation to speak of.
+    reach = max(dist, min3(v[X] - fabs(toctr[X]), v[Y] - fabs(toctr[Y]), v[Z] - fabs(toctr[Z])));
+    if (reach < EPSILON)
+        reach = rad; // in the center of a flat target
+
     toctr.normalize(); // TODO - toctr /= dist  should do the job
     if ( fabs(fabs(toctr[Z])- 1.) < .1 )
     {
@@ -1522,6 +1528,14 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     else
     {
         left = cross(toctr, up).normalized();
+
+        if (fabs(dist)<EPSILON)
+        {
+            // no direction is better than another
+            up    = Vector3d(1.0, 0.0, 0.0);
+            left  = Vector3d(0.0, 1.0, 0.0);
+            toctr = Vector3d(0.0, 0.0, 1.0);
+        }
     }
 
 
@@ -2709,7 +2723,7 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     // if rays aren't parallel, divide by dist so we get separation at a distance of 1 unit
     if (!light->Parallel)
     {
-        photonSpread /= shootingDirection.dist;
+        photonSpread /= shootingDirection.reach;
     }
 
     // adjust spread if we are using an area light
@@ -2748,12 +2762,6 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     else
     {
         maxtheta = M_PI;
-        if (fabs(shootingDirection.dist)<EPSILON)
-        {
-            shootingDirection.up    = Vector3d(1.0, 0.0, 0.0);
-            shootingDirection.left  = Vector3d(0.0, 1.0, 0.0);
-            shootingDirection.toctr = Vector3d(0.0, 0.0, 1.0);
-        }
         shootingDirection.dist = shootingDirection.rad;
     }
 }

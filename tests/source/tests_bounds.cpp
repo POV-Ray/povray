@@ -622,6 +622,52 @@ BOOST_AUTO_TEST_SUITE( Bounds )
         BOOST_CHECK(!IsInfinitePhotonTarget(*floor));
     }
 
+    BOOST_AUTO_TEST_CASE( LightInsideAPhotonTarget )
+    {
+        // The separation of the photons on the target's surface is the one that was asked for, or up to twice as large, where the light is inside.
+        struct Row { Vector3d size, light; double reach; };                         // half the size of the target, the light, how far away its surface counts as
+        const Row rows[] = {
+            { Vector3d(1.0, 1.0, 1.0),    Vector3d(0.0, 0.0, 0.0),     1.0 },       // in the center
+            { Vector3d(1.0, 1.0, 1.0),    Vector3d(1.0e-12, 0.0, 0.0), 1.0 },
+            { Vector3d(1.0, 1.0, 1.0),    Vector3d(0.0, 0.01, 0.0),    0.99 },
+            { Vector3d(1.0, 1.0, 1.0),    Vector3d(0.0, 0.0, 0.5),     0.5 },
+            { Vector3d(4.0, 0.5, 3.0),    Vector3d(0.0, 0.0, 0.0),     0.5 },
+            { Vector3d(4.0, 0.5, 3.0),    Vector3d(0.0, 0.2, 0.1),     0.3 },
+            { Vector3d(1.0, 1.0, 1.0),    Vector3d(0.0, 0.0, 0.9),     0.9 },       // from here on, the distance to the center, as before
+            { Vector3d(4.0, 0.5, 3.0),    Vector3d(3.0, 0.0, 0.0),     3.0 },
+            { Vector3d(4.0, 0.5, 3.0),    Vector3d(0.0, 1.0, 0.0),     1.0 },
+            { Vector3d(1.0, 1.0, 1.0),    Vector3d(30.0, 40.0, 0.0),   50.0 },
+            { Vector3d(4.0, 0.0, 3.0),    Vector3d(0.0, 0.0, 0.0),     5.0 },       // in the center of something flat
+        };
+        for (const Row& row : rows)
+            BOOST_TEST_CONTEXT("half the size <" << row.size[X] << ", " << row.size[Y] << ", " << row.size[Z] << ">, light at <" << row.light[X] << ", " << row.light[Y] << ", " << row.light[Z] << ">")
+            {
+                World world;
+                world.scene->photonSettings.surfaceSeparation = 0.01;
+                const Vector3d center(7.0, -2.0, 5.0);
+                const ObjectPtr target = AddObject(*world.scene, MakeSphere(center, 1.0));
+                target->Ph_Density = 1.0;
+                const Vector3d corner = center - row.size;
+                Make_BBox(target->BBox, corner[X], corner[Y], corner[Z], 2.0 * row.size[X], 2.0 * row.size[Y], 2.0 * row.size[Z]);
+                Shape owner(new LightSource());
+                LightSource& light = dynamic_cast<LightSource&>(*owner);
+                light.Center = center + row.light;
+                light.Parallel = false;
+
+                LightTargetCombo combo(&light, target);
+                combo.computeAnglesAndDeltas(world.scene);
+                BOOST_CHECK_CLOSE_FRACTION(combo.photonSpread, 0.01 / row.reach, 1.0e-5);
+                BOOST_CHECK_CLOSE_FRACTION(combo.dtheta, std::atan(0.01 / row.reach), 1.0e-5);
+
+                // Three directions at right angles, whatever the place of the light.
+                ShootingDirection direction(&light, target);
+                direction.compute();
+                BOOST_CHECK_CLOSE_FRACTION(direction.toctr.length(), 1.0, 1.0e-9);
+                BOOST_CHECK_CLOSE_FRACTION(direction.left.length(), 1.0, 1.0e-9);
+                BOOST_CHECK_SMALL(dot(direction.toctr, direction.left), 1.0e-9);
+            }
+    }
+
     BOOST_AUTO_TEST_CASE( HalfSphere )
     {
         // The examples from the message of the commit "Bound an intersection with a transformed plane correctly", and the half sphere
