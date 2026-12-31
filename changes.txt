@@ -1606,6 +1606,11 @@ Miscellaneous:
   - Media photons are no longer lost in long media intervals with a fine
     photon spacing.
 
+  - The search for the photons near a point missed some of them, so that what
+    photons light was a little too dark and uneven: 0.1% on average in the
+    sample scene `phot_met_glass.pov`, 1% with a small `radius` of its own,
+    and more in single places with few photons. This was so in v3.7, too.
+
   - Media using the default sampling method with a very small but non-zero
     absorption (such as a computed colour like 1-0.7-0.3) no longer lose their
     emission: they render as in v3.7 again.

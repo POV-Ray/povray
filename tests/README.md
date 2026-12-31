@@ -14,6 +14,7 @@ All test sources are in `tests/source`; they build into one program, `povtests` 
 | `parser_hooks.cpp` | not tests: what the parser needs on Windows in addition to `windows_hooks.cpp`; empty on other platforms |
 | `tests_safemath.cpp` | `base/safemath.h` |
 | `tests_path.cpp` | `pov_base::Path`: how path strings are split and rendered |
+| `tests_photons.cpp` | `pov::PhotonMap`, `pov::PhotonGatherer`: the search near a point finds every photon there is, or the nearest ones if there are more than wanted |
 | `tests_options.cpp` | the render option parser: command-line strings and INI files |
 | `tests_filelookup.cpp` | how the front end finds files that scenes read, and INI files |
 | `tests_framemailbox.cpp` | `pov_base::FrameMailbox::EncodeRGBA8` (`base/framemailbox.h`): a finished real-time frame gets the same 8-bit pixels as the display path gives |

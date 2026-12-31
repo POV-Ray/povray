@@ -1716,6 +1716,14 @@ void PhotonMap::halfSortRec(int left, int right, int d, int mid, Trace::Cooperat
         if(right-left > 1000)
             cooperate();
 
+        if(right-left == 1)
+        {
+            // what follows needs three photons, and would leave two in the wrong order
+            if (GetPhoton(left).Loc[d] > GetPhoton(right).Loc[d])
+                swapPhotons(left,right);
+            return;
+        }
+
         swapPhotons(((left+right)>>1), left+1);
         if (GetPhoton(left+1).Loc[d] > GetPhoton(right).Loc[d])
             swapPhotons(left+1,right);
@@ -1776,7 +1784,6 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/, Trace::Coop
     PhotonVector3d min,max; // min/max vectors for finding range
     int DimToUse;        // which dimension has the greatest range
     int mid;             // index of median (middle)
-    int len;             // length of the array we're sorting
 
     if (end==start)
     {
@@ -1815,12 +1822,8 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/, Trace::Coop
     mid = (end+start)>>1;
 
     // use half of a quicksort to find the median
-    len = end-start;
-    if (len>=2)
-    {
-        halfSortRec(start, end, DimToUse, mid, cooperate);
-        //don't do this - but why? quickSortRec(start, end, DimToUse);
-    }
+    halfSortRec(start, end, DimToUse, mid, cooperate);
+    //don't do this - but why? quickSortRec(start, end, DimToUse);
 
     // set DimToUse for the midpoint
     GetPhoton(mid).info = DimToUse;
