@@ -1286,6 +1286,27 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             });
         }
 
+        BOOST_AUTO_TEST_CASE( KindNotGiven )
+        {
+            // The format wants every file to have PhotometricInterpretation, but the TIFF library also reads those without it.
+            // (Only one sample per pixel here: with three, it depends on the version of the library whether that is RGB.)
+            const Bytes palette = PaletteTiff({ "0123" }, 8, kFour).Make({ PackRow("0123", 8, 1) }, 1);
+            TiffFile file;
+            file.Tag(256, TiffFile::kShort, { 3 }).Tag(257, TiffFile::kShort, { 1 }).Tag(258, TiffFile::kShort, { 8 })
+                .Tag(259, TiffFile::kShort, { 1 }).Tag(277, TiffFile::kShort, { 1 });
+            const Bytes grey = file.Make({ Hex("00 80 ff") }, 1);
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, grey), "3x1: 000000 808080 ffffff");
+
+            std::unique_ptr<Image> image = ReadAfter(Image::TIFF, palette, grey);
+            BOOST_REQUIRE(image != nullptr);
+            BOOST_REQUIRE(!image->IsIndexed());
+            float r, g, b, a;
+            image->GetRGBAValue(0, 0, r, g, b, a);
+            BOOST_CHECK_EQUAL(r, 0.0f);
+            image->GetRGBAValue(2, 0, r, g, b, a);
+            BOOST_CHECK_EQUAL(r, 1.0f);
+        }
+
         BOOST_AUTO_TEST_CASE( BitsNotGiven )
         {
             // TIFF 6.0: BitsPerSample is 1 if it is not given
