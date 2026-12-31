@@ -269,6 +269,19 @@ BOOST_AUTO_TEST_SUITE( Parser )
             BOOST_CHECK_EQUAL(read, expected);
         }
 
+        BOOST_AUTO_TEST_CASE( LimitsOfBitwiseFunctions )
+        {
+            // The operands are 64-bit integers. The lowest one, -2^63, has no bit but the highest; the next number below or above is 1,024 or more away.
+            CheckAll({
+                { kPrint + "N(bitwise_and(-9223372036854775808, 1024)) N(bitwise_or(-9223372036854775808, 0)) N(bitwise_xor(-9223372036854775808, 1024))",
+                  "0 -9223372036854775808 -9223372036854774784" },
+                // these worked before
+                { kPrint + "N(bitwise_and(9223372036854774784, 1024)) N(bitwise_or(-9223372036854774784, 0))", "1024 -9223372036854774784" },
+                // what is too large is limited
+                { kPrint + "N(bitwise_or(1e30, 0)) N(bitwise_or(-1e30, 0)) N(bitwise_and(-1e30, 1024))", "9223372036854774784 -9223372036854775808 0" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( InFunctions )
         {
             CheckAll({
