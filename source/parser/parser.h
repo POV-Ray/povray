@@ -47,6 +47,7 @@
 
 // C++ standard header files
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -295,6 +296,13 @@ class Parser final
             bool         optional      : 1;
         };
 
+        /// What a value is read for.
+        struct RValueTarget final
+        {
+            std::function<bool()> lost; ///< Whether the target is gone, because it was undefined or went out of scope.
+            bool complete;              ///< Set if the value was complete while the target was still there.
+        };
+
         struct MacroParameter final
         {
             char*   name;
@@ -454,7 +462,7 @@ class Parser final
         void Parse_Declare (bool is_local, bool after_hash);
         void Parse_Matrix (MATRIX Matrix);
         bool PassParameterByReference (int oldTableIndex);
-        bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
+        bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target = nullptr);
         const char *Get_Token_String (TokenId Token_Id);
         void Test_Redefine(TokenId Previous, TokenId *NumberPtr, void *Data, bool allow_redefine = true);
         void Assign_LValue(const LValue& lvalue, TokenId type, void *data);

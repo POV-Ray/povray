@@ -8316,6 +8316,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     };
     LValueClaims claims;
     vector<Hold<POV_ARRAY>> arrays; // likewise the arrays that elements to be assigned to belong to
+    const auto lost = [&claims, &arrays]
+    {
+        return (claims.Lost() != nullptr) || std::any_of(arrays.begin(), arrays.end(), [](const Hold<POV_ARRAY>& array) { return array.Lost(); });
+    };
+    RValueTarget target = { lost, false };
     bool deprecated = false;
     bool deprecated_once = false;
     TokenId Previous;
@@ -8637,7 +8642,8 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
                 GET (COMMA_TOKEN)
             }
             bool finalParameter = (i == lvalues.size()-1);
-            if (Parse_RValue (Previous, &newType, &newData, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES))
+            target.complete = false;
+            if (Parse_RValue (Previous, &newType, &newData, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES, &target))
                 Assign_LValue(lvalues[i], newType, newData);
             else
             {
@@ -8678,12 +8684,14 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     }
 
     // A symbol that left its table while its value was being read has been assigned to all the same, into an
-    // entry that nothing refers to any more. Say so, rather than let the value vanish.
-    if (const SYM_ENTRY* lost = claims.Lost())
-        Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lost->name.c_str());
+    // entry that nothing refers to any more. Say so, rather than let the value vanish. (If the value was complete before,
+    // the statement is all right: it is the last one of a macro or an include file.)
+    const SYM_ENTRY* lostEntry = claims.Lost();
+    if ((lostEntry != nullptr) && !target.complete)
+        Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lostEntry->name.c_str());
     for (const Hold<POV_ARRAY>& array : arrays)
     {
-        if (array.Lost())
+        if (array.Lost() && !target.complete)
             Error("Cannot assign to an array element: the array was undefined or replaced while the element's new value was being read.");
     }
 
@@ -8764,7 +8772,7 @@ Parser::POV_PARAM::~POV_PARAM()
     catch (...) {}
 }
 
-bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index)
+bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target)
 {
     EXPRESS Local_Express;
     RGBFTColour *Local_Colour;
@@ -9022,13 +9030,27 @@ bool Parser::Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr,
             Parse_End ();
             Temp_Texture = nullptr;
             Link_Textures(&Temp_Texture, Local_Texture);
+            // The parser has to read on to see whether there is another layer. If that ends the macro or the include file that the
+            // texture's name is local to, the texture was complete all the same, and what follows is no layer of it.
+            if (target != nullptr)
+                target->complete = !target->lost();
             SetOkToDeclare(false);
             EXPECT
                 CASE (TEXTURE_TOKEN)
-                    Parse_Begin ();
-                    Local_Texture = Parse_Texture ();
-                    Parse_End ();
-                    Link_Textures(&Temp_Texture, Local_Texture);
+                    if ((target != nullptr) && target->complete && target->lost())
+                    {
+                        UNGET
+                        EXIT
+                    }
+                    else
+                    {
+                        Parse_Begin ();
+                        Local_Texture = Parse_Texture ();
+                        Parse_End ();
+                        Link_Textures(&Temp_Texture, Local_Texture);
+                        if (target != nullptr)
+                            target->complete = !target->lost();
+                    }
                 END_CASE
 
                 OTHERWISE
