@@ -11,6 +11,10 @@
 #declare Stones1_Inc_Temp = version;
 #version 3.5;
 
+#ifndef(White)
+#include "colors.inc"
+#end
+
 /*     T_Stone1 through T_Stone24 created by Mike Miller, 1992
 
     Contains declared texture statements defining a variety of

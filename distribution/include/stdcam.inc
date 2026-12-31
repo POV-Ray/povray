@@ -3,6 +3,11 @@
 // letter to Creative Commons, 444 Castro Street, Suite 900, Mountain View, California, 94041, USA.
 
 // Persistence Of Vision raytracer version 3.1 sample file.
+
+#ifndef(Plum)
+#include "colors.inc"
+#end
+
 camera {
     location <-2.0, 1.75, -5>
     right x*1.3333

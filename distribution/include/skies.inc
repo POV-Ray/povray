@@ -15,6 +15,10 @@
     #debug "including skies.inc\n"
 #end
 
+#ifndef(Clear)
+#include "colors.inc"
+#end
+
 /*
 
               Persistence of Vision Raytracer Version 3.1
