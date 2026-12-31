@@ -1174,6 +1174,9 @@ Miscellaneous:
     post-frame command and the end of the frame take. With a preview window,
     the key is now asked for when these are done; one pressed before was lost.
 
+  - In the SDL preview window on Unix, a turn of the mouse wheel ended the pause
+    at the end of a render (`+P`), as if a button had been clicked.
+
   - A stored bounding box could end short of its object by a rounding step.
     With the default bounding method, a nearer object could then be skipped
     in favour of one behind it, and with either method an object reaching
