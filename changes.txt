@@ -1211,6 +1211,10 @@ Miscellaneous:
     Exactly in the center it shot five, whatever the number, and near it hardly
     more, so the surroundings stayed dark. v3.7 has the same fault.
 
+  - With BSP bounding (`+BM2`), light is no longer bent wrongly if the camera
+    is inside an object that is itself inside a plane or another infinite
+    object, such as a glass ball under water.
+
   - BSP bounding (`+BM2`) no longer misses ordinary objects, or takes very
     long, if a scene also contains objects whose position or size is not a
     number, such as a sphere that is moved by the result of `pow(-1, 0.5)`.

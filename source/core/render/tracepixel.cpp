@@ -946,13 +946,14 @@ void TracePixel::InitRayContainerState(Ray& ray, bool compute)
             ContainingInteriorsPointObjectCondition postcond(containingInteriors);
             BSPInsideCondFunctor ifn(ray.Origin, sceneData->objects, threadData, precond, postcond);
 
-            mailbox.clear();
-            (*sceneData->tree)(ray.Origin, ifn, mailbox);
-
-            // test infinite objects
+            // Test infinite objects first, as bounding slabs do: the last interior in the list counts as the innermost, and it is the
+            // finite object that is inside the infinite one, such as a glass ball in the sea.
             for(std::vector<ObjectPtr>::iterator object = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; object != sceneData->objects.end(); object++)
                 if (((*object)->interior != nullptr) && Inside_BBox(ray.Origin, (*object)->BBox) && (*object)->Inside(ray.Origin, threadData))
                     containingInteriors.push_back((*object)->interior.get());
+
+            mailbox.clear();
+            (*sceneData->tree)(ray.Origin, ifn, mailbox);
         }
         else if ((sceneData->boundingMethod == 0) || (sceneData->boundingSlabs == nullptr))
         {
