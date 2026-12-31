@@ -203,7 +203,7 @@ void PhotonEstimationTask::EstimatePhotonsForObjectAndLight(ObjectPtr Object, Li
     /* if rays aren't parallel, divide by dist so we get separation at a distance of 1 unit */
     if (!combo.light->Parallel)
     {
-        renderDataPtr->photonSpread /= shootingDirection.dist;
+        renderDataPtr->photonSpread /= shootingDirection.reach;
     }
 
     /* try to guess the number of photons */
