@@ -408,6 +408,7 @@ State SimpleFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::Process()
                             return kFailed;
                         }
                     }
+                    renderFrontend.DiscardStateFile(viewId);
 
                     if ((animationProcessing != nullptr) && (animationProcessing->MoreFrames() == true))
                     {

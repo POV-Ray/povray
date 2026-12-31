@@ -363,6 +363,15 @@ public:
         while (POVMS_ProcessMessages(context, false, false) == kFalseErr) {}
     }
 
+    /// Says that all pixels have been rendered.
+    void Finish()
+    {
+        POVMS_Message done(kPOVObjectClass_ResultData, kPOVMsgClass_ViewOutput, kPOVMsgIdent_Done);
+        done.SetInt(kPOVAttrib_ViewId, kViewId);
+        done.SetDestinationAddress(frontAddress);
+        POVMS_SendMessage(context, done, nullptr, kPOVMSSendMode_NoReply);
+    }
+
 private:
     POVMSContext context;
     POVMSAddress frontAddress;
@@ -394,8 +403,9 @@ public:
     std::unique_ptr<POVMS_Message> start;   ///< The request to start it that the back end has got, if it has got one.
     std::string picture;                    ///< What was in the picture at that time.
     std::string stateFile;                  ///< What was in the state file at that time.
+    std::string stateFiles;                 ///< If the render was to finish: whether the state file was there then, and after the image had been written.
 
-    explicit ContinuedRender(const StateFile& unfinished)
+    explicit ContinuedRender(const StateFile& unfinished, bool finish = false)
     {
         typedef RenderFrontend<ParserMessageHandler, FileMessageHandler, RenderMessageHandler, ImageMessageHandler> Frontend;
 
@@ -442,6 +452,22 @@ public:
             backend.HandleRequests();
             start = std::move(backend.start);
             picture = Text(*frontend.GetImage(view));
+            if (finish && (start != nullptr))
+            {
+                const auto look = [this]
+                {
+                    std::FILE *there = std::fopen(stateFileName.c_str(), "rb");
+                    stateFiles += (there != nullptr) ? "yes " : "no ";
+                    if (there != nullptr)
+                        std::fclose(there);
+                };
+                backend.Finish();
+                while (POVMS_ProcessMessages(frontContext, false, false) == kFalseErr) {}
+                stateFiles = (frontend.GetViewState(view) == ViewData::View_Rendered) ? "finished: " : "not finished: ";
+                look();
+                frontend.DiscardStateFile(view);
+                look();
+            }
             gPovmsMeanwhile = nullptr;
         }
         POVMS_CloseContext(frontContext);
@@ -1031,6 +1057,15 @@ BOOST_FIXTURE_TEST_SUITE( ContinueRender, OpenContext )
         POVMS_Message block = Block(0, 0, 9, 5, 0.6f, 4);
         BOOST_CHECK_NO_THROW(ImageMessageHandler().HandleMessage(scene, view, block.GetIdentifier(), block));
         BOOST_CHECK_EQUAL(Text(*view.image), "6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n6666666666\n");
+    }
+
+    // Until the image has been written, the state file is all that is left of the render if something goes wrong.
+    BOOST_AUTO_TEST_CASE( StateFileOfAFinishedRender )
+    {
+        const ContinuedRender render(StateFile(), true);
+        BOOST_CHECK_EQUAL(render.error, "");
+        BOOST_CHECK_EQUAL(render.stateFiles, "finished: yes no ");
+        BOOST_CHECK_EQUAL(render.stateFile, "");
     }
 
     // The finished blocks are not rendered again, but the progress is that of the whole image.

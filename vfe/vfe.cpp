@@ -1328,6 +1328,7 @@ State VirtualFrontEnd::Process()
             else
               if (m_Session->OutputToFileSet())
                 m_Session->AdviseOutputFilename (imageProcessing->WriteImage(options));
+            renderFrontend.DiscardStateFile(viewId);
           }
           catch (pov_base::Exception& e)
           {

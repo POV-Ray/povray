@@ -1078,6 +1078,12 @@ Miscellaneous:
     now keeps its state file, so that `+C` completes the image without
     rendering again. Before, neither the image nor the state file was left.
 
+  - The state file of a render is now kept until its image has been written. If
+    that failed, for example because a picture was too wide for a JPEG file, or
+    if a render was stopped that had been paused just at its end, nothing was
+    left, and everything had to be rendered again. `+C` now writes the image
+    without that. What a failed attempt has written of an image is removed.
+
   - Fixed a threading error in the reference count of the function virtual
     machine: in scenes using user-defined functions (function patterns,
     isosurfaces) rendered on several threads, memory could be written after it

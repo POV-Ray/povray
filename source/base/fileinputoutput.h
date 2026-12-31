@@ -242,6 +242,10 @@ UCS2String GetFileName(const Path& p);      ///< @todo Move this to the @ref Pat
 /// @todo Move this to the @ref PlatformBase class.
 bool CheckIfFileExists(const Path& p);
 
+/// Tells whether a name stands for something that is neither a file nor a directory: a pipe, a FIFO or a device, also by
+/// way of a symbolic link. It is not opened for this, as that could disturb it or wait for its other end.
+bool IsSpecialFile(const Path& p);
+
 /// Tells whether a file can be opened for writing, so that an output file that cannot be written is found before
 /// the work that is to produce it. The test needs only write permission, and it never truncates a file nor removes
 /// anything that was there before: an existing file is opened for appending and closed again, and a file that does

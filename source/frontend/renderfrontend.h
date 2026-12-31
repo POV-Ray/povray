@@ -215,6 +215,8 @@ struct ViewData final
     bool greyscaleDisplay;
 
     Path imageBackupFile;
+    /// Whether that file holds the whole picture, and has been closed but not deleted yet.
+    bool imageBackupComplete = false;
 };
 
 namespace Message2Console
@@ -380,6 +382,9 @@ class RenderFrontend : public RenderFrontendBase
         void PauseRender(ViewId vid);
         void ResumeRender(ViewId vid);
         void StopRender(ViewId vid);
+        /// Deletes the state file of a render that has finished. To be called when its image has been written: until
+        /// then the state file is all that is left of the render if that fails, or if the render is stopped before.
+        void DiscardStateFile(ViewId vid);
         /// For a real-time render whose frames come as messages and that is about to be stopped: no more frames are
         /// asked for. At most two are still on their way then, so that the message queue becomes empty.
         void TakeNoMoreFrames(ViewId vid);
@@ -860,6 +865,17 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StopRender(ViewId 
 }
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
+void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::DiscardStateFile(ViewId vid)
+{
+    typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
+    if((vhi != viewhandler.end()) && vhi->second.data.imageBackupComplete)
+    {
+        vhi->second.data.imageBackupComplete = false;
+        pov_base::Filesystem::DeleteFile(vhi->second.data.imageBackupFile());
+    }
+}
+
+template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
 void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::TakeNoMoreFrames(ViewId vid)
 {
     typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
@@ -938,18 +954,14 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::HandleRenderMessag
 
         if(ident == kPOVMsgIdent_Done)
         {
-            // a view that was asked to stop after its last pixel had been sent reports "done", not "failed";
-            // the caller will then not write the image, so the (complete) state file must be kept for a continue
-            bool stopRequested = (vhi->second.data.state == ViewData::View_Stopping);
-
             vhi->second.data.state = ViewData::View_Rendered;
 
-            // close the state file if it's open
+            // close the state file if it's open; it is deleted once the image has been written, see DiscardStateFile()
+            // (which does not happen if the view was asked to stop after its last pixel had been sent)
             if (vhi->second.data.imageBackup != nullptr)
             {
                 vhi->second.data.imageBackup.reset();
-                if (!stopRequested)
-                    pov_base::Filesystem::DeleteFile(vhi->second.data.imageBackupFile());
+                vhi->second.data.imageBackupComplete = true;
             }
         }
         else if(ident == kPOVMsgIdent_Failed)

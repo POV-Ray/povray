@@ -417,6 +417,12 @@ bool CheckIfFileExists(const Path& p)
     return true;
 }
 
+bool IsSpecialFile(const Path& p)
+{
+    struct stat info;
+    return (stat(UCS2toSysString(p()).c_str(), &info) == 0) && ((info.st_mode & S_IFMT) != S_IFREG) && ((info.st_mode & S_IFMT) != S_IFDIR);
+}
+
 bool CheckIfFileWritable(const Path& p, unsigned int stype)
 {
     if (!PlatformBase::GetInstance().AllowLocalFileAccess(p(), stype, true))
