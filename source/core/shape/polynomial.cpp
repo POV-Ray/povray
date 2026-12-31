@@ -763,7 +763,8 @@ int Poly::intersect(const BasicRay &ray, int Order, const DBL *Coeffs, int Sturm
         }
     }
 
-    if (j > 1)
+    // (An equation of order 1 has a solution, too: along some rays a surface of any order is only linear.)
+    if (j > 0)
     {
         return(Solve_Polynomial(j, &eqn[i], Depths, Sturm_Flag, ROOT_TOLERANCE, Thread->Stats()));
     }
