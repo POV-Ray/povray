@@ -1025,6 +1025,10 @@ Miscellaneous:
     "extra half-brite" pictures are now supported as well. Damaged IFF files
     can no longer make POV-Ray write outside its memory.
 
+  - `transmit all` and `filter all` work again for an `image_map` without an
+    alpha channel, such as a JPEG picture, in scenes with `#version 3.8`. They
+    had no effect there. In v3.7 they worked.
+
   - TIFF pictures with a palette of 1, 2 or 4 bits per pixel are now read
     correctly. A kind of TIFF file that cannot be read, such as 32-bit
     floating point, now gives an error instead of a garbled picture.

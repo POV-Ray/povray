@@ -406,8 +406,8 @@ void image_colour_at(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& 
     if (!IsFinite(ycoor))
         ycoor = 0.0;
 
-    bool doProperTransmitAll = image->data->HasTransparency() &&
-                               !image->AllTransmitLegacyMode &&
+    // (This is right for an image without transparency of its own, too: its alpha is 1 everywhere.)
+    bool doProperTransmitAll = !image->AllTransmitLegacyMode &&
                                !image->data->IsIndexed() && ( (image->AllTransmit != 0.0) || (image->AllFilter != 0.0) );
 
     // If either source or destination uses premultiplied alpha, make sure interpolation is done in premultiplied space
