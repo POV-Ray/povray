@@ -175,6 +175,10 @@ std::string Exception::lookup_code(int err, const char *file, unsigned int line)
 
         case kNumericalLimitErr:
             return "A POV-Ray internal numerical limit was reached.";
+
+        case kCannotStartThreadErr:
+            return "Cannot start another thread (out of memory or other system resources). "
+                   "Try rendering with fewer threads (+WT option).";
     }
 
     // default

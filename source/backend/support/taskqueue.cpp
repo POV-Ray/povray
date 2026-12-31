@@ -255,10 +255,10 @@ bool TaskQueue::Process()
                 catch(std::exception&)
                 {
                     // the thread of the task could not be started (no memory, or no more threads), so the
-                    // task will never run; fail the whole queue, as for a task that ran out of memory, rather
+                    // task will never run; fail the whole queue, as for a task that has failed, rather
                     // than let the exception end the program from a control thread that has no handler
                     activeTasks.pop_back();
-                    failed = kOutOfMemoryErr;
+                    failed = kCannotStartThreadErr;
                     Stop();
                     return false;
                 }
