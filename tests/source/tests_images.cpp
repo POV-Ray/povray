@@ -932,6 +932,45 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                 }
     }
 
+    BOOST_AUTO_TEST_CASE( NearestColour )
+    {
+        // A colour that is written to a picture with a palette becomes the colour of the palette that comes nearest.
+        const struct { float r, g, b; unsigned nearest; } table[] = {
+            { 0.0f, 0.0f, 0.0f, 0 }, { 1.0f, 0.0f, 0.0f, 1 }, { 0.0f, 1.0f, 0.0f, 2 }, { 0.0f, 0.0f, 1.0f, 3 }, { 1.0f, 1.0f, 1.0f, 4 },
+            { 0.1f, 0.1f, 0.0f, 0 }, { 0.9f, 0.1f, 0.1f, 1 }, { 0.1f, 0.8f, 0.2f, 2 }, { 0.1f, 0.1f, 0.9f, 3 }, { 0.9f, 1.0f, 0.9f, 4 },
+        };
+        const float palette[5][3] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 1, 1, 1 } };
+        std::vector<Image::RGBMapEntry> plain;
+        std::vector<Image::RGBAMapEntry> withAlpha;
+        std::vector<Image::RGBFTMapEntry> withTransmit;
+        for (const auto& c : palette)
+        {
+            plain.push_back(Image::RGBMapEntry(c[0], c[1], c[2]));
+            withAlpha.push_back(Image::RGBAMapEntry(c[0], c[1], c[2], 1.0f));
+            withTransmit.push_back(Image::RGBFTMapEntry(c[0], c[1], c[2], 0.0f, 0.0f));
+        }
+        std::unique_ptr<Image> images[] = {
+            std::unique_ptr<Image>(Image::Create(1, 1, ImageDataType::Colour_Map, plain)),
+            std::unique_ptr<Image>(Image::Create(1, 1, ImageDataType::Colour_Map, withAlpha)),
+            std::unique_ptr<Image>(Image::Create(1, 1, ImageDataType::Colour_Map, withTransmit)),
+        };
+        for (const auto& row : table)
+            for (const auto& image : images)
+                BOOST_TEST_CONTEXT(row.r << " " << row.g << " " << row.b << ", palette " << (&image - images))
+                {
+                    image->SetRGBValue(0, 0, row.r, row.g, row.b);
+                    BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(0, 0)), row.nearest);
+                }
+
+        // the alpha counts as well
+        withAlpha.push_back(Image::RGBAMapEntry(1.0f, 0.0f, 0.0f, 0.0f));
+        std::unique_ptr<Image> image(Image::Create(1, 1, ImageDataType::Colour_Map, withAlpha));
+        image->SetRGBAValue(0, 0, 1.0f, 0.0f, 0.0f, 0.1f);
+        BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(0, 0)), 5u);
+        image->SetRGBAValue(0, 0, 1.0f, 0.0f, 0.0f, 0.9f);
+        BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(0, 0)), 1u);
+    }
+
     BOOST_AUTO_TEST_SUITE( Iff )
 
         using namespace IffFile;
