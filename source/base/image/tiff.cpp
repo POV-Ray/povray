@@ -204,7 +204,10 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         TIFFClose(tif);
     options.CheckSize(width, height);
     TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
-    TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
+    // A file with only one strip need not say how many rows that has. The library then gives a very high number.
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
+    if (RowsPerStrip > height)
+        RowsPerStrip = height;
     TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &Orientation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &SamplePerPixel);

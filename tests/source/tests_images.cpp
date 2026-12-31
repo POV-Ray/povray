@@ -184,6 +184,16 @@ std::string Read(Image::ImageFileType type, const Bytes& file, std::string *mess
     return result;
 }
 
+/// Reads two files directly one after the other, and gives the second picture. If the reader does not set one of its
+/// variables, that is likely to have its value from the first file still.
+std::unique_ptr<Image> ReadAfter(Image::ImageFileType type, const Bytes& before, const Bytes& file)
+{
+    pov_base::IMemStream stream1(reinterpret_cast<const unsigned char*>(before.data()), before.size(), "test");
+    pov_base::IMemStream stream2(reinterpret_cast<const unsigned char*>(file.data()), file.size(), "test");
+    std::unique_ptr<Image> image1(Image::Read(type, &stream1));
+    return std::unique_ptr<Image>(Image::Read(type, &stream2));
+}
+
 /// The text @ref Read gives for a picture with a palette (colours as `rrggbb`, separated by spaces).
 std::string Expected(const Indices& rows, const std::string& palette)
 {
@@ -389,7 +399,7 @@ private:
 };
 
 /// A picture with a palette. Colours not given are magenta, so that a wrong index shows.
-TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& palette, bool bigEndian = false, unsigned orientation = 0)
+TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& palette, bool bigEndian = false, unsigned orientation = 0, unsigned compression = 1)
 {
     std::vector<unsigned> map(3u << bits, 0xFFFF);
     for (unsigned i = 0; i < (1u << bits); ++i)
@@ -400,7 +410,7 @@ TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& pale
     }
     TiffFile file(bigEndian);
     file.Tag(256, TiffFile::kShort, { unsigned(rows[0].size()) }).Tag(257, TiffFile::kShort, { unsigned(rows.size()) })
-        .Tag(258, TiffFile::kShort, { bits }).Tag(259, TiffFile::kShort, { 1 }).Tag(262, TiffFile::kShort, { 3 });
+        .Tag(258, TiffFile::kShort, { bits }).Tag(259, TiffFile::kShort, { compression }).Tag(262, TiffFile::kShort, { 3 });
     if (orientation != 0)
         file.Tag(274, TiffFile::kShort, { orientation });
     file.Tag(277, TiffFile::kShort, { 1 }).Tag(320, TiffFile::kShort, map);
@@ -1213,6 +1223,34 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                         for (unsigned x = 0; x < 10; ++x)
                             BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(x, y)), Index(kept[y][x]));
                 }
+        }
+
+        BOOST_AUTO_TEST_CASE( OneStrip )
+        {
+            // changes.txt: "Compressed TIFF pictures with a palette that do not say how many rows are in a strip, because there
+            // is only one, are now read correctly." TIFF 6.0 has 2^32-1 for RowsPerStrip if it is not given.
+            const Indices rows = { "0123", "3210", "1122" };
+            for (unsigned bits : { 2u, 4u, 8u })
+            {
+                std::vector<Bytes> strips;
+                Bytes packed; // PackBits: a count, less 1, and that many bytes
+                for (const std::string& row : rows)
+                {
+                    strips.push_back(PackRow(row, bits, 1));
+                    packed += Byte(unsigned(strips.back().size()) - 1) + strips.back();
+                }
+                const Bytes rowByRow = PaletteTiff(rows, bits, kFour).Make(strips, 1);
+                for (unsigned given : { 0u, 3u, 100u, 0xFFFFFFFFu }) // (0: not given)
+                    BOOST_TEST_CONTEXT(bits << " bits, rows per strip: " << given)
+                    {
+                        std::unique_ptr<Image> image = ReadAfter(Image::TIFF, rowByRow, PaletteTiff(rows, bits, kFour, false, 0, 32773).Make({ packed }, given));
+                        BOOST_REQUIRE(image != nullptr);
+                        BOOST_REQUIRE(image->IsIndexed());
+                        for (unsigned y = 0; y < 3; ++y)
+                            for (unsigned x = 0; x < 4; ++x)
+                                BOOST_CHECK_EQUAL(unsigned(image->GetIndexedValue(x, y)), Index(rows[y][x]));
+                    }
+            }
         }
 
         BOOST_AUTO_TEST_CASE( EveryWidth )

@@ -880,6 +880,10 @@ Miscellaneous:
     as other TIFF pictures do. They used to come out upside down or mirrored
     if it was not the usual one.
 
+  - Compressed TIFF pictures with a palette that do not say how many rows are
+    in a strip, because there is only one, are now read correctly. POV-Ray
+    could hang on them.
+
   - BMP pictures stored from top to bottom can now be read, and those with 1
     bit per pixel no longer come out in one flat colour.
 
