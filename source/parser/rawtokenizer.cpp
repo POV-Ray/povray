@@ -271,8 +271,17 @@ bool RawTokenizer::ProcessStringLiteralLexeme(RawToken& token)
 
                 default:
                     isInvalid = true;
-                    c = UCS4(*i);
-                    ++i;
+                    if (Octet(*i) <= 0x7F)
+                    {
+                        c = UCS4(*i);
+                        ++i;
+                    }
+                    else
+                    {
+                        if (!pov_base::UCS::DecodeUTF8Sequence(c, i, payloadEnd))
+                            c = pov_base::UCS::kReplacementCharacter;
+                        escapeSequenceEnd = i;
+                    }
                     break;
             }
             if (isAmbiguous)
@@ -287,10 +296,15 @@ bool RawTokenizer::ProcessStringLiteralLexeme(RawToken& token)
                 /// @todo Add support for non-BMP characters (requires UTF16String instead of UCS2String).
                 pAmbiguousValue->data += UCS2(c);
 
-                for (auto iEscapeChar = escapeSequenceBegin; iEscapeChar != escapeSequenceEnd; ++iEscapeChar)
+                for (auto iEscapeChar = escapeSequenceBegin; iEscapeChar != escapeSequenceEnd; )
                 {
+                    UCS4 escapeChar;
+                    if (Octet(*iEscapeChar) <= 0x7F)
+                        escapeChar = UCS4(*(iEscapeChar++));
+                    else if (!pov_base::UCS::DecodeUTF8Sequence(escapeChar, iEscapeChar, escapeSequenceEnd))
+                        escapeChar = pov_base::UCS::kReplacementCharacter;
                     /// @todo Add support for non-BMP characters (requires UTF16String instead of UCS2String).
-                    pAmbiguousValue->fileName += UCS2(*iEscapeChar);
+                    pAmbiguousValue->fileName += UCS2(escapeChar);
                 }
 
                 if (isInvalid && (pAmbiguousValue->invalidEscapeSequence == nullptr))
@@ -328,18 +342,18 @@ bool RawTokenizer::ProcessUCSEscapeDigits(UCS4& c, UTF8String::const_iterator& i
 {
     POV_PARSER_ASSERT(digits <= 8);
 
-    if ((escapeSequenceEnd - i) < digits)
-        return false;
-    escapeSequenceEnd = i + digits;
+    // Whatever comes of it, the escape sequence ends where we stop, as the caller goes on from there.
+    const auto stringEnd = escapeSequenceEnd;
+    escapeSequenceEnd = i;
 
     c = 0x0000u;
-    while (i != escapeSequenceEnd)
+    for (unsigned int digit = 0; digit < digits; ++digit)
     {
-        int hexDigit = HexDigitToInt(*i);
+        int hexDigit = ((i != stringEnd) ? HexDigitToInt(*i) : -1);
         if (hexDigit < 0)
             return false;
         c = (c << 4) + hexDigit;
-        ++i;
+        escapeSequenceEnd = ++i;
     }
 
     /// @todo Do we want to add support for surrogate pairs?

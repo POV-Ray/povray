@@ -328,6 +328,19 @@ BOOST_AUTO_TEST_SUITE( Parser )
             });
         }
 
+
+        BOOST_AUTO_TEST_CASE( FileNames )
+        {
+            // The manual, "Strings": in the name of a file, a backslash stood for itself before v3.8.
+            // (The message names the file that was looked for. None of these is there.)
+            for (const std::string name : { "inc\\wood.inc", "inc\\uabcdef.inc", "inc\\Uabcdefgh.inc", "C:\\new\\table.inc", // these worked before
+                                            "inc\\up.inc", "inc\\utils.inc", "inc\\uab.inc", "inc\\u", "inc\\u1", "C:\\Users\\chris\\wood.inc", "Users\\Uwe.inc", "Users\\Uabc.inc", "u\\u\\u.inc" })
+                BOOST_TEST_CONTEXT(name)
+                {
+                    const std::string error = Parse("#version 3.7;\n#include \"" + name + "\"\n" + kObject).error;
+                    BOOST_CHECK_MESSAGE(error.find("include file " + name + ".") != std::string::npos, "got: " << error);
+                }
+        }
     BOOST_AUTO_TEST_SUITE_END()
 
     BOOST_AUTO_TEST_SUITE( Read )
