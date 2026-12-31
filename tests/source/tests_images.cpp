@@ -389,7 +389,7 @@ private:
 };
 
 /// A picture with a palette. Colours not given are magenta, so that a wrong index shows.
-TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& palette, bool bigEndian = false)
+TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& palette, bool bigEndian = false, unsigned orientation = 0)
 {
     std::vector<unsigned> map(3u << bits, 0xFFFF);
     for (unsigned i = 0; i < (1u << bits); ++i)
@@ -400,8 +400,10 @@ TiffFile PaletteTiff(const Indices& rows, unsigned bits, const std::string& pale
     }
     TiffFile file(bigEndian);
     file.Tag(256, TiffFile::kShort, { unsigned(rows[0].size()) }).Tag(257, TiffFile::kShort, { unsigned(rows.size()) })
-        .Tag(258, TiffFile::kShort, { bits }).Tag(259, TiffFile::kShort, { 1 }).Tag(262, TiffFile::kShort, { 3 })
-        .Tag(277, TiffFile::kShort, { 1 }).Tag(320, TiffFile::kShort, map);
+        .Tag(258, TiffFile::kShort, { bits }).Tag(259, TiffFile::kShort, { 1 }).Tag(262, TiffFile::kShort, { 3 });
+    if (orientation != 0)
+        file.Tag(274, TiffFile::kShort, { orientation });
+    file.Tag(277, TiffFile::kShort, { 1 }).Tag(320, TiffFile::kShort, map);
     return file;
 }
 
@@ -1174,6 +1176,19 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
                             strips.push_back(PackRow(r, row.bits, 1));
                         BOOST_CHECK_EQUAL(Read(Image::TIFF, file.Make(strips, 1)), Expected(row.rows, row.palette));
                     }
+        }
+
+        BOOST_AUTO_TEST_CASE( Orientation )
+        {
+            // changes.txt: "TIFF pictures with a palette now follow the orientation given in the file"
+            // 1: from the top left, 2: top right, 3: bottom right, 4: bottom left. (With 5 to 8, rows and columns would have to change places.)
+            const Indices stored = { "01230", "11223", "33210" };
+            const Indices expected[] = { { "01230", "11223", "33210" }, { "03210", "32211", "01233" }, { "01233", "32211", "03210" }, { "33210", "11223", "01230" } };
+            for (unsigned bits : { 2u, 4u, 8u })
+                for (unsigned orientation = 0; orientation <= 4; ++orientation)
+                    BOOST_TEST_CONTEXT(bits << " bits, orientation " << orientation)
+                        BOOST_CHECK_EQUAL(Read(Image::TIFF, PaletteTiff(stored, bits, kFour, false, orientation).Make({ PackRow(stored[0], bits, 1) + PackRow(stored[1], bits, 1), PackRow(stored[2], bits, 1) }, 2)),
+                                          Expected(expected[orientation == 0 ? 0 : orientation - 1], kFour));
         }
 
         BOOST_AUTO_TEST_CASE( EveryWidth )
