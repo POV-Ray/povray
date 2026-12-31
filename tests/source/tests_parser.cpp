@@ -341,6 +341,46 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE( Functions )
 
+        BOOST_AUTO_TEST_CASE( Constants )
+        {
+            // Constants in a function are worked out beforehand. That must not change its value: with parameters in their place it has to be the same.
+            const auto compare = [](const std::vector<std::string>& functions)
+            {
+                std::string statements;
+                for (const std::string& function : functions)
+                {
+                    std::string general;
+                    for (char c : function)
+                        general += (c == '2') ? 'a' : (c == '3') ? 'b' : (c == '5') ? 'c' : c;
+                    statements += "#undef F #undef G #declare F = function(x) { " + function + " } #declare G = function(x, a, b, c) { " + general + " } "
+                                  "#if (abs(F(10) - G(10, 2, 3, 5)) > 1e-9) #debug concat(\"" + function + " is \", str(F(10), 0, 4), \", not \", str(G(10, 2, 3, 5), 0, 4), \"; \") #end\n";
+                }
+                BOOST_CHECK_EQUAL(Debug("#declare F = 0; #declare G = 0;\n" + statements), "");
+            };
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#declare Fn = function(x) { x - 2*2 + 2 } N(Fn(10))"), "8");
+            BOOST_CHECK_EQUAL(Debug(kPrint + "#declare Fn = function { (1+2)/2*2 } N(Fn(0,0,0))"), "3");
+            compare({ "x-2*3+5", "x-2*3-5", "x-2/5+3", "(x+x)-2*3-5+2", "-(-(x-2*3+5))", "(2+3)/5*2", "(2+3)/5/2", "(2)/5*3*x", "2*(3*3)/5/2", "abs(x-2*3+5)*3", "pow(x-2*3+5,2)/5*2" });
+            // all chains of up to four numbers with + - * /, and of three with the other operators
+            std::vector<std::string> chains;
+            const std::vector<std::string> numbers = { "x", "2", "3" };
+            for (const std::string& a : numbers)
+                for (const std::string& b : numbers)
+                    for (const std::string& c : numbers)
+                    {
+                        for (const char *p : { "+", "-", "*", "/" })
+                            for (const char *q : { "+", "-", "*", "/" })
+                                for (const char *end : { "", "+2", "-2", "*2", "/2" })
+                                    chains.push_back(a + p + b + q + c + end);
+                        for (const char *p : { "<", "<=", ">", ">=", "=", "!=" })
+                            for (const char *q : { "<", "<=", ">", ">=", "=", "!=" })
+                                chains.push_back(a + p + b + q + c);
+                        for (const char *p : { "&", "|" })
+                            for (const char *q : { "&", "|" })
+                                chains.push_back(a + p + b + q + c);
+                    }
+            compare(chains);
+        }
+
         BOOST_AUTO_TEST_CASE( NestedMinusSigns )
         {
             // Each level used to take twice as long as the one inside it: with 24 levels it was 0.2 s, with 60 it would have been hundreds of years.

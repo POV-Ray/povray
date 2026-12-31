@@ -1622,6 +1622,14 @@ Miscellaneous:
     carriage return now name the right line. Empty lines were left out of the
     count in many places, so the number was too low.
 
+  - A `function` with several constants in a row now has the right value in all
+    cases. If a product or quotient of constants was subtracted and another
+    constant followed, as in `x-2*2+2`, that one got the wrong sign: with 10
+    for `x` this was 4, not 8. If a constant in brackets was divided by two
+    others, as in `(1+2)/5*2`, they were multiplied first. The same expressions
+    outside of functions were right. This changes scenes with such functions.
+    v3.7 has the same fault.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.
