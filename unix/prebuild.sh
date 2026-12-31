@@ -624,15 +624,16 @@ EXTRA_DIST = \\
 DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini \$(top_builddir)/unix/build_id.h
 CONFIG_CLEAN_FILES = 
 
-# Build and run the unit tests (tests/source) for 'make unit-tests' and 'make check'.
+# Build and run the unit tests (tests/source) for 'make unit-tests'.
 # The test program is built in tests/ and is never installed.
 .PHONY: unit-tests
 unit-tests: all
 	cd \$(top_builddir)/tests && \$(MAKE) \$(AM_MAKEFLAGS) check
 
-# Run the unit tests, render a test scene and run the render tests (tests/render) for 'make check'.
+# Render a test scene and run the render tests (tests/render) for 'make check', which runs the unit tests before this
+# as tests/ is one of the SUBDIRS.
 # This is meant to run before 'make install'.
-check: unit-tests
+check-local:
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/scenes/advanced/biscuit.pov -f +d +p +v +w320 +h240 +a0.3 +L\$(top_srcdir)/include
 	@if command -v python3 > /dev/null; then \\
 	  python3 \$(top_srcdir)/tests/render/run.py \$(top_builddir)/unix/povray; \\

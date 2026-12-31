@@ -52,6 +52,7 @@
 #include "core/math/matrix.h"
 #include "core/render/ray.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/disc.h"
 #include "core/shape/heightfield.h"
 #include "core/shape/plane.h"
 #include "core/shape/quadric.h"
@@ -843,6 +844,21 @@ ObjectPtr CSGIntersection::Copy()
     return (New);
 }
 
+/// Whether an object's inside may extend beyond its bounding box, which only has to contain its surface.
+/// The bounding box then does not limit an intersection with the object.
+static bool Inside_Exceeds_BBox(ObjectPtr object)
+{
+    if (Test_Flag(object, INVERTED_FLAG) ||
+        (dynamic_cast<HField *>(object) != nullptr) || // FIXME
+        (dynamic_cast<Disc *>(object) != nullptr)) // The inside of a disc is that of the plane it is in.
+        return true;
+
+    if (CSGUnion *csg = dynamic_cast<CSGUnion *>(object)) // or merge
+        return std::any_of(csg->children.begin(), csg->children.end(), Inside_Exceeds_BBox);
+
+    return false;
+}
+
 /*****************************************************************************
 *
 * FUNCTION
@@ -890,9 +906,7 @@ void CSG::Compute_BBox()
 
         for(vector<ObjectPtr>::iterator Current_Sib = children.begin(); Current_Sib != children.end(); Current_Sib++)
         {
-            /* Inverted objects and height fields mustn't be considered */
-
-            if (!Test_Flag((*Current_Sib), INVERTED_FLAG) && (dynamic_cast<HField *>(*Current_Sib) == nullptr)) // FIXME
+            if (!Inside_Exceeds_BBox(*Current_Sib))
             {
                 /* We store quadrics since they'll be processed last, to benefit from confining them to a certain range */
                 if (dynamic_cast<Quadric *>(*Current_Sib) == nullptr) // FIXME

@@ -21,11 +21,9 @@
 //test: boxes-inverted-in-union
 //render: +H40 Declare=Part=1 Declare=Loose=1
 //render: +H40 Declare=Part=1 Declare=Loose=0
-//known: a union takes the finite bounding boxes of its inverted members as they are
 //test: boxes-disc-in-csg
 //render: +H40 Declare=Part=2 Declare=Loose=1
 //render: +H40 Declare=Part=2 Declare=Loose=0
-//known: a disc has an infinite inside, but its bounding box holds only the disc
 
 #version 3.8;
 #declare Columns = 22;
