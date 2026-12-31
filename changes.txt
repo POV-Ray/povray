@@ -879,6 +879,9 @@ Miscellaneous:
   - BMP pictures stored from top to bottom can now be read, and those with 1
     bit per pixel no longer come out in one flat colour.
 
+  - BMP pictures with something between their headers and their pixels, or with
+    a shorter palette than their depth allows, are now read correctly.
+
   - BMP pictures with 32 bits per pixel that leave the fourth byte of every
     pixel at zero are now opaque, as many programs mean them to be. They used
     to come out completely transparent, in v3.7 as well.

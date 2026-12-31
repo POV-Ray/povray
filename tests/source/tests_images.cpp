@@ -1255,6 +1255,37 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
 
     BOOST_AUTO_TEST_SUITE( Bmp )
 
+        BOOST_AUTO_TEST_CASE( StartOfThePixels )
+        {
+            // changes.txt: "BMP pictures with something between their headers and their pixels, or with a shorter palette than
+            // their depth allows, are now read correctly."
+            // The header of the file tells where the pixels begin.
+            auto withStart = [](Bytes file, unsigned start) { return file.replace(10, 4, Le32(start)); };
+            auto withGap = [&](Bytes file, unsigned position, const Bytes& gap) { return withStart(file.insert(position, gap), position + unsigned(gap.size())); };
+            const Indices rows = { "012", "321", "303" };
+            const Bytes rgb = BmpFile(2, 1, 24, "", Hex("0000ff 00ff00 0000"));
+            const Bytes palette = BmpFile(3, 3, 8, kFour, PackRows(rows, 8, 4, true), 0, 40, 4);
+            const Bytes packed = BmpFile(3, 1, 8, kFour, Hex("0302 0001"), 1, 40, 4);
+            const Bytes alpha = BmpFile(2, 1, 32, "", Hex("0000ffff 00ff0080"));
+            CheckAll(Image::BMP, {
+                { "24 bits, a gap",             withGap(rgb, 54, Hex("ff000000")), "2x1: ff0000 00ff00" },
+                { "24 bits, a long gap",        withGap(rgb, 54, Bytes(1000, char(0x55))), "2x1: ff0000 00ff00" },
+                { "32 bits, a gap",             withGap(alpha, 54, Hex("ff000000")), "2x1: ff0000 00ff00:80" },
+                { "palette, a gap",             withGap(palette, 54 + 16, Hex("0102")), Expected(rows, kFour) },
+                { "palette, packed, a gap",     withGap(packed, 54 + 16, Hex("0102")), Expected({ "222" }, kFour) },
+                { "a palette of 4 colours that is said to have 256", BmpFile(3, 3, 8, kFour, PackRows(rows, 8, 4, true)), Expected(rows, kFour) },
+                // These worked before. A start that can't be right doesn't matter.
+                { "no gap",                     rgb, "2x1: ff0000 00ff00" },
+                { "start of 0",                 withStart(rgb, 0), "2x1: ff0000 00ff00" },
+                { "start inside the header",    withStart(rgb, 53), "2x1: ff0000 00ff00" },
+                { "start at the palette",       withStart(palette, 54), Expected(rows, kFour) },
+                { "start within the palette",   withStart(palette, 54 + 8), Expected(rows, kFour) },
+                { "palette, start of 0",        withStart(palette, 0), Expected(rows, kFour) },
+                { "start too late for all pixels", withStart(rgb, 55), "2x1: ff0000 00ff00" },
+                { "start behind the end",       withStart(rgb, 4000000000u), "2x1: ff0000 00ff00" },
+            });
+        }
+
         BOOST_AUTO_TEST_CASE( RowOrder )
         {
             // changes.txt: "BMP pictures stored from top to bottom can now be read"

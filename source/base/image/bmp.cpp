@@ -38,7 +38,11 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "base/image/bmp.h"
 
+// C++ variants of standard C header files
+#include <cmath>
+
 // Standard C++ header files
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -614,9 +618,29 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     if (info != WIN_OS2_OLD)
         Skip (file, info - 40) ;
 
+    // The pixels begin where the file header says, which need not be right behind the palette, and not every file has as many
+    // colours as it should. But some files give a wrong place, or none. So we only go by it if the file holds all the pixels
+    // from there on, and we only take the palette to be shorter if the file would be too short otherwise.
+    const double color_bytes = (info != WIN_OS2_OLD) ? 4 : 3 ;
+    double colors = 0 ;
+    if (file_depth < 24)
+        colors = file_colors ? file_colors : 1<<file_depth ;
+    double pixel_bytes = 1 ; // (unknown if compressed)
+    if (compression == BI_RGB)
+        pixel_bytes = std::floor ((double(file_width) * file_depth + 31) / 32) * 4 * file_height ; // (each row is padded)
+    POV_OFF_T header_end = file->tellg () ;
+    file->seekg (0, IOBase::seek_end) ;
+    double file_end = file->tellg () ;
+    file->seekg (header_end, IOBase::seek_set) ;
+    double palette_end = header_end + colors * color_bytes ;
+    bool known_start = (data_location + pixel_bytes <= file_end) &&
+                       ((data_location >= palette_end) || ((data_location > header_end) && (palette_end + pixel_bytes > file_end))) ;
+
     if (file_depth < 24)
     {
         int color_map_length = file_colors ? file_colors : 1<<file_depth ;
+        if (known_start)
+            color_map_length = int(std::min (colors, std::floor ((data_location - header_end) / color_bytes))) ;
         vector<Image::RGBMapEntry> colormap ;
         Image::RGBMapEntry entry;
 
@@ -633,6 +657,8 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
         if (file->eof ())
             throw POV_EXCEPTION(kFileDataErr, "Unexpected EOF while reading BMP file");
+        if (known_start)
+            file->seekg (data_location, IOBase::seek_set) ;
 
         image.reset(Image::Create (file_width, file_height, Image::Colour_Map, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
@@ -674,6 +700,9 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     }
     else
     {
+        if (known_start)
+            file->seekg (data_location, IOBase::seek_set) ;
+
         /* includes update from stefan maierhofer for 32bit */
         // The format does not say what the fourth byte of a 32-bit pixel is for. Some programs, and POV-Ray itself, store
         // alpha there, others leave it at zero. To tell them apart, we need to know all the pixels first: if the byte is
