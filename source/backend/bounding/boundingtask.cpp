@@ -512,8 +512,11 @@ void BoundingTask::BSPBuildPool::WaitAll(const BSPTree::Progress& progress)
     }
 }
 
+// Asked by the jobs between two steps, so this is also where they wait during a pause.
 bool BoundingTask::BSPBuildPool::Aborted() const
 {
+    task.Cooperate();
+
     boost::mutex::scoped_lock lock(mutex);
 
     return aborted;
@@ -526,11 +529,12 @@ void BoundingTask::BSPBuildPool::AddNodes(unsigned int count)
     nodes += count;
 }
 
-// Run a job; what it throws aborts the build.
+// Run a job; what it throws aborts the build, and so does a request to stop.
 void BoundingTask::BSPBuildPool::Execute(BSPTree::Job *job, unsigned int thread)
 {
     try
     {
+        task.Cooperate(); // waits during a pause
         job->Run(thread);
     }
     catch(...)
