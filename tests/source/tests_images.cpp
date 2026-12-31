@@ -1253,6 +1253,20 @@ BOOST_AUTO_TEST_SUITE( ImageFiles )
             }
         }
 
+        BOOST_AUTO_TEST_CASE( CutOff )
+        {
+            // The part of the picture that is there is shown, with a warning.
+            const Indices rows = { "0123", "3210", "1122" };
+            const Bytes file = PaletteTiff(rows, 8, kFour).Make({ PackRow(rows[0], 8, 1), PackRow(rows[1], 8, 1), PackRow(rows[2], 8, 1) }, 1);
+            const std::string whole = Expected(rows, kFour);
+            ReadOptions options;
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, file, nullptr, options), whole);
+            BOOST_CHECK_EQUAL(options.warnings.size(), 0u);
+            const size_t twoRows = whole.rfind(" /");
+            BOOST_CHECK_EQUAL(Read(Image::TIFF, file.substr(0, file.size() - 2), nullptr, options).substr(0, twoRows), whole.substr(0, twoRows));
+            BOOST_CHECK_EQUAL(options.warnings.size(), 1u);
+        }
+
         BOOST_AUTO_TEST_CASE( EveryWidth )
         {
             for (unsigned bits : { 1u, 2u, 4u, 8u })
