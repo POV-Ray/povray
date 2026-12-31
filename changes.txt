@@ -1084,6 +1084,11 @@ Miscellaneous:
     left, and everything had to be rendered again. `+C` now writes the image
     without that. What a failed attempt has written of an image is removed.
 
+  - An output file that is a FIFO or a device now also works with a render
+    state file (`+CC`, the default). A render to a FIFO used to hang, and could
+    only be stopped with `kill -9`, and a link to a device was replaced by a
+    file.
+
   - Fixed a threading error in the reference count of the function virtual
     machine: in scenes using user-defined functions (function patterns,
     isosurfaces) rendered on several threads, memory could be written after it

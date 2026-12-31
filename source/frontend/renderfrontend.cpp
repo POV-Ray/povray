@@ -798,7 +798,8 @@ void RenderFrontendBase::NewBackup(POVMS_Object& ropts, ViewData& vd, const Path
         {
             // we do this test even if the file doesn't exist as we need to write there
             // eventually anyhow. might as well test if before the render starts ...
-            if(CheckIfFileExists(filename.c_str()))
+            // (a FIFO or a device holds no image from an earlier render, and opening it could wait forever)
+            if(!IsSpecialFile(filename) && CheckIfFileExists(filename.c_str()))
                 pov_base::Filesystem::DeleteFile(filename);
         }
     }
