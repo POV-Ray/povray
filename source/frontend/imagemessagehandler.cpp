@@ -40,6 +40,8 @@
 //  (none at the moment)
 
 // C++ standard header files
+#include <algorithm>
+#include <limits>
 #include <vector>
 
 // POV-Ray header files (base module)
@@ -124,6 +126,10 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
     if((pixelpositions.size() / 2) != (pixelcolors.size() / 5))
         throw POV_EXCEPTION(kInvalidDataSizeErr, "Number of pixel colors and pixel positions does not match!");
 
+    // where the squares have to end, if anything is said about that
+    const unsigned int right  = msg.TryGetInt(kPOVAttrib_Right,  std::numeric_limits<POVMSInt>::max());
+    const unsigned int bottom = msg.TryGetInt(kPOVAttrib_Bottom, std::numeric_limits<POVMSInt>::max());
+
     // the display gamma's table of decoded levels, with which the pixels below are encoded faster
     const float* displayTable = (GammaCurve::IsNeutral(vd.displayGamma) ? nullptr : vd.displayGamma->GetLookupTable(255));
 
@@ -173,11 +179,14 @@ void ImageMessageHandler::DrawPixelSet(const SceneData& sd, const ViewData& vd, 
         }
         else
         {
+            const unsigned int x2 = std::max(x, std::min(x + psize - 1, right));
+            const unsigned int y2 = std::max(y, std::min(y + psize - 1, bottom));
+
             if (wantFloat)
-                vd.display->DrawFilledRectangleFloat(x, y, x + psize - 1, y + psize - 1, ToRGBAFloat(vd.workingGamma, vd.greyscaleDisplay, col));
+                vd.display->DrawFilledRectangleFloat(x, y, x2, y2, ToRGBAFloat(vd.workingGamma, vd.greyscaleDisplay, col));
 
             if (vd.display != nullptr)
-                vd.display->DrawFilledRectangle(x, y, x + psize - 1, y + psize - 1, rgba);
+                vd.display->DrawFilledRectangle(x, y, x2, y2, rgba);
 
             if (final && (vd.image != nullptr))
             {
