@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 // configbase.h must always be the first POV file included; tests.h must follow suite.
@@ -43,6 +44,9 @@
 #include "tests.h"
 
 #include "base/fileinputoutput.h"
+#include "base/pov_err.h"
+#include "base/stringutilities.h"
+#include "base/textstream.h"
 #include "base/textstreambuffer.h"
 
 // this must be the last file included
@@ -165,5 +169,81 @@ BOOST_AUTO_TEST_SUITE( StandardStreams )
                 BOOST_CHECK_EQUAL(text.length, row.expected);
             }
     }
+
+    BOOST_AUTO_TEST_SUITE( TextInput )
+
+        /// Stands in for a file that can't be positioned in, such as a pipe, or that gets shorter while it is read.
+        class OddFile final : public pov_base::IStream
+        {
+        public:
+            OddFile(size_t size, bool seekable) : mSize(size), mSeekable(seekable) { fail = false; }
+            size_t mSize, mPosition = 0;
+            bool mSeekable;
+            virtual bool seekg(POV_OFF_T pos, unsigned int whence) override
+            {
+                if (!mSeekable)
+                    fail = true;
+                else if (!fail)
+                    mPosition = size_t(pos) + ((whence == seek_end) ? mSize : (whence == seek_cur) ? mPosition : 0);
+                return !fail;
+            }
+            virtual bool eof() const override { return mPosition >= mSize; }
+            virtual POV_OFF_T tellg() const override { return mSeekable ? POV_OFF_T(mPosition) : -1; }
+            virtual bool clearstate() override { fail = false; return true; }
+            virtual bool read(void *buffer, size_t count) override
+            {
+                if (!fail && (count > 0))
+                {
+                    fail = (mPosition + count > mSize);
+                    const size_t given = fail ? mSize - std::min(mPosition, mSize) : count;
+                    std::memset(buffer, ' ', given);
+                    mPosition += given;
+                }
+                return !fail;
+            }
+            virtual int Read_Byte() override { return (mPosition < mSize) ? (++mPosition, ' ') : EOF; }
+            virtual bool UnRead_Byte(int) override { return false; }
+            virtual bool getline(char *, size_t) override { return false; }
+        };
+
+        static size_t Count(pov_base::IBufferedTextStream& text, size_t limit)
+        {
+            size_t count = 0;
+            while ((count < limit) && (text.getchar() != EOF))
+                ++count;
+            return count;
+        }
+
+        BOOST_AUTO_TEST_CASE( WholeFile )
+        {
+            for (size_t size : { 0, 1, 511, 512, 513, 65535, 65536, 65537, 200000 })
+                BOOST_TEST_CONTEXT(size << " characters")
+                {
+                    pov_base::IBufferedTextStream text(pov_base::ASCIItoUCS2String("plain").c_str(), new OddFile(size, true));
+                    BOOST_CHECK_EQUAL(Count(text, 1000000), size);
+                    BOOST_CHECK_EQUAL(text.getchar(), EOF);
+                }
+        }
+
+        BOOST_AUTO_TEST_CASE( NoFileToPositionIn )
+        {
+            OddFile *pipe = new OddFile(100, false); // (still ours if the constructor fails)
+            BOOST_CHECK_THROW(pov_base::IBufferedTextStream(pov_base::ASCIItoUCS2String("pipe").c_str(), pipe), pov_base::Exception);
+            delete pipe;
+        }
+
+        BOOST_AUTO_TEST_CASE( ShorterThanBefore )
+        {
+            for (size_t rest : { 0, 13, 65536, 65537, 199999 })
+                BOOST_TEST_CONTEXT(rest << " characters left")
+                {
+                    OddFile *file = new OddFile(200000, true);
+                    pov_base::IBufferedTextStream text(pov_base::ASCIItoUCS2String("changing").c_str(), file);
+                    file->mSize = rest;
+                    BOOST_CHECK_THROW(Count(text, 1000000), pov_base::Exception);
+                }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -1386,6 +1386,14 @@ Miscellaneous:
     is in, whatever the macro was called with. If that was an identifier, the
     loop ended with an error after its first round.
 
+  - A scene or INI file that is not a real file but a pipe, as in
+    `cat scene.pov | povray +I/dev/stdin`, is now refused with an error. It was
+    taken for an empty file, so the image was black.
+
+  - If a scene, include or INI file becomes shorter while it is being read, or
+    can't be read any further, this is now an error. POV-Ray used to read the
+    same part again and again, and could hang.
+
   - Unix: a directory in `povray.conf` whose path has a symbolic link that
     leads back to itself made POV-Ray hang at the start. Such an entry is now
     ignored, with a message. v3.7 has the same fault.

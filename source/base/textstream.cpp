@@ -76,11 +76,16 @@ IBufferedTextStream::IBufferedTextStream(const UCS2 *sname, unsigned int stype)
     ungetbuffer = EOF;
     curpos = 0 ;
 
-    stream->seekg(0, IOBase::seek_end);
-    filelength = stream->tellg();
-    stream->seekg(0, IOBase::seek_set);
-
-    RefillBuffer();
+    try
+    {
+        DetermineLength();
+        RefillBuffer();
+    }
+    catch (...)
+    {
+        delete stream;
+        throw;
+    }
 }
 
 IBufferedTextStream::IBufferedTextStream(const UCS2 *sname, IStream *sstream, POV_LONG initialLine)
@@ -97,13 +102,22 @@ IBufferedTextStream::IBufferedTextStream(const UCS2 *sname, IStream *sstream, PO
     maxbufferoffset = 0;
     filelength = 0;
     ungetbuffer = EOF;
-    curpos = stream->tellg();
+    curpos = 0;
 
-    stream->seekg(0, IOBase::seek_end);
-    filelength = stream->tellg();
-    stream->seekg(curpos, IOBase::seek_set);
-
+    // (If this fails, the stream still belongs to the caller.)
+    DetermineLength();
     RefillBuffer();
+}
+
+/// Finds out how long the file is, and goes back to where the stream was.
+void IBufferedTextStream::DetermineLength()
+{
+    const POV_OFF_T start = stream->tellg();
+    const POV_OFF_T end = (((start >= 0) && stream->seekg(0, IOBase::seek_end)) ? stream->tellg() : POV_OFF_T(-1));
+    if ((end < 0) || !stream->seekg(start, IOBase::seek_set))
+        throw POV_EXCEPTION(kCannotHandleDataErr, "Cannot read '" + UCS2toASCIIString(filename) + "': it must be a regular file, not a pipe or a device.");
+    curpos = start;
+    filelength = end;
 }
 
 IBufferedTextStream::~IBufferedTextStream()
@@ -276,7 +290,12 @@ void IBufferedTextStream::RefillBuffer()
     if (stream->read(buffer, maxbufferoffset))
         curpos += maxbufferoffset ;
     else
+    {
+        // What is in the buffer now is not what the file has at this place.
+        maxbufferoffset = 0;
         curpos = stream->tellg() ;
+        throw POV_EXCEPTION(kFileDataErr, "Cannot read '" + UCS2toASCIIString(filename) + "' any further. The file may have been changed while it was being read.");
+    }
 }
 
 IMemTextStream::IMemTextStream(const UCS2 *formalName, const unsigned char* data, size_t size, const FilePos& formalStart)

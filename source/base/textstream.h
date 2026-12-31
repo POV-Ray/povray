@@ -130,6 +130,7 @@ class IBufferedTextStream : public ITextStream
         UCS2String filename;
         int ungetbuffer;
 
+        void DetermineLength();
         void RefillBuffer();
 };
 
