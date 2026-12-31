@@ -38,6 +38,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 
 #include "base/builtinfiles.h"
@@ -211,6 +213,13 @@ int main (int argc, char **argv)
 
   if (session->SetOptions(opts) != vfeNoError)
     ErrorExit(session);
+
+  // An image that goes to the standard output has to arrive there byte for byte. By default, Windows
+  // puts a carriage return in front of every byte that looks like a line feed.
+  const UCS2String output (session->GetUCS2StringOption("Output_File_Name", UCS2String()));
+  if ((output == ASCIItoUCS2String("-")) || (output == ASCIItoUCS2String("stdout")))
+    _setmode (_fileno (stdout), _O_BINARY);
+
   if (session->StartRender() != vfeNoError)
     ErrorExit(session);
 
