@@ -277,7 +277,9 @@ struct ClassicTurbulence : public GenericTurbulenceWarp
     {}
 
     virtual GenericWarp* Clone() const { return new ClassicTurbulence(*this); }
+    virtual bool WarpPoint(Vector3d& rP) const { return handledByPattern || GenericTurbulenceWarp::WarpPoint(rP); }
 
+    /// Whether the pattern uses the turbulence itself (`marble`, `wood`), so that it must not move the point as well.
     bool handledByPattern;
 };
 

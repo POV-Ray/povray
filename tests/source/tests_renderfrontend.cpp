@@ -1378,6 +1378,40 @@ BOOST_AUTO_TEST_SUITE( MosaicPreview )
 
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE( OldTextures )
+
+    BOOST_AUTO_TEST_CASE( Turbulence )
+    {
+        // In scenes for versions below 3.0 a texture can have a pattern without a `pigment` statement. It has to look as with one. (The
+        // noise generator has to be named, as scenes below 3.5 have another one.)
+        const int width = 24, height = 18;
+        const std::string start = pov_tests::kVersion + "global_settings { assumed_gamma 1 noise_generator 2 } camera { orthographic location <1, 1, -1> direction z right 4*x up 3*y }\n";
+        const std::string map = " color_map { [0, 1 color red 0 color red 1] } ";
+        const auto render = [&](const std::string& plane, Picture& picture)
+        {
+            const pov_tests::Outcome outcome = pov_tests::Parse(start + plane, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+            {
+                PictureReceiver receiver(context, picture);
+                const BlockSettings settings = { width, height, 8, 0, 0, 1, 1, float(width), float(height) };
+                BOOST_CHECK_EQUAL(Render(scene, context, settings, [](POVMS_Object&) {}), "");
+            });
+            BOOST_CHECK_EQUAL(outcome.error, "");
+        };
+        for (const std::string& pattern : { "marble", "wood", "bozo", "agate" })
+            BOOST_TEST_CONTEXT(pattern)
+            {
+                const std::string turbulent = pattern + " turbulence 0.5" + map;
+                Picture withPigment(width, height), without(width, height), calm(width, height);
+                render("plane { z, 0 texture { pigment { " + turbulent + " } finish { ambient 1 diffuse 0 } } }", withPigment);
+                render("#version 1.0; plane { z, 0 texture { " + turbulent + " ambient 1 diffuse 0 } }", without);
+                render("#version 1.0; plane { z, 0 texture { " + pattern + map + " ambient 1 diffuse 0 } }", calm);
+                BOOST_CHECK_EQUAL(without.CountDifferent(withPigment), 0);
+                BOOST_CHECK_GT(without.CountDifferent(calm), width * height / 2);
+            }
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE( RadiosityPreview )
 
     BOOST_AUTO_TEST_CASE( StaysInThePart )

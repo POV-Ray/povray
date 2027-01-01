@@ -237,6 +237,14 @@ Changed Behaviour
     `wood`, keeps it. Scenes written with a v3.8 beta that relied on these
     settings being dropped need them undone by hand.
 
+  - `marble` and `wood` patterns with `turbulence` look as in v3.7 again. In
+    the earlier betas of v3.8 the turbulence was applied twice to these two
+    patterns, so pictures made with those betas look different. Scenes from
+    v3.7 look as they did there. If you have chosen the turbulence of such a
+    pattern with a beta, it may need another value now. This goes for
+    pigments, normals, textures, media densities and functions.
+    `warp { turbulence ... }` and all other patterns are as they were.
+
   - A command-line or INI-file switch that no option can take is refused with
     an error again ("Unknown switch"), as in v3.7. The v3.8 betas ignored such
     a switch without a message. This affects a switch that takes no parameter

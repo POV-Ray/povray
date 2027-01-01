@@ -3528,6 +3528,10 @@ NOTE: Do not add new keywords to this section.  Use 1.0 syntax only.
                 (sceneData->EffectiveLanguageVersion() >= 150))
                 Parse_Error(PIGMENT_ID_TOKEN);
 
+            // A pattern outside of `pigment` has not been through Parse_Pattern(), which does this for all others.
+            if (!Texture->Pigment->pattern->Precompute())
+                Error("Unspecified parse error in pattern.");
+
         }
 
     Parse_Texture_Transform(Texture);
