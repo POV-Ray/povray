@@ -1411,6 +1411,42 @@ BOOST_AUTO_TEST_SUITE( RadiosityPreview )
         BOOST_CHECK(parsed);
     }
 
+    BOOST_AUTO_TEST_CASE( NoneIfTooSmall )
+    {
+        // If even the first step of the pretrace would be much finer than the picture, there is none. The number of steps, as worked out, is negative then.
+        const struct { const char *start; int width, height; bool pretrace; } cases[] = {
+            { "", 1, 1, false }, { "", 2, 1, false }, { "", 2, 2, false }, { "", 3, 3, false }, { "", 1, 3, false }, { "", 16, 12, true },
+            { "pretrace_start 0.01 pretrace_end 0.01", 25, 19, false }, { "pretrace_start 0.01 pretrace_end 0.01", 100, 2, true },
+            { "pretrace_start 0.001 pretrace_end 0.001", 50, 36, false }
+        };
+        for (const auto& c : cases)
+        {
+            bool parsed = false;
+            const std::string wall = pov_tests::kVersion + "global_settings { assumed_gamma 1 radiosity { count 5 " + c.start + " } }\n"
+                "camera { orthographic location <0.5, 0.5, -1> direction z right x up y } light_source { <1, 2, -3>, 1 } plane { z, 0 pigment { rgb 1 } }\n";
+            pov_tests::Parse(wall, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+            {
+                parsed = true;
+                for (bool reproducible : { false, true })
+                    BOOST_TEST_CONTEXT(c.width << "x" << c.height << " " << c.start << (reproducible ? ", high reproducibility" : ""))
+                    {
+                        Picture picture(c.width, c.height);
+                        PictureReceiver receiver(context, picture);
+                        const BlockSettings settings = { c.width, c.height, 8, 0, 0, 1, 1, float(c.width), float(c.height) };
+                        BOOST_CHECK_EQUAL(Render(scene, context, settings, [&](POVMS_Object& options)
+                        {
+                            options.SetBool(kPOVAttrib_HighReproducibility, reproducible);
+                        }), "");
+                        if (c.pretrace)
+                            BOOST_CHECK_GT(picture.traced, c.width * c.height);
+                        else
+                            BOOST_CHECK_EQUAL(picture.traced, c.width * c.height);
+                    }
+            });
+            BOOST_CHECK(parsed);
+        }
+    }
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE( SmallPictures )
