@@ -901,6 +901,42 @@ BOOST_AUTO_TEST_SUITE( Parser )
         }
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Maps )
+
+        BOOST_AUTO_TEST_CASE( Declared )
+        {
+            // changes.txt: "A declared `density_map` can be used in a `density_map` statement."
+            const std::string maps =
+                "#declare Density = density_map { [0 rgb 0] [1 rgb 1] }\n"
+                "#declare Pigment = pigment_map { [0 rgb 0] [1 rgb 1] }\n"
+                "#declare Normal = normal_map { [0 bumps 1] [1 dents 1] }\n"
+                "#declare Slope = slope_map { [0 <0, 1>] [1 <1, 1>] }\n"
+                "#declare Texture = texture_map { [0 pigment { rgb 0 }] [1 pigment { rgb 1 }] }\n";
+            const std::string density = maps + "sphere { 0, 1 hollow interior { media { density { gradient y density_map { ";
+            BOOST_CHECK_EQUAL(Debug(density + "Density } } } } } #debug \"parsed\""), "parsed");
+            BOOST_CHECK_EQUAL(Debug(density + "Density } scale 2 } density { spherical density_map { Density } } } } } #debug \"parsed\""), "parsed");
+
+            // each of them in a place of its own, and in those of the others
+            const struct { const char *name, *before, *after; } places[] = {
+                { "Density", "sphere { 0, 1 hollow interior { media { density { gradient y density_map { ", " } } } } }" },
+                { "Pigment", "sphere { 0, 1 pigment { gradient y pigment_map { ",                            " } } }" },
+                { "Normal",  "sphere { 0, 1 normal { gradient y normal_map { ",                              " } } }" },
+                { "Slope",   "sphere { 0, 1 normal { gradient y slope_map { ",                               " } } }" },
+                { "Texture", "sphere { 0, 1 texture { gradient y texture_map { ",                            " } } }" },
+            };
+            for (const auto& place : places)
+                for (const auto& map : places)
+                {
+                    const std::string object = std::string(place.before) + map.name + place.after;
+                    BOOST_TEST_CONTEXT(object)
+                        if (place.name == map.name)
+                            BOOST_CHECK_EQUAL(Debug(maps + object + " #debug \"parsed\""), "parsed");
+                        else
+                            CheckError(maps + object, "Wrong identifier type");
+                }
+        }
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Meshes )
 
         // changes.txt: "Negative counts in `mesh2` and `mesh_camera` are now errors."

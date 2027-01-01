@@ -1474,6 +1474,10 @@ Miscellaneous:
   - A fog used through an identifier (`#declare F = fog {...}` ...
     `fog { F }`) lost its turbulence. It is kept again, as in v3.7.
 
+  - A declared `density_map` can be used in a `density_map` statement. This
+    was a parse error ("Must have at least one entry in map"), in v3.7 as
+    well.
+
   - A rainbow used through an identifier crashed the program (also in v3.7),
     and its angle and width would have been wrong. Declared rainbows now work.
 
