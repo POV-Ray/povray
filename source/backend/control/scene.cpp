@@ -123,7 +123,7 @@ void Scene::StartParser(POVMS_Object& parseOptions)
 
     sceneData->splitUnions = parseOptions.TryGetBool(kPOVAttrib_SplitUnions, false);
     sceneData->removeBounds = parseOptions.TryGetBool(kPOVAttrib_RemoveBounds, true);
-    sceneData->boundingMethod = clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingMethod, 1), 1, 2);
+    sceneData->boundingMethod = clip<int>(parseOptions.TryGetInt(kPOVAttrib_BoundingMethod, 2), 1, 2);
     if(parseOptions.TryGetBool(kPOVAttrib_Bounding, true) == false)
         sceneData->boundingMethod = 0;
 

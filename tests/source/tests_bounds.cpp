@@ -282,8 +282,8 @@ int PointsLost(ObjectPtr floor, const Steps& steps, TraceThreadData *thread, int
 enum Method
 {
     kUnbounded = 0, ///< every object is tested (`-MB`)
-    kSlabs = 1,     ///< the default, `+BM1`
-    kBSP = 2        ///< `+BM2`
+    kSlabs = 1,     ///< the method of earlier versions, `+BM1`
+    kBSP = 2        ///< the default, `+BM2`
 };
 
 /// A scene of single objects, with one of the two bounding methods, and its search for what a ray meets.
@@ -1203,6 +1203,40 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                             picture.Check(x, y, Vector3d((wall[X] + 100.0) / 200.0, (wall[Y] + 100.0) / 200.0, 0.0));
                         }
                 }
+    }
+
+    BOOST_AUTO_TEST_CASE( DefaultMethod )
+    {
+        // changes.txt: "BSP is now the default bounding method". The statistics say something about a tree only if there is one.
+        struct Row { const char *name; int balls; std::function<void(POVMS_Object&)> set; bool tree; };
+        const Row rows[] = {
+            { "nothing set",                           3, [](POVMS_Object&) {},                                                     true },
+            { "nothing set, fewer than the threshold", 2, [](POVMS_Object&) {},                                                     false },
+            { "Bounding_Method=2",                     3, [](POVMS_Object& options) { options.SetInt(kPOVAttrib_BoundingMethod, 2); },    true },
+            { "Bounding_Method=1",                     3, [](POVMS_Object& options) { options.SetInt(kPOVAttrib_BoundingMethod, 1); },    false },
+            { "Bounding_Threshold=4",                  3, [](POVMS_Object& options) { options.SetInt(kPOVAttrib_BoundingThreshold, 4); }, false },
+            { "Bounding=off",                          3, [](POVMS_Object& options) { options.SetBool(kPOVAttrib_Bounding, false); },     false },
+        };
+        for (const Row& row : rows)
+        {
+            std::string scene = pov_tests::kVersion;
+            for (int i = 0; i < row.balls; i++)
+                scene += "sphere { " + std::to_string(3 * i) + ", 1 }\n";
+            bool tree = !row.tree;
+            const pov_tests::Outcome outcome = pov_tests::Parse(scene, pov_tests::Files(),
+                [&](pov::Scene& parsed, void *)
+                {
+                    POVMS_Object statistics(kPOVObjectClass_ParserStatistics);
+                    parsed.GetStatistics(statistics);
+                    tree = statistics.Exist(kPOVAttrib_BSPNodes);
+                },
+                row.set);
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                BOOST_CHECK_EQUAL(outcome.error, "");
+                BOOST_CHECK_EQUAL(tree, row.tree);
+            }
+        }
     }
 
     BOOST_AUTO_TEST_CASE( HalfSphere )

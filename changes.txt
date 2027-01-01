@@ -215,6 +215,26 @@ Changed Behaviour
     result depends on the order in which coincident surfaces are tested may
     render differently, with either bounding method.
 
+  - BSP is now the default bounding method, as if `Bounding_Method=2` or
+    `+BM2` were given. Scenes with many objects render faster with it: the
+    sample scenes with a thousand objects or more take 7 to 43 percent less
+    time. With fewer objects the time is about the same, and a few scenes take
+    10 to 25 percent longer. `Bounding_Method=1` in an INI file, or `+BM1`,
+    gives the method of earlier versions. `Bounding_Threshold` works as
+    before.
+
+    Where two surfaces lie exactly on each other, you may now see the other
+    one, as the two methods test the objects in a different order. BSP mostly
+    shows the same there as a render without any bounding (`-MB`). Of the
+    sample scenes, `pawns.pov`, `grenadine.pov` and `optics.pov` change
+    visibly.
+
+    The tree is built on all threads of the render. On one thread (`+WT1`)
+    this takes longer than the preparation of the older method, about 4
+    seconds more for a million objects. The statistics of a render have some
+    more lines, about the tree. The built-in benchmark sets the older method
+    itself, so its times can still be compared with those of earlier versions.
+
   - BSP bounding (`+BM2`) builds its tree by a changed rule, so the trees,
     their statistics and the render times differ from earlier versions. Each
     object is now counted once when a split is weighed. Unless `BSP_MaxDepth`
