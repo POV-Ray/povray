@@ -268,16 +268,13 @@ bool Mesh::Inside(const Vector3d& IPoint, TraceThreadData *Thread) const
     if (has_inside_vector==false)
         return false;
 
+    // The vector stays as it is relative to the triangles, whatever has been done to the mesh: a transformation must not turn it
+    // towards the edges, where a hit may count twice or not at all.
     ray.Direction = Data->Inside_Vect;
-    ray.Origin = IPoint;
-
-    /* Transform the ray into mesh space. */
     if (Trans != nullptr)
-    {
-        MInvTransRay(ray, ray, Trans);
-
-        ray.Direction.normalize();
-    }
+        MInvTransPoint(ray.Origin, IPoint, Trans);
+    else
+        ray.Origin = IPoint;
 
     found = 0;
 

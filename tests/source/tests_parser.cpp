@@ -1016,6 +1016,28 @@ BOOST_AUTO_TEST_SUITE( Parser )
                     CheckError(camera((std::string("1 ") + method).c_str()), "Unrecognized distribution method");
         }
 
+        BOOST_AUTO_TEST_CASE( InsideAfterTransformation )
+        {
+            // changes.txt: "The `inside_vector` of a mesh now goes with the mesh when it is transformed." The first transformation turns the
+            // vector z of the scene to <1, 1, 0> in the cube, along the diagonals of two of its faces, and has no rounding.
+            const std::string cube =
+                "#macro Face(A, B, C, D) triangle { A, B, C } triangle { A, C, D } #end\n"
+                "#declare Cube = mesh {\n"
+                "  Face(<1,-1,-1>, <1,1,-1>, <-1,1,-1>, <-1,-1,-1>) Face(<1,-1,1>, <1,1,1>, <-1,1,1>, <-1,-1,1>)\n"
+                "  Face(<-1,-1,-1>, <-1,1,-1>, <-1,1,1>, <-1,-1,1>) Face(<1,-1,-1>, <1,1,-1>, <1,1,1>, <1,-1,1>)\n"
+                "  Face(<-1,-1,-1>, <1,-1,-1>, <1,-1,1>, <-1,-1,1>) Face(<-1,1,-1>, <1,1,-1>, <1,1,1>, <-1,1,1>)\n"
+                "  inside_vector 3*z\n"
+                "}\n";
+            for (const char *transformation : { "matrix <1, 0, 1, -1, 0, 1, 0, 1, 0, 0, 0, 0>", "rotate 90*y", "rotate <10, 20, 30> translate <1, 2, 3>", "scale <5, 1, 0.2>", "scale <-1, 1, 1>",
+                                                "scale 1000", "rotate -45*z rotate -90*y scale 0.01", "translate 7" })
+                BOOST_TEST_CONTEXT(transformation)
+                    BOOST_CHECK_EQUAL(Debug(cube + "#declare T = transform { " + transformation + " } #declare Moved = object { Cube transform { T } }\n"
+                                            "#declare F = function { transform { T } } #declare Wrong = 0;\n"
+                                            "#for (I, -19, 19) #local Z = I / 10 + 0.05; #local P = F(0.3, 0.3, Z);\n"
+                                            "  #local In = (abs(Z) < 1 ? 1 : 0); #local Wrong = Wrong + (inside(Cube, <0.3, 0.3, Z>) != In) + (inside(Moved, P) != In);\n"
+                                            "#end #debug str(Wrong, 0, 0)"), "0");
+        }
+
         BOOST_AUTO_TEST_CASE( MeshInsideMesh )
         {
             // changes.txt: "A `mesh` can now be created while another one is being read"

@@ -245,6 +245,15 @@ Changed Behaviour
     pigments, normals, textures, media densities and functions.
     `warp { turbulence ... }` and all other patterns are as they were.
 
+  - The `inside_vector` of a mesh now goes with the mesh when it is
+    transformed. Until now, in v3.7 as well, it kept its direction in the
+    scene. So turning a mesh, or scaling it unevenly, changed how its inside
+    was tested, and parts of it could count as outside. A transformed mesh in
+    an intersection, a difference or a merge, or one with media in it, can
+    look different from before, and should now be right if the mesh itself
+    is. If you have chosen the vector for a mesh in its final position, it may
+    need another one.
+
   - A command-line or INI-file switch that no option can take is refused with
     an error again ("Unknown switch"), as in v3.7. The v3.8 betas ignored such
     a switch without a message. This affects a switch that takes no parameter
