@@ -505,6 +505,54 @@ M(A[1])
         });
     }
 
+    BOOST_AUTO_TEST_CASE( DirectivesInCalls )
+    {
+        // changes.txt: "A directive can stand between the name of a macro and its brackets again." Each of these works in v3.7 as well.
+        const char *const start = "#macro M() 1 #end #macro N(A) A #end #macro P(A, B) A + 10 * B #end #macro Say(V) #debug concat(str(V, 0, 0), \" \") #end ";
+        const struct { const char *expected, *text; } cases[] = {
+            { "1",     "#declare X = (M #if (1) () #end ); Say(X)" },
+            { "1",     "#declare X = (M #if (0) #else () #end ); Say(X)" },
+            { "1",     "#declare X = (M #if (1) () #else (2) #end ); Say(X)" },
+            { "1",     "#declare X = (M #ifdef (M) () #end ); Say(X)" },
+            { "1",     "#declare X = (M #ifndef (Nothing) () #end ); Say(X)" },
+            { "1",     "#declare X = (M #switch (3) #case (3) () #break #end ); Say(X)" },
+            { "1",     "#declare X = (M #for (I, 1, 1) () #end ); Say(X)" },
+            { "1",     "#declare I = 0; #declare X = (M #while (I < 1) () #declare I = I + 1; #end ); Say(X)" },
+            { "1",     "#declare X = (M #if (1) #if (1) () #end #end ); Say(X)" },
+            { "1",     "#declare X = (M ( #if (1) ) #end ); Say(X)" },
+            { "3",     "#declare X = (N #if (1) (3) #end ); Say(X)" },
+            { "3",     "#declare X = (N #if (1) ( #if (1) 3) #end #end ); Say(X)" },
+            { "32",    "#declare X = (P #if (1) (2, #if (1) 3) #end #end ); Say(X)" },
+            { "21",    "#declare X = (P(M #if (1) (), N #if (1) (2)) #end #end ); Say(X)" },
+            { "1",     "#declare X = (N(M #if (1) ()) #end ); Say(X)" },
+            { "1 1",   "#macro Q() #declare X = (M #if (1) () #end ); Say(X) #end Q() Q()" },
+            { "2",     "#macro Q() M #if (1) () #end + 1 #end #declare X = (Q #if (1) () #end ); Say(X)" },
+            { "5",     "#macro Q() #local A = 5; A #end #declare X = (Q #if (1) () #end ); Say(X)" },
+            { "1",     "sphere { 0, M #if (1) () #end } Say(1)" },
+            // these worked before
+            { "1",     "#declare X = M #declare Y = 2; (); Say(X)" },
+            { "1",     "#declare X = M #if (1) #end (); Say(X)" },
+            { "1",     "#declare X = M #while (0) #end (); Say(X)" },
+        };
+        for (const auto& c : cases)
+            BOOST_TEST_CONTEXT(c.text)
+                BOOST_CHECK_EQUAL(Debug(std::string(start) + c.text), c.expected);
+
+        // a bracket or an `#end` that is missing, in the wrong place or too many is an error, and nothing worse
+        for (const char *text : {
+                 "#declare X = (M #if (1) ( #end );",
+                 "#declare X = (M #if (1) () );",
+                 "#if (1) #declare X = (M #end () );",
+                 "#declare X = (M #if (1) () #end #end );",
+                 "#macro Q() N( #end Q() 1)",
+                 "#macro Q() N #if (1) ( #end #end Q() 1)",
+                 "#macro Q() M #if (1) () #end #declare X = (Q() );",
+                 "sphere { 0, M #if (1)",
+                 "sphere { 0, M #if (0) () #end }" })
+            BOOST_TEST_CONTEXT(text)
+                BOOST_CHECK_EQUAL(Debug(std::string(start) + text).compare(0, 6, "error:"), 0);
+    }
+
     BOOST_AUTO_TEST_CASE( WordsReadAhead )
     {
         // To see where a value ends, the parser reads one word more. If that word stands for something that the statement replaces, it must

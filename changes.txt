@@ -1611,6 +1611,10 @@ Miscellaneous:
     include file of the same name (`tree.inc`) in its place. Such scenes worked
     in v3.7. Messages now show the name of the scene file as it was found.
 
+  - A directive can stand between the name of a macro and its brackets again,
+    as in `M #if (A) (1) #else (2) #end`. In the earlier v3.8 betas this ended
+    with "Mis-matched '#end'".
+
   - If the comma between two parameters of a macro, or between two values of an
     array, was left out and both were identifiers, the second one was taken
     twice: `M(A B)` was read as `M(B, B)`.
