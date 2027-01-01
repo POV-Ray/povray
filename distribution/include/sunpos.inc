@@ -67,20 +67,22 @@
        #debug concat("Longitude is:",str(LONG,5,0),"\n")
    #end
 
-       // Calculate universal time (UT)
+       // Calculate universal time (UT), and the day that it is there
+       // (in a variable of its own: a change to Day would change the variable that the scene has given for it)
    #local T= Hour+(Minute/60);
    #local UT= T-Lstm/15;
+   #local UTDay= Day;
    #if (0>UT)
-       #local Day= Day-1;
+       #local UTDay= UTDay-1;
        #local UT= 24+UT;
    #end
    #if (UT>24)
-       #local Day= Day+1;
+       #local UTDay= UTDay+1;
        #local UT= UT-24;
    #end
 
        // Amount of days to, or from, the year 2000
-   #local d= 367*Year-int((7*int((Year+int((Month+9))/12)))/4)+int((275*Month)/9)+Day-730530+UT/24;
+   #local d= 367*Year-int((7*int((Year+int((Month+9))/12)))/4)+int((275*Month)/9)+UTDay-730530+UT/24;
 
        // Longitude of perihelion (w), eccentricity (e)
    #local w= 282.9404+4.70935E-5*d;

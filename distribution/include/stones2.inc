@@ -15,6 +15,10 @@
     #debug "including stones2.inc\n"
 #end
 
+#ifndef(Clear)
+#include "colors.inc"
+#end
+
 /* This file was modified July 2001 to work as it should with POV-Ray 3.5,
    all filters being changed to transmits*/
 

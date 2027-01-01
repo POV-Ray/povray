@@ -517,7 +517,9 @@ case "$1" in
 
 " > "$file"
 
-    grep -A 1000 -E "^#.*@@KDE_BEGIN@@" "./install" | grep -B 1000 -E "^#.*@@KDE_END@@" >> "$file"
+    # (VERSION names the folders of the installed program, which are others for a beta version.)
+    grep -A 1000 -E "^#.*@@KDE_BEGIN@@" "./install" | grep -B 1000 -E "^#.*@@KDE_END@@" \
+      | sed "s/^VERSION=.*/VERSION=$pov_version_dir/" >> "$file"
 
     echo "
 
@@ -618,7 +620,8 @@ EXTRA_DIST = \\
   bootstrap kde_install.sh \\
   doc icons include ini scenes scripts \\
   povray.conf povray.ini.in changes.txt revision.txt \\
-  source/povms/povms.c tests/render unix/povconfig unix/write-build-id.sh
+  source/povms/povms.c tests/render unix/povconfig unix/write-build-id.sh \\
+  unix/check_camera.pov
 
 # Additional files to clean with 'make distclean'.
 DISTCLEANFILES = \$(top_builddir)/povray.ini \$(top_builddir)/povray-user.ini \$(top_builddir)/unix/build_id.h
@@ -630,11 +633,17 @@ CONFIG_CLEAN_FILES =
 unit-tests: all
 	cd \$(top_builddir)/tests && \$(MAKE) \$(AM_MAKEFLAGS) check
 
-# Render a test scene and run the render tests (tests/render) for 'make check', which runs the unit tests before this
+# Render test scenes and run the render tests (tests/render) for 'make check', which runs the unit tests before this
 # as tests/ is one of the SUBDIRS.
 # This is meant to run before 'make install'.
+# The second scene has a camera given only location and look_at. It is rendered with and without its object,
+# and the check fails if the two pictures are the same, i.e. if the camera saw nothing.
 check-local:
 	\$(top_builddir)/unix/povray +i\$(top_srcdir)/scenes/advanced/biscuit.pov -f +d +p +v +w320 +h240 +a0.3 +L\$(top_srcdir)/include
+	\$(top_builddir)/unix/povray +i\$(top_srcdir)/unix/check_camera.pov +ocheck_camera.ppm +fp -d -p -a +w32 +h24
+	\$(top_builddir)/unix/povray +i\$(top_srcdir)/unix/check_camera.pov +ocheck_camera_bg.ppm +fp -d -p -a +w32 +h24 Declare=Background_Only=1
+	@if cmp -s check_camera.ppm check_camera_bg.ppm; then echo "check_camera.pov: the camera shows only the background"; exit 1; fi
+	rm -f check_camera.ppm check_camera_bg.ppm
 	@if command -v python3 > /dev/null; then \\
 	  python3 \$(top_srcdir)/tests/render/run.py \$(top_builddir)/unix/povray; \\
 	else \\
@@ -1199,100 +1208,6 @@ case "$1" in
   ;;
 esac
 
-
-
-
-##### Supporting libraries: TIFF ##############################################
-
-###
-### ../libraries/tiff/libtiff/configure.ac and configure.gnu
-###
-
-configure="../libraries/tiff/libtiff/configure"
-
-# remove old configure.gnu
-rm -f ../libraries/tiff/configure.gnu
-
-case "$1" in
-  clean)
-  for file in $configure.ac $configure.gnu; do
-    rm $file 2> /dev/null  &&  echo "Cleanup $file"
-  done
-  ;;
-
-  doc*)
-  ;;
-
-  *)
-  ;;
-esac
-
-
-###
-### ../libraries/tiff/libtiff/Makefile.am
-###
-
-makefile="../libraries/tiff/libtiff/Makefile"
-
-case "$1" in
-  clean)
-  for file in $makefile.am; do
-    rm $file 2> /dev/null  &&  echo "Cleanup $file"
-  done
-  if test -f $makefile.in.orig; then
-    echo "Restore $makefile.in"
-    mv -f $makefile.in.orig $makefile.in
-  fi
-  ;;
-
-  doc*)
-  ;;
-
-  *)
-  ;;
-esac
-
-
-###
-### ../libraries/tiff/libtiff/bootstrap
-###
-
-bootstrap="../libraries/tiff/libtiff/bootstrap"
-
-case "$1" in
-  clean)
-  for file in $bootstrap; do
-    rm $file 2> /dev/null  &&  echo "Cleanup $file"
-  done
-  ;;
-
-  doc*)
-  ;;
-
-  *)
-  ;;
-esac
-
-
-###
-### ../libraries/tiff/libtiff/ config scripts
-###
-
-dir="../libraries/tiff/libtiff"
-
-case "$1" in
-  clean)
-  for file in config.guess config.sub install-sh missing ; do
-    rm $dir/$file 2> /dev/null  &&  echo "Cleanup $dir/$file"
-  done
-  ;;
-
-  doc*)
-  ;;
-
-  *)
-  ;;
-esac
 
 
 

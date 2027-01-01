@@ -195,7 +195,7 @@ void PhotonStrategyTask::SearchThroughObjectsCreateUnits(vector<ObjectPtr>& Obje
             // to limit them to: a parallel light's photon pass would never end, so none are shot at that target; a
             // point or spot light keeps its whole hemisphere, which ends by itself.
             bool shoot = true;
-            if ((Light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) && Test_Flag((*Sib), INFINITE_FLAG))
+            if ((Light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) && IsInfinitePhotonTarget(**Sib))
             {
                 BoundingBox finiteSceneBounds;
                 if (ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds))

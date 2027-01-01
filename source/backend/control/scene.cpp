@@ -105,7 +105,7 @@ void Scene::StartParser(POVMS_Object& parseOptions)
 
     // A scene can only be parsed once
     if (parserControlThread == nullptr)
-        parserControlThread = new std::thread(boost::bind(&Scene::ParserControlThread, this));
+        parserControlThread = new Thread(boost::bind(&Scene::ParserControlThread, this));
     else
         return;
 
@@ -165,6 +165,10 @@ void Scene::StartParser(POVMS_Object& parseOptions)
             {
                 case kPOVMSType_CString:
                     sceneData->declaredStrings.insert(make_pair(ident, d.TryGetString(kPOVAttrib_Value, "")));
+                    break;
+
+                case kPOVMSType_UCS2String:
+                    sceneData->declaredText.insert(make_pair(ident, d.GetUCS2String(kPOVAttrib_Value)));
                     break;
 
                 case kPOVMSType_Float:

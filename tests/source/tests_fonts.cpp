@@ -112,11 +112,12 @@ struct Glyph
     std::vector<int> ends;          ///< what the font says which points are the last ones of the outlines, if that is not true
     int advance;        ///< from the start of this glyph to that of the next one, in cells
     bool curves;        ///< whether the sides of the boxes are given as curves; they are straight all the same
+    int hidden;         ///< how many cells on the left are only reached by points that shape a curve, which the font leaves out of its left edge
 
-    Glyph(int a) : advance(a), curves(false) {}                     ///< nothing to be seen, just a gap
-    Glyph(int a, const std::vector<Box>& b, bool c = false) : boxes(b), advance(a), curves(c) {}
-    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a), curves(false) {}
-    Glyph(int a, const std::vector<Outline>& o) : outlines(o), advance(a), curves(false) {}
+    Glyph(int a) : advance(a), curves(false), hidden(0) {}                     ///< nothing to be seen, just a gap
+    Glyph(int a, const std::vector<Box>& b, bool c = false) : boxes(b), advance(a), curves(c), hidden(0) {}
+    Glyph(int a, const std::vector<Part>& p) : parts(p), advance(a), curves(false), hidden(0) {}
+    Glyph(int a, const std::vector<Outline>& o, int h = 0) : outlines(o), advance(a), curves(false), hidden(h) {}
 };
 
 /// One of a font's tables from characters to glyphs.
@@ -133,12 +134,14 @@ struct Font
     std::vector<Glyph> glyphs;
     std::vector<Encoding> encodings;
     std::vector<Pair> kerning;
+    std::vector<Pair> verticalKerning;                              ///< for text that runs downwards, in a list of its own
+    bool verticalFirst;
     bool longLocations;
     bool lastLocation;                                              ///< whether the table of locations says where the last glyph ends
     int widths;                                                     ///< how many glyphs have a width of their own; 0 for all
     int unitsPerEm;                                                 ///< what the file says about it; the numbers in it stay the same
 
-    Font() : longLocations(false), lastLocation(true), widths(0), unitsPerEm(kUnitsPerEm) {}
+    Font() : longLocations(false), lastLocation(true), widths(0), unitsPerEm(kUnitsPerEm), verticalFirst(false) {}
 
     /// The rectangle that a glyph fills. Parts of parts count to a certain depth only, as there may be no end of them.
     Box Extent(int n, int depth = 0) const
@@ -174,7 +177,7 @@ struct Font
             const Box extent = Extent(n);
             if (n < withWidth)
                 metrics += Be16(glyphs[n].advance * kCell);
-            metrics += Be16((extent.x0 <= extent.x1) ? extent.x0 * kCell : 0);
+            metrics += Be16((extent.x0 <= extent.x1) ? (extent.x0 + glyphs[n].hidden) * kCell : 0);
         }
         if (lastLocation)
             locations += Location(outlines.size()); // one more than there are glyphs
@@ -189,14 +192,22 @@ struct Font
             { "loca", locations },
             { "maxp", Be32(0x10000) + Be16(int(glyphs.size())) + Bytes(26, char(0)) },
         };
-        if (!kerning.empty())
+        if (!kerning.empty() || !verticalKerning.empty())
         {
-            Bytes pairs;
-            for (const Pair& p : kerning)
-                pairs += Be16(p.left) + Be16(p.right) + Be16(p.value * kCell);
+            Bytes lists;
+            int count = 0;
+            for (bool vertical : { verticalFirst, !verticalFirst })
+            {
+                const std::vector<Pair>& pairs = vertical ? verticalKerning : kerning;
+                if (pairs.empty())
+                    continue;
+                ++count;
+                lists += Be16(0) + Be16(int(14 + 6 * pairs.size())) + Be16(vertical ? 0 : 1) + Be16(int(pairs.size())) + Bytes(6, char(0));
+                for (const Pair& p : pairs)
+                    lists += Be16(p.left) + Be16(p.right) + Be16(p.value * kCell);
+            }
             // At the end, so that the test CutShort can cut it while the others are whole.
-            tables.push_back({ "kern", Be16(0) + Be16(1) + Be16(0) + Be16(int(14 + pairs.size())) + Be16(1) +
-                                                        Be16(int(kerning.size())) + Bytes(6, char(0)) + pairs });
+            tables.push_back({ "kern", Be16(0) + Be16(count) + lists });
         }
 
         Bytes directory = Be32(0x10000) + Be16(int(tables.size())) + Bytes(6, char(0)), data;
@@ -254,9 +265,11 @@ private:
             outlines.push_back(box);
         }
 
-        const Box e = Extent(n);
+        Box e = Extent(n);
+        if (e.x0 > e.x1)
+            e = { 0, 0, 0, 0 };                                     // nothing in it, or only at a depth that is not counted
         Bytes result = Be16(glyph.parts.empty() ? int(outlines.size()) : -1) +
-                       Be16(e.x0 * kCell) + Be16(e.y0 * kCell) + Be16(e.x1 * kCell) + Be16(e.y1 * kCell);
+                       Be16((e.x0 + glyph.hidden) * kCell) + Be16(e.y0 * kCell) + Be16(e.x1 * kCell) + Be16(e.y1 * kCell);
         for (size_t i = 0; i < glyph.parts.size(); ++i)
         {
             const Part& p = glyph.parts[i];
@@ -640,6 +653,30 @@ BOOST_AUTO_TEST_SUITE( Fonts )
                     font.encodings[0].glyphs['b'] = 4;
                     BOOST_CHECK_EQUAL(Draw(font.Make(), Text("b")), row.expected);
                 }
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( LeftEdge )
+    {
+        // A letter whose left side is a flat curve from (2, 0) to (2, 2). The point between them that shapes it is further left than the curve ever
+        // gets, and the font does not count it, neither in the letter's left edge nor in its left side bearing.
+        const Outline bulge = { { 20, 0, true }, { 11, 10, false }, { 20, 20, true }, { 40, 20, true }, { 40, 0, true } };
+        Font font = Letters();
+        font.glyphs.push_back(Glyph(5, std::vector<Outline>{ bulge }, 1));
+        font.glyphs.push_back(Glyph(5, std::vector<Part>{ { kLast + 1, 0, 0, kOffsets } }));
+        font.glyphs.back().hidden = 1;
+        font.encodings[0].glyphs['B'] = kLast + 1;
+        font.encodings[0].glyphs['b'] = kLast + 2;
+        for (const char *letter : { "B", "b" })
+            BOOST_TEST_CONTEXT((letter == std::string("B") ? "a letter with an outline" : "a letter made up of others"))
+            {
+                const std::string l = letter;
+                CheckAll(font.Make(), {
+                    { "alone",                  Text(letter), "##|##" },
+                    { "behind another",         Text(("I" + l).c_str()), "#...##|#...##" },
+                    { "in front of another",    Text((l + "I").c_str()), "##..#|##..#" },
+                    { "twice",                  Text((l + l).c_str()), "##...##|##...##" },
+                });
             }
     }
 
@@ -1074,6 +1111,34 @@ BOOST_AUTO_TEST_SUITE( Fonts )
             { "a pair without an entry",    Text("II"), "#..#|#..#" },
             { "the other way round",        Text("_I"), ".....#|###..#" },
         });
+
+        // A letter that has its width from one of its parts still has pairs of its own.
+        const Characters text = { '_', 0xCC };
+        font.glyphs[kStemGrave].parts[0].flags |= kUseMetrics;
+        CheckAll(font.Make(), { { "a letter with the width of a part", text, "....#|.....#||......#|###...#" } });
+        font.kerning = { { kBar, kStem, -1 }, { kBar, kStemGrave, 1 } };
+        CheckAll(font.Make(), { { "both have a pair", text, "....#|.....#||......#|###...#" }, { "the part alone", Text("_I"), "....#|###.#" } });
+        font.kerning = { { kBar, kStem, -1 } };
+        CheckAll(font.Make(), { { "only the part has a pair", text, "...#|....#||.....#|###..#" } });
+
+        // The pairs should be sorted by their first letter, but in some fonts they are not.
+        font = Letters();
+        font.kerning = { { kLast, kStem, 1 }, { kBar, kLast, 2 }, { kStem, kBar, -1 }, { kSpace, kStem, 1 } };
+        CheckAll(font.Make(), {
+            { "the first in the list",      Text("vI"), "#.#...#|.#....#" },
+            { "the second",                 Text("_v"), ".......#.#|###.....#" },
+            { "the third",                  Text("I_I"), "#......#|#.###..#" },
+        });
+
+        // A font can have a second list of pairs, for text that runs downwards. It must not matter here.
+        font = Letters();
+        font.kerning = { { kStem, kBar, -1 } };
+        font.verticalKerning = { { kStem, kBar, 3 }, { kBar, kStem, 4 } };
+        for (bool verticalFirst : { false, true })
+        {
+            font.verticalFirst = verticalFirst;
+            CheckAll(font.Make(), { { verticalFirst ? "the other list comes first" : "the other list comes last", Text("I_I"), "#......#|#.###..#" } });
+        }
     }
 
     BOOST_AUTO_TEST_CASE( ExtraGap )

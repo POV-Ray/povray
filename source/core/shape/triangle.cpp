@@ -38,7 +38,7 @@
 
 // C++ variants of C standard header files
 // C++ standard header files
-//  (none at the moment)
+#include <algorithm>
 
 // POV-Ray header files (base module)
 #include "base/mathutil.h"
@@ -1363,6 +1363,12 @@ DBL SmoothTriangle::Calculate_Smooth_T(const Vector3d& IPoint, const Vector3d& P
     dm1=a*e-d*b;
     dm2=a*h-g*b;
     dm3=d*h-g*e;
+
+    // In a long and narrow triangle, all three can be below that although nothing is wrong with it. Then the largest of
+    // them is used, as long as it is well above the rounding errors.
+    DBL dmMax = max3(dm1*dm1, dm2*dm2, dm3*dm3);
+    if(!(dmMax > dmTol))
+        dmTol = std::max(0.5 * dmMax, EPSILON * dmTol);
 
     if(!(dm1*dm1 > dmTol))
     {

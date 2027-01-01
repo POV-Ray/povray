@@ -50,4 +50,10 @@
 #define POV_USE_DEFAULT_TASK_INITIALIZE 1
 #define POV_USE_DEFAULT_TASK_CLEANUP    1
 
+// By default, a thread has a stack of 512 KiB on macOS and of 128 KiB with the musl C library, which is not enough.
+// Note that we leave this setting configurable via `-DPOV_THREAD_STACK_SIZE=...`.
+#ifndef POV_THREAD_STACK_SIZE
+    #define POV_THREAD_STACK_SIZE (4 * 1024 * 1024) // 4 MiB
+#endif
+
 #endif // POVRAY_UNIX_SYSPOVCONFIGBACKEND_H

@@ -704,7 +704,20 @@ void Parser::Read_Symbol(const RawToken& rawToken)
 
                                 Hold<SymbolTable> dictionaryHold(table);
                                 Parse_Square_Begin();
-                                dictIndex = Parse_C_String();
+                                {
+                                    // As a subscript of an array, a key is an expression of its own: macros are called in it, and
+                                    // what it uses must have a value, whatever is being read around it.
+                                    bool oldLValueOk = LValue_Ok;
+                                    bool oldInsideIfdef = Inside_Ifdef;
+                                    bool oldOkToDeclare = IsOkToDeclare();
+                                    LValue_Ok = false;
+                                    Inside_Ifdef = false;
+                                    SetOkToDeclare(true);
+                                    dictIndex = Parse_C_String();
+                                    LValue_Ok = oldLValueOk;
+                                    Inside_Ifdef = oldInsideIfdef;
+                                    SetOkToDeclare(oldOkToDeclare);
+                                }
                                 Parse_Square_End();
                                 if (dictionaryHold.Lost())
                                     Error("Cannot access a dictionary element: the dictionary was undefined or replaced while the element's index was being read.");
@@ -1057,6 +1070,7 @@ bool Parser::IsEndOfInvokedMacro() const
 
 void Parser::Parse_Directive()
 {
+    const NestingLevel nestingLevel(*this, "Too many nested directives. Is the value of a '#declare' missing?");
     DBL Value, Value2;
     int Flag;
     char *ts;
@@ -1453,10 +1467,19 @@ void Parser::Parse_Directive()
 
                     {
                         SYM_ENTRY* Entry = mSymbolStack.GetLocalTable()->Find_Symbol(Cond_Stack.back().Loop_Identifier.c_str());
-                        if ((Entry == nullptr) || (Entry->Token_Number != FLOAT_ID_TOKEN))
+                        TokenId type = (Entry != nullptr) ? Entry->Token_Number : IDENTIFIER_TOKEN;
+                        void* data = (Entry != nullptr) ? Entry->Data : nullptr;
+                        if (type == PARAMETER_ID_TOKEN)
+                        {
+                            // The loop variable is a parameter of the macro, and stands for a variable of the caller's.
+                            POV_PARAM* parameter = reinterpret_cast<POV_PARAM *>(data);
+                            type = ((parameter->array != nullptr) ? parameter->array->ElementType(parameter->arrayIndex) : *parameter->NumberPtr);
+                            data = *parameter->DataPtr;
+                        }
+                        if ((type != FLOAT_ID_TOKEN) || (data == nullptr))
                             Error ("#for loop variable must remain defined and numerical during loop.");
 
-                        DBL* CurrentPtr = reinterpret_cast<DBL *>(Entry->Data);
+                        DBL* CurrentPtr = reinterpret_cast<DBL *>(data);
                         DBL  End        = Cond_Stack.back().For_Loop_End;
                         DBL  Step       = Cond_Stack.back().For_Loop_Step;
 
@@ -2504,12 +2527,19 @@ void Parser::Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a)
     }
     Parse_End();
 
-    // At the end of the whole array, the next word must not be looked up yet: it may be the array's own name, and that still
-    // stands for the array's old value.
-    RawToken nextRawToken;
-    if ((Sub > 0) || (PeekRawToken(nextRawToken) && (nextRawToken.lexeme.category == Lexeme::kOther) && (nextRawToken.lexeme.text == ",")))
+    // (A comma behind the whole array separates it from the next item of the list it stands in, so it is not for us.)
+    if (Sub > 0)
         Parse_Comma();
 };
+
+/// Skips a comma behind the values of an array that is declared by itself. It separates nothing, but it has always been accepted.
+void Parser::Skip_Stray_Comma()
+{
+    // The next word must not be looked up yet: it may be the array's own name, and that still stands for the array's old value.
+    RawToken nextRawToken;
+    if (PeekRawToken(nextRawToken) && (nextRawToken.lexeme.category == Lexeme::kOther) && (nextRawToken.lexeme.text == ","))
+        Parse_Comma();
+}
 
 void Parser::Parse_Fopen(void)
 {
@@ -2520,12 +2550,22 @@ void Parser::Parse_Fopen(void)
     UCS2String fileName;
     UCS2String ign;
     SYM_ENTRY *Entry;
+    SourceInfo directiveSource;
 
     New = new DATA_FILE;
 
     // Safeguard against accidental nesting of other file access directives inside the `#fopen`
     // directive (or the user forgetting portions of the directive).
     New->busyParsing = true;
+
+    // Take note of where this directive is, for the error message in case it turns out to lack its
+    // access mode (see `FileBusyError()`). The copy holds the file name, as the file may be closed
+    // by then, the directive being the last thing in an include file.
+    if (HaveCurrentMessageContext())
+    {
+        directiveSource = SourceInfo(CurrentMessageContext());
+        New->fopenSource = &directiveSource;
+    }
 
     GET(IDENTIFIER_TOKEN)
     Entry = mSymbolStack.GetGlobalTable()->Add_Symbol (CurrentTokenText(), FILE_ID_TOKEN);
@@ -2573,6 +2613,23 @@ void Parser::Parse_Fopen(void)
     END_EXPECT
 
     New->busyParsing = false;
+    New->fopenSource = nullptr;
+}
+
+/// Reports the use of a data file by a directive inside another directive that is still using that file.
+///
+/// If the outer directive is the file's `#fopen`, it cannot have come to its access mode yet, and the
+/// likely cause is that it has none: a directive that uses the file follows the file name. This is
+/// reported as such, at the `#fopen` directive. Any other case is reported as a nesting of directives.
+///
+/// @param[in]  file    The file, which must be marked as busy.
+///
+void Parser::FileBusyError(const DATA_FILE *file)
+{
+    if (file->fopenSource != nullptr)
+        Error(*(file->fopenSource), "Missing 'read', 'write' or 'append' after the file name of this '#fopen' directive.");
+
+    Error ("Can't nest directives accessing the same file.");
 }
 
 void Parser::Parse_Fclose(void)
@@ -2583,7 +2640,7 @@ void Parser::Parse_Fclose(void)
         CASE(FILE_ID_TOKEN)
             Data = CurrentTokenDataPtr<DATA_FILE*>();
             if (Data->busyParsing)
-                Error ("Can't nest directives accessing the same file.");
+                FileBusyError(Data);
             // NB no need to set Data->busyParsing, as we're not reading any tokens where the
             // tokenizer might stumble upon nested file access directives
             Got_EOF=false;
@@ -2613,7 +2670,7 @@ void Parser::Parse_Read()
     GET(FILE_ID_TOKEN)
     User_File = CurrentTokenDataPtr<DATA_FILE*>();
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     File_Id = POV_STRDUP(CurrentTokenText().c_str());
     if (User_File->inTokenizer == nullptr)
         Error("Cannot read from file %s because the file is open for writing only.", UCS2toSysString(UCS2String(User_File->Out_File->name())).c_str());
@@ -2827,7 +2884,7 @@ void Parser::Parse_Write(void)
 
     User_File = CurrentTokenDataPtr<DATA_FILE*>();
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     if (User_File->Out_File == nullptr)
         Error("Cannot write to file %s because the file is open for reading only.", UCS2toSysString(User_File->inTokenizer->GetInputStreamName()).c_str());
 
@@ -3090,15 +3147,30 @@ int Parser::Parse_For_Param (UTF8String& identifierName, DBL* EndPtr, DBL* StepP
 
     LValue_Ok = false;
 
-    *mToken.NumberPtr = FLOAT_ID_TOKEN;
-    Test_Redefine(Previous,mToken.NumberPtr,*mToken.DataPtr, true);
-    *mToken.DataPtr   = reinterpret_cast<void *>(Create_Float());
-    DBL* CurrentPtr = (reinterpret_cast<DBL *>(*mToken.DataPtr));
+    // (A parameter of a macro can stand for an element of an array.)
+    const LValue variable = { mToken.NumberPtr, mToken.DataPtr, Previous, nullptr, ((Temp_Entry == nullptr) ? mToken.array : nullptr), mToken.arrayIndex, true, false };
+    Assign_LValue(variable, FLOAT_ID_TOKEN, reinterpret_cast<void *>(Create_Float()));
+
+    // A directive between the arguments can undefine the variable, or give it another value.
+    Reference reference(mToken);
+    if (Temp_Entry != nullptr)
+    {
+        reference.entry = Temp_Entry;
+        reference.array = nullptr;
+    }
+    const ValueHold loopVariable(reference);
+    const auto current = [&]() -> DBL&
+    {
+        if ((loopVariable.Type() != FLOAT_ID_TOKEN) || (loopVariable.Data() == nullptr))
+            Error("#for loop variable must remain defined and numerical during loop.");
+        return *reinterpret_cast<DBL *>(loopVariable.Data());
+    };
 
     identifierName = CurrentTokenText();
 
     Parse_Comma();
-    *CurrentPtr = Parse_Float();
+    const DBL start = Parse_Float();
+    current() = start;
     Parse_Comma();
     *EndPtr = Parse_Float();
     Parse_Comma();
@@ -3109,8 +3181,8 @@ int Parser::Parse_For_Param (UTF8String& identifierName, DBL* EndPtr, DBL* StepP
 
     Parse_Paren_End();
 
-    return ((*StepPtr > 0) && (*CurrentPtr < *EndPtr + EPSILON)) ||
-           ((*StepPtr < 0) && (*CurrentPtr > *EndPtr - EPSILON));
+    return ((*StepPtr > 0) && (current() < *EndPtr + EPSILON)) ||
+           ((*StepPtr < 0) && (current() > *EndPtr - EPSILON));
 }
 
 //******************************************************************************

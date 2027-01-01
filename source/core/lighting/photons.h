@@ -205,9 +205,9 @@ class PhotonMap final
         void swapPhotons(int a, int b);
         void insertSort(int start, int end, int d);
         void quickSortRec(int left, int right, int d);
-        void halfSortRec(int left, int right, int d, int mid);
-        void sortAndSubdivide(int start, int end, int /*sorted*/);
-        void buildTree();
+        void halfSortRec(int left, int right, int d, int mid, Trace::CooperateFunctor& cooperate);
+        void sortAndSubdivide(int start, int end, int /*sorted*/, Trace::CooperateFunctor& cooperate);
+        void buildTree(Trace::CooperateFunctor& cooperate);
 
         void setGatherOptions(ScenePhotonSettings& photonSettings, bool mediaMap);
 
@@ -356,6 +356,7 @@ class ShootingDirection final
         ObjectPtr target;
         Vector3d up, left, ctr, toctr; /* vectors to determine direction of shot */
         DBL dist;                      /* distance from light to center of bounding sphere */
+        DBL reach;                     ///< Distance from the light at which the photons are to have their separation.
         DBL rad;                       /* radius of bounding sphere */
 
         /// @param finiteSceneBounds  if given and the target is infinite (an unclipped plane, say), the bounding sphere
@@ -363,6 +364,12 @@ class ShootingDirection final
         void compute(const BoundingBox* finiteSceneBounds = nullptr);
         void recomputeForAreaLight(Ray& ray, int area_x, int area_y);
     };
+
+/// Whether a photon target reaches so far that photons cannot be shot at the whole of it, as an unclipped plane does.
+///
+/// @ref INFINITE_FLAG alone doesn't tell. It goes by the volume of the box, and a ball with a radius of 1400 units has it, too.
+///
+bool IsInfinitePhotonTarget(const ObjectBase& target);
 
 /// Bounds of all finite objects of a scene (light sources excluded); false if there are none.
 bool ComputeFiniteSceneBounds(const std::vector<ObjectPtr>& objects, BoundingBox& bounds);

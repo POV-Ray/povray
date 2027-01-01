@@ -151,6 +151,10 @@ Changed Behaviour
     that had started, so that a script or batch file could not tell a failure
     from a success. The exit code of a successful render is still 0.
 
+  - The Windows console program now renders on all processors by default, as
+    the other versions do and as the documentation says. It used to take two
+    render threads on any machine. `+WT2` gives the old behaviour.
+
   - With `metallic`, a `specular` highlight now takes the light's colour by
     the angle between the light and the halfway vector, the angle Fresnel
     highlights use, instead of the angle between the light and the surface
@@ -248,6 +252,14 @@ Changed Behaviour
     one of that name; on Unix, only `%INSTALLDIR%` is replaced. Where such a
     text is part of the name itself, write `$$NAME`, `%%NAME%` or `./~`. Any
     other `$` or `%` still stands for itself, as in `%C3%A9.png`.
+
+  - A camera `angle`, `up`, `right`, `look_at` or `focal_point` is now always
+    used as given. One whose value (for a vector, its x component) equalled
+    the internal value used to mark a keyword as not given was silently
+    ignored: e.g. `angle 1/0` (a division by zero gives that value after a
+    warning), or on Windows `up <1e17,1,0>`. For a perspective or orthographic
+    camera, such an `angle` now fails with "Viewing angle has to be smaller
+    than 180 degrees.".
 
 New Features
 ------------
@@ -430,7 +442,8 @@ New Features
     options at the start of a render.
 
   - On Unix, the environment variable `POVINI` can name a file with any
-    extension or none. With `/dev/null`, no settings file is read.
+    extension or none. With `/dev/null`, no settings file is read. A pipe is
+    refused, as in `POVINI=<(echo Width=100)`.
 
   - File names in INI files can contain environment variables, as `$NAME` or
     `${NAME}`, on Windows also as `%NAME%`, and start with `~/` for the user's
@@ -441,6 +454,20 @@ New Features
     On the command line, `~/` and `~name/` are replaced where the shell has
     left them alone, as in `+L~/include`. The folders in `povray.conf` can be
     given with them too, but not with environment variables.
+
+  - The width at which console output is wrapped, 80 columns until now, can be
+    set with the environment variable `POVRAY_CONSOLE_COLUMNS`, and that of
+    the text stream files (such as `+GD<file>`) with
+    `POVRAY_TEXTSTREAM_COLUMNS`; each takes a number from 80 to 999 (a smaller
+    number gives 80, a larger one 999). If only `POVRAY_TEXTSTREAM_COLUMNS` is
+    set, it applies to the console as well. The variables are taken from
+    William F. Pokorny's fork of POV-Ray. POV-Ray for Windows wraps its
+    message window itself and is not affected, except for text stream files.
+
+  - The Unix and Windows console programs wrap their output at the width of
+    the terminal window if it (standard error) goes to one. The width is read
+    once when the program starts. Output to a pipe or a file is wrapped at 80
+    columns as before.
 
 Performance Improvements
 ------------------------
@@ -466,6 +493,12 @@ Reported via GitHub:
 
   - #65 ("Normal for the prism's bezier spline mode is reversed from other
     spline types & lathe uses.")
+
+  - #122 ("Port of FS306 - finish subsurface block before global_settings
+    subsurface block causes crash"): an object with a `subsurface` finish that
+    stood before the `subsurface` block of `global_settings` in the scene
+    crashed the render. The order no longer matters.
+
   - #292 ("Port of FS227 - Fixed Vector Limitations")
   - #317 ("Boost 1.65.0 incompatibility")
   - #319 ("Need -lboost_date_time in non-optimized Unix builds")
@@ -571,6 +604,95 @@ Miscellaneous:
     starts with no signal blocked, so that Ctrl-C reaches it, and POV-Ray
     cancels the render when the command has ended.
 
+  - A shell-out did not run, and there was no message, if its return action
+    was given without a value (`Post_Frame_Return=`, as in `pngflc.ini` and
+    others of the INI files that come with POV-Ray) or with a letter that is
+    none of the actions. The command now runs, with the default action `I`
+    (ignore), and an unknown letter draws a message.
+
+  - `Create_Ini` wrote a negated return action of a shell-out, such as
+    `Pre_Scene_Return=-q`, without its sign, so that a render with the file
+    did the opposite. A return action without a value (`Pre_Frame_Return=`)
+    was written without the end of the line, and the setting that followed was
+    lost.
+
+  - The file that `Create_Ini` writes held neither `Display_Gamma`,
+    `File_Gamma` and `Dither_Method` nor a string set via `Declare`, and there
+    was no message about it. A render with that file could give another image,
+    or fail. The numbers of other settings, such as `Clock`, were shortened to
+    six digits; they now keep all the digits that count.
+
+  - An empty string set via `Declare`, as in `Declare='Suffix=""'`, came out
+    as a string that holds a double quote.
+
+  - An option that is no longer used, such as `Buffer_Size`, stopped POV-Ray
+    with "a parse error" if it was given on the command line. It now draws the
+    same message there as in an INI file, and the render goes on.
+
+  - A section name that an INI file does not have, as after a typing error in
+    `quickres.ini[Hgh]`, was ignored, and the render went on with other
+    settings than expected. There is now a message about it.
+
+  - A remark about an INI file that does not stop the render, such as the one
+    about a file name with a space but no quotes, or about an option that is
+    no longer used, is now a warning. It counted as an error: POV-Ray for
+    Windows opened the INI file, and with `/EXIT` it ended with a non-zero
+    exit code although the image was rendered. The Unix version showed the
+    remark twice.
+
+  - A line of an INI file that is just the name of a scene, such as
+    `scene.pov`, drew the message "Unknown key 'scene.pov'" although the name
+    was used.
+
+  - In the parameters of a shell-out, `%%` stood for two percent signs instead
+    of one, as documented. A percent sign at the very end of a command made
+    POV-Ray read beyond the end of it.
+
+    `%w` and `%h` were 0 if no image size was given; they are now 160 and 120,
+    the size that is rendered in this case.
+
+    A command of 65,536 or more characters in an INI file was written one byte
+    beyond the end of its buffer.
+
+  - Windows: a file on another computer can now be named with forward slashes
+    too, as in `//server/share/scene.pov`. This was taken for a path on the
+    current drive.
+
+  - The macro `Histogram` of `math.inc` ended with a parse error ("undeclared
+    identifier 'N'"), or counted a wrong number of values if the scene had a
+    variable `N` of its own.
+
+  - The macros `Rand_Gamma` and `Rand_Beta` of `rand.inc` ended with a parse
+    error for a shape parameter below 0.5.
+
+  - The include files `shapes2.inc`, `shapesq.inc`, `skies.inc`,
+    `stones1.inc`, `stones2.inc`, `stones.inc`, `stoneold.inc` and
+    `stdcam.inc` ended with a parse error unless the scene had included
+    `shapes.inc` or `colors.inc` before. They now include what they need, if
+    the scene has not.
+
+  - The macros `Round_Conic_Torus` and `Round_Conic_Prism` of `shapes3.inc`
+    made a `union` if their last parameter asked for a `merge`, so transparent
+    objects showed their inner surfaces.
+
+    If their lower radius was negative, it got the size of the upper one, not
+    its own size without the sign, as their warning says. A negative radius of
+    either kind also spoilt the radius of the border.
+
+  - The macro `Segment_of_Object` of `shapes3.inc` left nothing of the object
+    if the angle was 360 degrees or a multiple of it, and `Segment_of_Torus`
+    left nothing for 720 degrees and more. Full turns now leave the whole
+    object.
+
+    `Segment_of_Object` also cut off what reached further to the negative side
+    of x and z than to the positive one, so that part of an object that is not
+    around the y axis, or all of it, was missing.
+
+  - The macro `SunPos` of `sunpos.inc` changed the variable that a scene gave
+    it for the day, whenever the date in Greenwich was another one, as on
+    every morning in Australia. A loop over the hours of a day then came to
+    other days, with the sun in another place.
+
   - The Unix SDL preview window had several faults. A preview scaled down to
     fit the screen used counters that were never set up, and the picture was
     drawn and shown by two threads with no lock between them, which crashed
@@ -583,7 +705,16 @@ Miscellaneous:
 
   - On Unix, an animation rendered with `+P` and without a preview window
     (`-D`, or a build without SDL) stopped after its first frame and waited
-    for a key that no window could take. It now carries on.
+    for a key that no window could take. It now carries on, however long the
+    post-frame command and the end of the frame take. With a preview window,
+    the key is now asked for when these are done; one pressed before was lost.
+
+  - In the SDL preview window on Unix, a turn of the mouse wheel ended the pause
+    at the end of a render (`+P`), as if a button had been clicked.
+
+  - When a picture is scaled down to fit into the preview window on Unix, it now
+    fills the window. Black columns or rows were left at the edge, up to 3 of
+    them in ordinary pictures, and many in very wide or very high ones.
 
   - A Pause that arrived just as a parse or a render ended could leave the job
     hanging for good: after Resume it stayed in "Parsing" or "Rendering", and
@@ -601,6 +732,11 @@ Miscellaneous:
     the finished parts of the picture were being written more than ten seconds
     behind the render, for example to a slow network folder: the Pause was
     reported as failed, and the Resume was then refused.
+
+  - A Pause right at the start of a render, or just as one pass of it (of the
+    mosaic preview, the radiosity pretrace or the photons, for example) gave
+    way to the next, could go unheeded: POV-Ray said that it was paused, and
+    went on rendering.
 
   - Windows: a Pause or Resume asked for at the moment the render window of an
     animation's next frame was being made left the program not answering for
@@ -638,6 +774,16 @@ Miscellaneous:
   - A real-time raytracing render with a mosaic preview (`+RTR` with `+SP`)
     showed a black picture: only the first preview pass was ever rendered,
     over and over. The mosaic preview is now left out of real-time renders.
+
+  - The status line of a real-time raytracing render showed negative numbers
+    of frames after some minutes (at 640x480 and 60 frames per second, after
+    about two), and later began to count from zero again.
+
+  - A real-time raytracing render that finished frames faster than they could
+    be shown used more and more memory, and took long to stop. This happened
+    with `+SM` where there is no preview window (at 640x480, 200 MB for every
+    second), and with larger pictures on Windows. Frames that there is no time
+    for are now left out.
 
   - A real-time raytracing render could stop completing frames for good, when
     a render thread's wait for the others ended by its time limit just as the
@@ -691,6 +837,70 @@ Miscellaneous:
     ray before had just missed it. This left wrong pixels in a few pictures,
     most of them close to the edge of the surface.
 
+  - A focal-blur camera whose `bokeh` pigment was a pattern without a colour
+    map, e.g. `bokeh { pigment { bozo } }`, crashed as soon as the render
+    started.
+
+  - With subsurface light transport, a pigment colour times `diffuse` outside
+    the range 0 to 1 (e.g. a `diffuse` above 1) read outside a table, which
+    gave speckles of false colour or, far outside, a crash. Such a value is
+    now treated as 0 or 1 in that lookup.
+
+  - A normal with a list pattern that was given fewer normals than the
+    pattern takes, e.g. `normal { checker normal { bumps 0.5 } }`, crashed
+    the parser when combined with `no_bump_scale`.
+
+  - A `#fopen` directive without `read`, `write` or `append`, followed by a
+    directive that uses the file, was reported as "Can't nest directives
+    accessing the same file." at the later directive. It is now reported as
+    a missing access mode, at the `#fopen` directive.
+
+  - A JPEG input file that was cut short, or in which a segment claimed to be
+    longer than the file, could crash POV-Ray or give an error that had
+    nothing to do with the file. A file that ends within the image data is now
+    loaded, with the warning "Premature end of JPEG file; part of the image
+    may be missing."; a file that ends before the image data, or is empty, is
+    reported as an error.
+
+  - An image map without interpolation could crash POV-Ray when it was looked
+    up at a coordinate that was not a number, which a user-defined function
+    feeding a pigment function can produce.
+
+  - An INI file saved as UTF-8 with a signature (byte order mark), as many
+    Windows editors write it, could not be read: its first line failed. The
+    signature is now skipped.
+
+  - On Unix, `--benchmark` lower-cased the library paths given with `+L`, so a
+    path with capitals was not found.
+
+  - `input_file_name` turned each non-ASCII byte of the scene file's name into
+    a space (two spaces for an accented letter in a UTF-8 name), or in scenes
+    before v3.5 into a character of its own. It now holds the name's
+    characters as given; on Unix a name whose bytes are valid UTF-8 is read as
+    UTF-8.
+
+  - A `poly` or `polynomial` of order 35, the highest order accepted, read
+    past the end of an internal table of binomial coefficients: coefficients
+    were stored in the wrong place, and intersections were computed from
+    whatever followed the table, so such objects rendered wrongly or not at
+    all, differently on different platforms.
+
+  - A negative exponent in a `polynomial` term, e.g. `xyz(-1,1,0)`, wrote
+    outside the object's coefficients. An exponent that is negative or greater
+    than the order is now a parse error. One that is not an integer is still
+    rounded down, now with a warning.
+
+  - A `cubic`, `quartic`, `poly` or `polynomial` could not be seen along a
+    direction in which its equation is linear: a surface such as
+    z = x^3 - 3*x*y^2 was missing from the image of an orthographic camera
+    that looks along z, and let a parallel light through from there.
+
+  - If only a part of an image is rendered, radiosity no longer leaves
+    coloured squares beside it on the display.
+
+  - A pause or a stop no longer has to wait until all photons are sorted. This
+    takes several seconds if there are many millions of them.
+
   - A `parametric` surface is now found where it is. So far it was found too
     early, by up to several hundred times its `accuracy`, and the more so the
     higher its `max_gradient`. This made much of what is seen through a
@@ -702,9 +912,21 @@ Miscellaneous:
     Pictures of these surfaces change slightly. One that has no area, such as
     a mere line, is no longer visible. It used to look like a thread.
 
+  - A ray that started close to a `parametric` surface could miss it. This
+    happened with surfaces that are large for their range of `u` and `v`: with
+    `function { 1000*u }`, a `u` from 0 to 1, a `max_gradient` of 1000 and the
+    default `accuracy`, the surface could not be seen from closer than about 1
+    unit. Two walls of a surface that are so close together could be lost too.
+
   - A `parametric` with a function that is undefined in a part of the range of
     `u` and `v`, such as `sqrt(1-u*u-v*v)`, no longer appears as a white box.
     There is no surface where one of its functions is undefined.
+
+  - A strip along the edge of a `parametric` surface was white if one of its
+    functions ends there, as `sqrt(1-u*u)` does at `u=1`.
+
+  - The template of a conical spiral in `scenes/templates/Parametric_Surfaces`
+    can now be parsed. It could not in v3.7, either.
 
   - A shadow could depend on what had been rendered before it: an opaque
     object within 0.001 units of the shadowed surface, or of the light
@@ -779,6 +1001,22 @@ Miscellaneous:
   - Letters of `text` objects no longer lose their curved sides if they are made
     very large, about 1000 times or more. They did in v3.7 as well.
 
+  - The space between two letters of a `text` object is now the one the font
+    asks for if the second letter is made up of others, as many with an accent
+    are, but also ":" in Constantia. They stood as if they were the letter they
+    are made from: in Calibri, the dots of an "i" with two dots ran into a "T"
+    before it. In Arial, Times and Verdana, such letters are now farther from a
+    "T" or "V". v3.7 has the same fault.
+
+  - Letters of `text` objects are no longer moved to the right in fonts whose
+    outlines do not have a point at their leftmost place, as in the italic
+    styles of DejaVu Serif, Linux Libertine and Linux Biolinum. They were in
+    v3.7 as well.
+
+  - The space between letters of `text` objects no longer ignores most of what
+    the font says about pairs of letters if its list is not sorted, as in
+    Elephant. v3.7 has the same fault.
+
   - Damaged TrueType fonts could crash the program, in v3.7 as well. A `text`
     object with a character that cannot be read now gives an error.
 
@@ -787,17 +1025,62 @@ Miscellaneous:
     "extra half-brite" pictures are now supported as well. Damaged IFF files
     can no longer make POV-Ray write outside its memory.
 
+  - `transmit all` and `filter all` work again for an `image_map` without an
+    alpha channel, such as a JPEG picture, in scenes with `#version 3.8`. They
+    had no effect there. In v3.7 they worked.
+
   - TIFF pictures with a palette of 1, 2 or 4 bits per pixel are now read
     correctly. A kind of TIFF file that cannot be read, such as 32-bit
     floating point, now gives an error instead of a garbled picture.
 
+  - TIFF pictures with a palette now follow the orientation given in the file,
+    as other TIFF pictures do. They used to come out upside down or mirrored
+    if it was not the usual one.
+
+  - Compressed TIFF pictures with a palette that do not say how many rows are
+    in a strip, because there is only one, are now read correctly. POV-Ray
+    could hang on them.
+
+  - TIFF pictures with a palette in a compression that cannot be read now give
+    an error instead of a picture in one colour.
+
+  - A TIFF picture with a palette is no longer shown too bright if `transmit`
+    or `transmit all` makes it transparent: with a value of 0.5, it was twice
+    as bright. The same goes for other TIFF pictures and for OpenEXR pictures
+    with `transmit all` in scenes for v3.7 and earlier. v3.7 has the same
+    fault.
+
+  - POV-Ray for Windows now has version 4.7.2 of the TIFF library, instead of
+    3.8.2 from 2006, which could crash or hang on damaged files. TIFF pictures
+    with Deflate (ZIP) compression can now be read on Windows, too.
+
   - BMP pictures stored from top to bottom can now be read, and those with 1
     bit per pixel no longer come out in one flat colour.
+
+  - BMP pictures with something between their headers and their pixels, or with
+    a shorter palette than their depth allows, are now read correctly.
+
+  - BMP pictures with 32 bits per pixel that leave the fourth byte of every
+    pixel at zero are now opaque, as many programs mean them to be. They used
+    to come out completely transparent, in v3.7 as well.
 
   - Radiance HDR pictures now follow the orientation given in the file.
 
   - Radiance HDR pictures whose pixels begin with a byte of 13 can now be
     read. POV-Ray used to take this byte for the end of the line before it.
+
+  - On systems where threads have a small stack by default, such as macOS and
+    those with the musl C library, POV-Ray crashed when a ray went through
+    about 100 clear surfaces or was reflected as often.
+
+  - #408 ("[BUILD][UNIX] Check compatibility with current OpenEXR versions"):
+    version 3 of the OpenEXR library can now be used. Without this, a system
+    that only has this version got a POV-Ray that cannot read or write OpenEXR
+    files.
+
+  - Large pictures are kept in a temporary file while they are rendered. On
+    Windows this failed if the name of the folder for temporary files had
+    certain characters, such as an S with a caron or a euro sign.
 
   - OpenEXR pictures that begin above row 0 can now be read. They crashed the
     64-bit versions of POV-Ray.
@@ -813,10 +1096,28 @@ Miscellaneous:
     leave the spare bits at zero are now opaque. They used to come out
     completely transparent.
 
+  - Greyscale Targa pictures with 16 bits per pixel are now read as 8 bits of
+    grey and 8 of alpha. They used to come out in wrong colours.
+
+  - Compressed Targa pictures whose runs go on in the next row are now read
+    correctly.
+
+  - Targa pictures whose rows are stored from right to left are no longer
+    mirrored.
+
   - GIF pictures whose colour table is marked as sorted can now be read.
+
+  - A `material_map` with `interpolate 3` or `4` no longer shows specks of the
+    material before the right one if the picture has a palette. The same goes
+    for a `bump_map` or `image_pattern` that uses the palette index.
 
   - Greyscale PNG pictures of up to 8 bits that name a transparent grey level
     can now be read. They used to crash POV-Ray.
+
+  - Greyscale PNG pictures of up to 8 bits keep all their levels when gamma is
+    corrected. Many dark levels used to become the same or black, in v3.7 as
+    well, so the dark parts of such an `image_map` can now look brighter and
+    smoother. Height fields and bump maps are not affected.
 
   - A `crackle` pattern with `repeat` no longer changes other crackle patterns
     in the scene, nor shows a row of wrong cells at the edge of its block.
@@ -830,6 +1131,16 @@ Miscellaneous:
 
   - A `mesh_camera` with distribution method 1 and several rays per pixel now
     uses all of its rays.
+
+  - The second and further pictures of a `mesh_camera` with distribution method
+    2, for example the right one of a stereo pair, are no longer shifted by one
+    line each, with as many empty lines at their end. They were in v3.7 as
+    well.
+
+  - A `mesh_camera` with distribution type 3, as used for baking textures, no
+    longer leaves a part of the picture empty if a face of the mesh has no UV
+    coordinates. That part was up to a tenth of the picture wide and high, in
+    v3.7 as well.
 
   - A `lemon` is no longer drawn with holes, nor does it disappear when the
     camera is far away or photons come from a distant light source.
@@ -848,7 +1159,7 @@ Miscellaneous:
 
   - When the system cannot start another render thread (many threads and
     little memory, most often on 32-bit systems), POV-Ray now fails the render
-    with "Out of memory" instead of crashing.
+    with a message that suggests using fewer threads, instead of crashing.
 
   - A write error at the end of an output image file (for example a full disk)
     is now reported and fails the render; before, a small image could be lost
@@ -883,6 +1194,17 @@ Miscellaneous:
     front end is still catching up (for example with a slow output directory),
     now keeps its state file, so that `+C` completes the image without
     rendering again. Before, neither the image nor the state file was left.
+
+  - The state file of a render is now kept until its image has been written. If
+    that failed, for example because a picture was too wide for a JPEG file, or
+    if a render was stopped that had been paused just at its end, nothing was
+    left, and everything had to be rendered again. `+C` now writes the image
+    without that. What a failed attempt has written of an image is removed.
+
+  - An output file that is a FIFO or a device now also works with a render
+    state file (`+CC`, the default). A render to a FIFO used to hang, and could
+    only be stopped with `kill -9`, and a link to a device was replaced by a
+    file.
 
   - Fixed a threading error in the reference count of the function virtual
     machine: in scenes using user-defined functions (function patterns,
@@ -931,6 +1253,17 @@ Miscellaneous:
   - Unix: fixed POV-Ray aborting at start-up when a section header in
     povray.conf lacks its closing bracket; a warning naming the file and line
     is printed instead.
+
+  - On Unix, the last line of `povray.conf` was ignored if the file did not end
+    with a line end. If that was the `forbidden` for shell-outs in the
+    system-wide file, a user could allow them.
+
+  - On Unix, POV-Ray ended with "std::bad_alloc" when it was started in a
+    directory that had been deleted.
+
+  - On Unix, a setting in the `[General]` or `[Display]` section of
+    `povray.conf` was ignored if there was a blank before its equal sign, as in
+    `temppath = /scratch`.
 
   - An image width or height below 1 (`+W0`, `+H-100`) is now refused when the
     options are read. A negative value used to be taken as a size of thousands
@@ -1008,8 +1341,151 @@ Miscellaneous:
     image in which the part rendered by v3.7 was black. The part already
     rendered is now kept.
 
+  - Continuing (`+C`) a render with a smaller image size than it was begun
+    with crashed POV-Ray, or mixed up the image. This is now refused with an
+    error message, and the state file is kept, so the render can still be
+    continued with its own size. A damaged block in a state file no longer
+    crashes POV-Ray either: what comes before it is used.
+
+  - Continuing (`+C`) a render with a larger image size, another part of the
+    image (`+SC`, `+EC`, `+SR`, `+ER`) or other blocks (`+BS`, `+RP`, `+RS`)
+    than it was begun with gave a wrong image without a message. This is now
+    refused in the same way.
+
+  - The state file of a render (`.pov-state`) now tells the size of the image,
+    so that it is not continued (`+C`) with another one even if what has been
+    rendered would fit into both. In a state file of an earlier version,
+    including v3.7, a larger height is only noticed if the render had reached
+    its last row of blocks. Earlier versions can use the new files.
+
+  - The progress of a continued render (`+C`) began at 0% and did not reach
+    100%, because what had been rendered before was left out. It is now the
+    progress of the whole image.
+
+  - With a mosaic preview down to single pixels and no anti-aliasing (for
+    example `-A +SP8 +EP1`), some pixels of the image could keep the colour of
+    a larger preview square. This happened when only a part of the image was
+    rendered (`+SC`, `+EC`, `+SR`, `+ER`), which also got squares outside its
+    right and lower edge, or when the squares did not fit into the blocks
+    (`+BS`), and it could happen when such a render was continued (`+C`). The
+    image is now the same as without a preview. v3.7 has the same fault.
+
   - A `mesh2` face with exactly two texture indices (one or three are allowed)
     is now refused with an error; it used to crash POV-Ray when rendered.
+
+  - A `mesh` can now be created while another one is being read, for example
+    with a `#declare` between two triangles, or in a macro that measures a mesh
+    of its own to make a triangle. This used to crash POV-Ray. v3.7 has the
+    same fault.
+
+  - A very large `max_trace_level` (2147483648 or more, for example `1e10`) was
+    taken for 1 without a warning, so the image had no reflections. As with
+    other numbers above 256, the level is now 256, and there is a warning.
+
+  - Expressions or directives that are nested more than 1,000 levels deep are
+    now an error; with some thousands of levels, POV-Ray used to crash. This
+    also ends a loop in which the value of a `#declare` is missing, with a
+    message that says so. Loops, macros that call themselves, and objects or
+    textures that are built from one another are not limited by this.
+
+  - Braces, brackets and parentheses that are nested more than 200 levels deep
+    are an error again, as in v3.8.0-beta.2.
+
+  - The key of a dictionary element in square brackets is now read as an
+    expression of its own everywhere. In `#ifdef`, `#ifndef`, `defined()`,
+    `#undef` and on the left of `#declare`, a macro or a function in it was not
+    recognised, and an array element without a value crashed POV-Ray.
+
+  - A `#local` that gives an identifier a texture can now be the last statement
+    of a macro or an include file without a semicolon behind it. This used to
+    write to memory that had been freed.
+
+  - If the comma between two parameters of a macro, or between two values of an
+    array, was left out and both were identifiers, the second one was taken
+    twice: `M(A B)` was read as `M(B, B)`.
+
+  - An identifier can now be used directly behind the `#declare` or `#local`
+    that gives it its first value, if that is a texture without a semicolon
+    behind it, as in `#local T = texture { ... } T`. It was said to be
+    undeclared.
+
+  - If a dictionary was given the same key twice (`{ .a: 1, .a: 2 }`), a copy
+    of it had the first of the two values and not the last.
+
+  - The variable of a `#for` loop can now be a parameter of the macro the loop
+    is in, whatever the macro was called with. If that was an identifier, the
+    loop ended with an error after its first round.
+
+  - An INI file that is not a real file but a pipe is now refused with an
+    error. It was taken for an empty file, so nothing in it had any effect.
+
+  - If an INI file becomes shorter while it is being read, or can't be read any
+    further, this is now an error. POV-Ray used to read the same part again and
+    again, and could hang.
+
+  - Windows: a loop in a scene or include file that begins behind the first 2 GB
+    of the file works. It ended with the error "Unable to seek in input file
+    for #while directive". A render of more than about 100 million pixels,
+    whose state file has more than 2 GB, can be continued. That ended with the
+    error "Cannot access data in file".
+
+  - A directive between the parameters of `trace()`, `inside()`,
+    `dimension_size()` or `#for` that undefines or replaces one of them no
+    longer crashes POV-Ray. The same goes for `trace(M(), ...)` and
+    `inside(M(), ...)` if the object is a local one of the macro `M`. An object
+    that is replaced between the parameters is an error.
+
+  - An array that is written out in a list, such as `array[2] { 1, 2 }` in the
+    parameters of a macro or on the right of a tuple-style `#declare`, no
+    longer takes the comma behind it. An empty parameter behind such an array,
+    and `#declare (A, B) = (array[2] { 1, 2 }, 3);`, were refused.
+
+  - In scenes for v3.7 or older, a file name with a backslash in front of a `u`
+    or `U`, such as `C:\Users\Uwe\up.inc`, had some of its characters twice, so
+    the file was not found.
+
+  - A spline that is made from another one without saying of which kind, as in
+    `spline { S }`, is of the same kind again. It became a linear spline.
+
+  - What stands in a comment, or in a part of the scene that is skipped, can
+    now have any encoding. A few characters of Windows-1252, or a mixture of
+    UTF-8 and other encodings, ended the parsing with an error. Form feeds and
+    vertical tabs count as blanks again, as in v3.7.
+
+  - File names with characters beyond U+FFFF, such as emoji, are now written
+    correctly to the file that `Create_Ini` makes, and found through library
+    paths with such characters. Other characters came out in their place.
+
+  - A `function` with many minus signs in front of nested brackets, such as
+    `-(-(-(x)))`, no longer takes twice as long to parse with every level.
+
+  - An interior can be copied again, as in `#declare B = A;` or by copying an
+    array or a dictionary that has one in it. This crashed POV-Ray, or ended
+    with a message about something else, such as `bad_alloc`. v3.7 did it right
+    (GitHub issue #465).
+
+  - Comparing a vector or colour with a number, as in `White = 1`, works for
+    all components again if the vector comes first. The same goes for `&` and
+    `|`, and for a vector with fewer components on the right. All components
+    but the first ones were compared with random values, so the result could
+    change from one time to the next. v3.7 did it right for numbers (GitHub
+    issue #486).
+
+  - Messages about INI files whose lines end in a single carriage return now
+    name the right line. Empty lines were left out of the count in many places,
+    so the number was too low.
+
+  - A `function` with several constants in a row now has the right value in all
+    cases. If a product or quotient of constants was subtracted and another
+    constant followed, as in `x-2*2+2`, that one got the wrong sign: with 10
+    for `x` this was 4, not 8. If a constant in brackets was divided by two
+    others, as in `(1+2)/5*2`, they were multiplied first. The same expressions
+    outside of functions were right. This changes scenes with such functions.
+    v3.7 has the same fault.
+
+  - Unix: a directory in `povray.conf` whose path has a symbolic link that
+    leads back to itself made POV-Ray hang at the start. Such an entry is now
+    ignored, with a message. v3.7 has the same fault.
 
   - A `parametric` whose `accuracy` or `max_gradient` is zero or negative no
     longer crashes or renders without end: as for an isosurface, the default
@@ -1028,6 +1504,59 @@ Miscellaneous:
     outside, which made holes appear in CSG cuts through such sweeps.
 
   - A mesh clipped by another mesh no longer loses its triangles.
+
+  - A mesh without `inside_vector` no longer vanishes, in part or altogether,
+    in a union that is clipped so that the front of the mesh is cut away. It
+    did in v3.7 as well. A mesh in such a union, or in a `merge`, now takes up
+    to twice as long to render.
+
+  - A very thin `cylinder` or `cone` no longer vanishes if it is seen along its
+    axis from afar: a disc 0.00001 units thick did from 100 units on, in v3.7
+    as well.
+
+  - A `mesh`, `mesh2`, `polygon` or `prism` that was modelled large and scaled
+    down no longer vanishes, or loses its faces, if it is seen from afar. A
+    model scaled by 0.001 did from 10,000 units on, in v3.7 as well.
+
+  - An `ovus` no longer gets holes and a ragged surface if it is seen from
+    about 1000 times its size or more, as it did in v3.7 as well.
+
+  - A light in the middle of a photon target, such as a lamp in a glass ball,
+    now shoots about as many photons as asked for with `count` or `spacing`.
+    Exactly in the center it shot five, whatever the number, and near it hardly
+    more, so the surroundings stayed dark. v3.7 has the same fault.
+
+  - With BSP bounding (`+BM2`), light is no longer bent wrongly if the camera
+    is inside an object that is itself inside a plane or another infinite
+    object, such as a glass ball under water.
+
+  - BSP bounding (`+BM2`) no longer misses ordinary objects, or takes very
+    long, if a scene also contains objects whose position or size is not a
+    number, such as a sphere that is moved by the result of `pow(-1, 0.5)`.
+
+  - With BSP bounding (`+BM2`), an object that stands exactly on a plane now
+    looks the same as with the default method. The plane was not seen through a
+    transparent object standing on it, and light from below came through the
+    plane there.
+
+  - Two objects that meet at the same x coordinate no longer have a gap there
+    for rays that run exactly between them. The gap was one line of pixels
+    wide, or let a line of light through, if the camera or the light was at
+    that x coordinate as well. v3.7 has the same fault.
+
+  - Parts of an object are no longer missing if a `disc`, or a `union` or
+    `merge` that contains a `disc` or an inverted object, is intersected with
+    it or used in its `clipped_by` or `bounded_by`. Of a ball cut in half by a
+    `disc`, for example, most was missing. v3.7 has the same fault. The part
+    for intersections was contributed by Matt Lawless. If the other members of
+    such an intersection have no bounding box of their own, for example planes
+    that are not parallel to an axis, it now has none either, and can take
+    much longer to render. A `bounded_by` with a box helps.
+
+  - Objects with `subsurface` light transport no longer lose a part of their
+    light at surfaces that lie in a side of their bounding box, for example at
+    the top of a `difference` or `prism`. They were up to a few percent too
+    dark there, and more with little `translucency` or a large `mm_per_unit`.
 
   - A ray that passes through very many transparent surfaces with the same
     medium on both sides no longer crashes POV-Ray: after 512 such surfaces it
@@ -1049,6 +1578,26 @@ Miscellaneous:
     `uv_mapping`, which needs a surface, the camera normal leaves the view
     undistorted.
 
+  - A stored bounding box could end short of its object by a rounding step.
+    With the default bounding method, a nearer object could then be skipped
+    in favour of one behind it, and with either method an object reaching
+    across the origin from far away could be missed near its upper side.
+    The corners are now rounded outwards. `min_extent()` and `max_extent()`
+    return the stored corners: for a coordinate that single precision cannot
+    hold exactly, they may return a value one single-precision step lower and
+    higher, respectively, than before. Scenes with photons may differ by a few
+    pixel values, as photons are aimed at a sphere around the bounding box of
+    each target.
+
+  - BSP bounding (`+BM2`) did not draw flat axis-aligned objects, such as
+    triangles, that lie at a coordinate of 256 or more.
+
+  - BSP bounding could miss objects along a ray: where the ray crossed a
+    split plane of the tree within single-precision rounding of the point at
+    which it entered that part of the tree, at the edge of the box around all
+    objects (also for a ray nearly parallel to an axis), and for a ray that
+    starts in a split plane and runs parallel to it.
+
   - More than 32,767 objects with the same bounding box (for example copies
     all placed at one point) are now drawn; they used to vanish, and 65,536
     crashed POV-Ray.
@@ -1061,6 +1610,11 @@ Miscellaneous:
 
   - Media photons are no longer lost in long media intervals with a fine
     photon spacing.
+
+  - The search for the photons near a point missed some of them, so that what
+    photons light was a little too dark and uneven: 0.1% on average in the
+    sample scene `phot_met_glass.pov`, 1% with a small `radius` of its own,
+    and more in single places with few photons. This was so in v3.7, too.
 
   - Media using the default sampling method with a very small but non-zero
     absorption (such as a computed colour like 1-0.7-0.3) no longer lose their

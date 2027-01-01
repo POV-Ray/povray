@@ -36,8 +36,18 @@
 #ifndef POVRAY_TESTS_PARSING_H
 #define POVRAY_TESTS_PARSING_H
 
+#include <functional>
 #include <map>
 #include <string>
+
+class POVMS_Object;
+
+namespace pov
+{
+class Scene;
+}
+
+class POVMS_Object;
 
 namespace pov_tests
 {
@@ -58,7 +68,14 @@ struct Outcome
 extern const std::string kVersion, kObject;
 
 /// Parses a scene the way POV-Ray does it, in a thread of its own, and waits for it to end.
-Outcome Parse(const std::string& scene, Files files = Files());
+///
+/// @param  scene   The scene.
+/// @param  files   Files for it.
+/// @param  then    Gets the scene, once it has been parsed, and the context that all its messages go to.
+/// @param  more    Sets further options for the parser and the bounding.
+///
+Outcome Parse(const std::string& scene, Files files = Files(), const std::function<void(pov::Scene&, void *)>& then = nullptr,
+              const std::function<void(POVMS_Object&)>& more = nullptr);
 
 /// What a scene prints with `#debug`, or `error: ` and the message.
 std::string Debug(const std::string& statements, const Files& files = Files(), const std::string& version = kVersion);

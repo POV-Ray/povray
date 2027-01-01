@@ -189,7 +189,7 @@ class Scene final
         /// stop request flag
         std::atomic<bool> stopRequsted;
         /// parser control thread
-        std::thread *parserControlThread;
+        Thread *parserControlThread;
 
         /**
          *  Send the parser statistics upon completion of a parsing.

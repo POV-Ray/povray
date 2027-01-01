@@ -37,12 +37,14 @@
 #include "core/bounding/bsptree.h"
 
 // C++ variants of C standard header files
+#include <cmath>
 #if BSP_WRITEBOUNDS || BSP_READNODES || BSP_WRITETREE
 #include <cstdio>
 #endif
 
 // C++ standard header files
 #include <algorithm>
+#include <limits>
 #include <list>
 #if BSP_WRITEBOUNDS || BSP_READNODES || BSP_WRITETREE
 #include <string>
@@ -54,7 +56,7 @@
 
 // POV-Ray header files (core module)
 #include "core/render/ray.h"
-#include "core/shape/box.h"
+#include "core/scene/object.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -86,6 +88,14 @@ using std::vector;
 #define BSP_TOLERANCE       0.00001f
 
 const unsigned int NODE_PROGRESS_INTERVAL = 1000;
+
+// Pad a bound outwards. Far from the origin single precision cannot hold the tolerance, so
+// there the next representable number is taken instead (the next towards the largest number
+// there is, whatever the size of the bound): every padded bound lies strictly beyond the bound
+// it pads. The splits of the objects and the box around the whole tree are padded alike, so
+// that the root box is the union of the objects' padded boxes.
+static inline float PadDown(float v) { return min(v - BSP_TOLERANCE, nextafterf(v, -std::numeric_limits<float>::max())); }
+static inline float PadUp(float v)   { return max(v + BSP_TOLERANCE, nextafterf(v, std::numeric_limits<float>::max())); }
 
 //******************************************************************************
 
@@ -127,18 +137,46 @@ BSPTree::~BSPTree()
 static FILE *gFile = nullptr;
 #endif
 
-bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist)
+// The traversal misses no object whose padded box the ray passes through at a depth from mindist to
+// maxdist: every distance along the ray, at the root box and at each split, is computed by the same
+// expression (bound - origin) * inverse direction, in double, and the loop compares and stores those
+// very numbers. That expression is monotone in the bound, so a ray parameter on one side of a plane
+// stays on that side of every padded bound beyond it; its error, about 3e-16 times the distance, is
+// far below the padding. Do not rewrite it as plane * inverse - origin * inverse, and do not store
+// the distances in float: either breaks the argument.
+bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist, double mindist)
 {
     TraceStack tstack[MAX_BSP_TREE_LEVEL];
     Vector3d rayorigin(ray.GetOrigin());
     Vector3d raydir(ray.GetDirection());
-    Vector3d invraydir(Vector3d(1.0) / raydir);
-    double rentry, rexit;
-    int ignore1, ignore2;
+    Vector3d invraydir(Vector3d(1.0) / raydir); // +/- infinity for a zero component, as intended
+    double rentry = mindist; // never negative: the loop relies on it
+    double rexit = maxdist;  // no hit beyond maxdist can be accepted
     unsigned int tstackpos = 0;
 
-    if (Box::Intersect(ray, nullptr, bmin, bmax, &rentry, &rexit, &ignore1, &ignore2) == false)
-        return false; // no objects hit
+    // clip the ray to the padded box around all objects, with the expression the splits use
+    for(unsigned int axis = 0; axis < 3; axis++)
+    {
+        if(raydir[axis] != 0.0)
+        {
+            double t0 = (bmin[axis] - rayorigin[axis]) * invraydir[axis];
+            double t1 = (bmax[axis] - rayorigin[axis]) * invraydir[axis];
+
+            if(invraydir[axis] < 0.0)
+                std::swap(t0, t1);
+
+            // plain comparisons rather than min and max, so that a NaN changes nothing
+            if(t0 > rentry)
+                rentry = t0;
+            if(t1 < rexit)
+                rexit = t1;
+        }
+        else if((rayorigin[axis] < bmin[axis]) || (rayorigin[axis] > bmax[axis]))
+            return false; // parallel to this axis and outside the box: no objects hit
+    }
+
+    if(!(rentry <= rexit))
+        return false; // misses the box, or leaves it before mindist: no objects hit
 
     unsigned int inode = 0;
 
@@ -148,32 +186,73 @@ bool BSPTree::operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox
         if(nodes[inode].type == Node::Split)
         {
             unsigned int axis = nodes[inode].data;
-            unsigned int ileft = nodes[inode].index;
-            unsigned int iright = ileft + 1;
-            float plane = nodes[inode].plane;
-            float rdist = (plane - rayorigin[axis]) * invraydir[axis];
+            unsigned int ibelow = nodes[inode].index; // the left child, below the plane; the right child, above it, follows
+            double d = double(nodes[inode].plane) - rayorigin[axis];
 
-            // decide which child to descend into
-            if((rayorigin[axis] > plane) || ((rdist == 0.0f) && (raydir[axis] < 0)))
-                std::swap(ileft, iright);
+            if(d == 0.0)
+            {
+                // The origin is in the plane: at every depth beyond it the ray is on the side it moves
+                // to. A ray that stays in the plane is inside the padded box of an object only if that
+                // box reaches across the plane, and such an object is in both children.
+                inode = (raydir[axis] > 0.0 ? ibelow + 1 : ibelow);
+                continue;
+            }
 
-            // determine which child is next
-            if((rdist < 0.0f) || (rdist > rexit))
-                inode = ileft;
-            else if(rdist < rentry)
-                inode = iright;
-            // if both children are intersected, remember one and continue with the other
+            // not NaN, as d is not zero; one subtraction, then one multiplication
+            double rdist = d * invraydir[axis];
+
+            // Determine which child is next. The near child is the one on the side of the origin. The two
+            // sides are written out in full, and not as a swap of near and far followed by one decision: a
+            // compiler turns the swap into conditional moves, and every node must then wait for the arithmetic
+            // of the node before it, where a branch lets the processor go on to the child it predicts. On whole
+            // scenes that cost 6 to 18 per cent of the trace time.
+            if(d > 0.0)
+            {
+                // the origin is below the plane: the left child is the near one
+                if(rdist < rentry)
+                {
+                    if(rdist < 0.0)
+                        inode = ibelow;     // plane behind the origin: never crossed
+                    else
+                        inode = ibelow + 1; // plane crossed before the entry
+                }
+                else if(rdist <= rexit)
+                {
+                    // both children are intersected: remember the far one and continue with the near one
+                    tstack[tstackpos].inode = ibelow + 1;
+                    tstack[tstackpos].rentry = rdist;
+                    tstack[tstackpos].rexit = rexit;
+                    tstackpos++;
+
+                    inode = ibelow;
+                    rexit = rdist;
+                }
+                else
+                    inode = ibelow;         // plane beyond the exit
+            }
             else
             {
-                // remember right child
-                tstack[tstackpos].inode = iright;
-                tstack[tstackpos].rentry = rdist;
-                tstack[tstackpos].rexit = rexit;
-                tstackpos++;
+                // the origin is above the plane: the right child is the near one
+                if(rdist < rentry)
+                {
+                    if(rdist < 0.0)
+                        inode = ibelow + 1; // plane behind the origin: never crossed
+                    else
+                        inode = ibelow;     // plane crossed before the entry
+                }
+                else if(rdist <= rexit)
+                {
+                    // both children are intersected: remember the far one and continue with the near one
+                    tstack[tstackpos].inode = ibelow;
+                    tstack[tstackpos].rentry = rdist;
+                    tstack[tstackpos].rexit = rexit;
+                    tstackpos++;
 
-                // continue with left child
-                inode = ileft;
-                rexit = rdist;
+                    inode = ibelow + 1;
+                    rexit = rdist;
+                }
+                else
+                    inode = ibelow + 1;     // plane beyond the exit
             }
         }
         else
@@ -354,9 +433,11 @@ void BSPTree::build(const Progress& progress, const Objects& objects,
     }
 #endif
 
-    // remember bounding box for intersection testing
-    bmin = Vector3d(bbox.pmin[X], bbox.pmin[Y], bbox.pmin[Z]);
-    bmax = Vector3d(bbox.pmax[X], bbox.pmax[Y], bbox.pmax[Z]);
+    // remember the box for intersection testing, padded as the splits are; the padding is monotone,
+    // so the padded box around all objects is the box around all padded objects (the build itself
+    // keeps the unpadded box as the cell of the root node)
+    bmin = Vector3d(PadDown(bbox.pmin[X]), PadDown(bbox.pmin[Y]), PadDown(bbox.pmin[Z]));
+    bmax = Vector3d(PadUp(bbox.pmax[X]), PadUp(bbox.pmax[Y]), PadUp(bbox.pmax[Z]));
 
 #if BSP_WRITETREE
     gFile = fopen((tempstr + ".tree").c_str(), "w");
@@ -568,8 +649,11 @@ void BSPTree::BuildRecursive(const Progress& progress, const Objects& objects, u
             unsigned int scnt = 0;
             for(unsigned int i = indexbegin; i < indexend; i++)
             {
-                float smin = objects.GetMin(axis, indices[i]) - BSP_TOLERANCE;
-                float smax = objects.GetMax(axis, indices[i]) + BSP_TOLERANCE;
+                // Padded so that every object reaches beyond its own bounds and none is thinner
+                // than nothing. Otherwise a flat object far from the origin could be in neither
+                // child of a split through its plane.
+                float smin = PadDown(objects.GetMin(axis, indices[i]));
+                float smax = PadUp(objects.GetMax(axis, indices[i]));
 
                 // (if they are equal for our purpose we consider it outside)
                 if((smin >= bmax) || (smax <= bmin))

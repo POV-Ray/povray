@@ -133,7 +133,7 @@ bool IFileStream::UnRead_Byte(int c)
 // However, the macintosh code seems to need it to be called seekg, so it is ...
 bool IFileStream::seekg(POV_OFF_T pos, unsigned int whence)
 {
-    fail = fseek(f, pos, whence) != 0;
+    fail = POV_FSEEK(f, pos, whence) != 0;
     return !fail;
 }
 
@@ -306,7 +306,7 @@ OStream& OStream::flush()
 bool OStream::seekg(POV_OFF_T pos, unsigned int whence /* = seek_set */)
 {
     if(!fail)
-        fail = fseek(f, pos, whence) != 0;
+        fail = POV_FSEEK(f, pos, whence) != 0;
     return !fail;
 }
 
@@ -417,6 +417,12 @@ bool CheckIfFileExists(const Path& p)
     return true;
 }
 
+bool IsSpecialFile(const Path& p)
+{
+    struct stat info;
+    return (stat(UCS2toSysString(p()).c_str(), &info) == 0) && ((info.st_mode & S_IFMT) != S_IFREG) && ((info.st_mode & S_IFMT) != S_IFDIR);
+}
+
 bool CheckIfFileWritable(const Path& p, unsigned int stype)
 {
     if (!PlatformBase::GetInstance().AllowLocalFileAccess(p(), stype, true))
@@ -473,8 +479,8 @@ POV_OFF_T GetFileLength(const Path& p)
 
     if (tempf != nullptr)
     {
-        fseek(tempf, 0, SEEK_END);
-        result = ftell(tempf);
+        POV_FSEEK(tempf, 0, SEEK_END);
+        result = POV_FTELL(tempf);
         fclose(tempf);
     }
 

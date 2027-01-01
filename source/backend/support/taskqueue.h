@@ -109,6 +109,14 @@ class TaskQueue final
         ///
         void Close();
 
+        /// Hold up the queue until @ref Resume() is called.
+        ///
+        /// The tasks that have been started are told to pause, and what is still queued stays there: no
+        /// task is started, no message sent and no function called.
+        ///
+        /// A pause does not outlive the job it was meant for. When nothing is left to do, for example
+        /// after @ref Stop(), it is over, and it does not hold up what is queued from then on.
+        ///
         void Pause();
         void Resume();
 
@@ -128,6 +136,9 @@ class TaskQueue final
 
         void Notify();
     private:
+        /// add to the queue (to be called with the queue mutex locked)
+        void Append(const TaskEntry& entry);
+
         /// queued task list
         std::queue<TaskEntry> queuedTasks;
         /// active task list
@@ -138,6 +149,8 @@ class TaskQueue final
         int failed;
         /// whether @ref Close() has been called (protected by the queue mutex)
         bool closed;
+        /// whether the queue is held up, see @ref Pause() (protected by the queue mutex)
+        bool paused;
         /// wait for data in queue or related operation to be processed
         std::condition_variable_any processCondition;
 

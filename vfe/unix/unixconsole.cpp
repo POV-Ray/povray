@@ -50,6 +50,7 @@
 // Other library header files
 #include <termios.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <sys/select.h>
 
 // from directory "vfe"
@@ -327,6 +328,18 @@ static void ErrorExit(vfeSession *session)
     std::exit(RETURN_ERROR);
 }
 
+// the width of the terminal the console output (stderr) goes to, or 0 if it is
+// not a terminal (a pipe or a file) or its width cannot be found
+static int GetTerminalWidth(void)
+{
+#ifdef TIOCGWINSZ
+    struct winsize size;
+    if (isatty(STDERR_FILENO) && (ioctl(STDERR_FILENO, TIOCGWINSZ, &size) == 0))
+        return size.ws_col;
+#endif
+    return 0;
+}
+
 static void CancelRender(vfeSession *session)
 {
     session->CancelRender();  // request the backend to cancel
@@ -473,8 +486,8 @@ static ReturnValue PrepareBenchmark(vfeSession *session, vfeRenderOptions& opts,
         // add library path
         else if (boost::starts_with(s, "+l") || boost::starts_with(s, "-l"))
         {
-            s.erase(0, 2);
-            opts.AddLibraryPath(s);
+            // the path as given, not the lower-cased copy that recognised the option
+            opts.AddLibraryPath(std::string(*argv + 2));
         }
     }
 
@@ -591,6 +604,18 @@ int main (int argc, char **argv)
     sigthread = new std::thread(SignalHandler);
 
     session = new vfeUnixSession();
+
+    // unless an environment variable sets the console width, wrap the console
+    // output at the width of the terminal it goes to (80 if it goes to a pipe
+    // or a file); the width is read once, so resizing the window later has no
+    // effect on this run
+    if ((std::getenv("POVRAY_CONSOLE_COLUMNS") == nullptr) && (std::getenv("POVRAY_TEXTSTREAM_COLUMNS") == nullptr))
+    {
+        int width = GetTerminalWidth();
+        if (width > 0)
+            session->SetConsoleWidth(width);
+    }
+
     if (session->Initialize(nullptr, nullptr) != vfeNoError)
         ErrorExit(session);
 
@@ -706,6 +731,13 @@ int main (int argc, char **argv)
         fflush(stdout);
         if (error != vfeNoError)
             ErrorExit(session);
+
+        // the warnings that a render with these settings would print
+        vfeSession::MessageType type;
+        std::string str;
+        while (session->GetNextNonStatusMessage(type, str))
+            fprintf(stderr, "%s\n", str.c_str());
+
         session->Shutdown();
         delete session;
         return RETURN_OK;
@@ -730,7 +762,8 @@ int main (int argc, char **argv)
     if (!running_benchmark && session->GetBoolOption("Real_Time_Raytracing", false))
     {
 #ifdef RTR_HACK
-        if (!UnixWindowDisplay::Connected() && !session->OptionPresent("Shared_Memory_File"))
+        // (an empty name turns the buffer off)
+        if (!UnixWindowDisplay::Connected() && session->GetOptions().GetOptions().TryGetUCS2String(kPOVAttrib_SharedMemory, "").empty())
         {
             fprintf(stderr, "%s: real-time raytracing (+RTR) shows its frames in the preview window, and there is none; not rendering.\n", PACKAGE);
             session->Shutdown();
@@ -751,6 +784,11 @@ int main (int argc, char **argv)
     // set inter-frame pause for animation
     if (session->RenderingAnimation() && session->GetBoolOption("Pause_When_Done", false))
         session->PauseWhenDone(true);
+
+    // for that pause: whether a frame has been completed that is followed by another, which has not
+    // been started yet, and whether the user has asked for the next one
+    bool frameCompleted = false;
+    bool nextFrameWanted = false;
 
     // main render loop
     session->SetEventMask(stBackendStateChanged);  // immediately notify this event
@@ -789,17 +827,26 @@ int main (int argc, char **argv)
         }
 
         // inter-frame pause
-        if (session->GetCurrentFrame() < session->GetTotalFrames()
+        if (flags & stAnimationStatus)
+            frameCompleted = nextFrameWanted = false;
+        if (((flags & stAnimationFrameCompleted) != 0) && (session->GetCurrentFrame() < session->GetTotalFrames()))
+            frameCompleted = true;
+        // A completed frame is reported before its post-frame command is run and its scene is
+        // closed, either of which can take long. The pause begins only after that, and a request
+        // to resume that comes too early is given up after a few seconds.
+        if (frameCompleted
         && session->GetPauseWhenDone()
-        && (flags & stAnimationFrameCompleted) != 0
+        && session->GetBackendState() == kPausedRendering
         && session->Failed() == false)
         {
             // The backend now waits to be resumed. Without a render window there is no key to
             // wait for, so the animation goes on at once rather than stopping after this frame.
-            if (window != nullptr)
+            if ((window != nullptr) && !nextFrameWanted)
                 PauseWhenDone(session, window.get());
-            if (! gCancelRender)
-                session->Resume();
+            nextFrameWanted = true;
+            // (if it could not be resumed, it is tried again in the next round)
+            if (! gCancelRender && session->Resume())
+                frameCompleted = nextFrameWanted = false;
         }
     }
 

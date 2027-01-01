@@ -42,6 +42,7 @@
 
 #include <deque>
 #include <functional>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -75,6 +76,13 @@ class SysQNode
 public:
     /// The messages, each with its length in bytes. A message belongs to the queue until it is received.
     std::deque<std::pair<void *, int>> messages;
+    std::mutex mutex; ///< Protects the messages: the threads of a render send some while the test handles others.
+
+    bool Empty()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return messages.empty();
+    }
 };
 
 void *vfe_POVMS_Sys_QueueToAddress(SysQNode *queue)                  { return queue; }
@@ -94,6 +102,7 @@ int vfe_POVMS_Sys_QueueSend(SysQNode *queue, void *data, int length)
 {
     if (queue == nullptr)
         return -1;
+    std::lock_guard<std::mutex> lock(queue->mutex);
     queue->messages.emplace_back(data, length);
     return 0;
 }
@@ -107,10 +116,11 @@ void *vfe_POVMS_Sys_QueueReceive(SysQNode *queue, int *length, bool, bool)
         struct Mark { Mark() { inMeanwhile = true; } ~Mark() { inMeanwhile = false; } } mark;
         if (pov_tests::gPovmsMeanwhile)
             pov_tests::gPovmsMeanwhile();
-        else if (queue->messages.empty())
+        else if (queue->Empty())
             ++pov_tests::gPovmsClock;
     }
 
+    std::lock_guard<std::mutex> lock(queue->mutex);
     *length = 0;
     if (queue->messages.empty())
         return nullptr;

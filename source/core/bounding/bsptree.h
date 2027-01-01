@@ -135,7 +135,10 @@ class BSPTree final
         BSPTree(unsigned int md = 0, float oic = 0.0f, float bac = 0.0f, float cac = 0.0f, float mc = 0.0f);
         virtual ~BSPTree();
 
-        bool operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist);
+        /// Test the ray against the objects in the tree. Only the part of the ray from mindist to maxdist is followed;
+        /// mindist should be the least depth at which a hit can be accepted (@ref MIN_ISECT_DEPTH, or 0 for
+        /// subsurface rays), and must not be negative.
+        bool operator()(const BasicRay& ray, Intersect& isect, Mailbox& mailbox, double maxdist, double mindist = 0.0);
         bool operator()(const Vector3d& origin, Inside& inside, Mailbox& mailbox, bool earlyExit = false);
 
         void build(const Progress& progress, const Objects& objects,
@@ -212,11 +215,13 @@ class BSPTree final
             };
         };
 
+        /// NB the distances are double, the type they are computed in: the traversal compares and stores the very
+        /// numbers it computed, and rounding them to float would send a ray past the child it enters.
         struct TraceStack final
         {
             unsigned int inode;
-            float rentry;
-            float rexit;
+            double rentry;
+            double rexit;
         };
 
         /// array of all nodes
@@ -225,9 +230,9 @@ class BSPTree final
         std::vector<unsigned int> lists;
         /// splits, only used while building tree
         std::vector<Split> splits[3];
-        /// lower left corner of bounding box
+        /// lower left corner of the box around all objects, padded outwards as the objects' splits are
         Vector3d bmin;
-        /// upper right corner of bounding box
+        /// upper right corner of the box around all objects, padded outwards as the objects' splits are
         Vector3d bmax;
         /// user-defined max depth (<= MAX_BSP_TREE_LEVEL)
         const unsigned int maxDepth;

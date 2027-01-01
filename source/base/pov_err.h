@@ -97,6 +97,7 @@ enum
     kInternalLimitErr         = -30,
     kUncategorizedError       = -31,
     kNumericalLimitErr        = -32,
+    kCannotStartThreadErr     = -33,
 };
 
 // non fatal errors

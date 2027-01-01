@@ -157,7 +157,7 @@ class IFileStream final : public IStream
 
         virtual bool eof() const override { return(fail ? true : feof(f) != 0); }
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set) override;
-        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : POV_FTELL(f)); }
         virtual bool clearstate() override { if (f != nullptr) fail = false; return !fail; }
 
         virtual bool read(void *buffer, size_t exactCount) override;
@@ -218,7 +218,7 @@ class OStream : public IOBase
         virtual ~OStream() override;
 
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set) override;
-        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const override { return(f == nullptr ? -1 : POV_FTELL(f)); }
         virtual inline bool clearstate() override { if (f != nullptr) fail = false; return !fail; }
         virtual bool eof() const override { return(fail ? true : feof(f) != 0); }
 
@@ -241,6 +241,10 @@ UCS2String GetFileName(const Path& p);      ///< @todo Move this to the @ref Pat
 /// Tells whether a file exists and can be opened for reading; a directory does not count.
 /// @todo Move this to the @ref PlatformBase class.
 bool CheckIfFileExists(const Path& p);
+
+/// Tells whether a name stands for something that is neither a file nor a directory: a pipe, a FIFO or a device, also by
+/// way of a symbolic link. It is not opened for this, as that could disturb it or wait for its other end.
+bool IsSpecialFile(const Path& p);
 
 /// Tells whether a file can be opened for writing, so that an output file that cannot be written is found before
 /// the work that is to produce it. The test needs only write permission, and it never truncates a file nor removes

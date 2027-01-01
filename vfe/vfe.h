@@ -192,6 +192,8 @@ namespace vfe
       virtual void ParseError (const char *, ...) override;
       virtual void ParseErrorAt (ITextStream *, const char *, ...) override;
       virtual void WriteError (const char *, ...) override;
+      virtual void ParseWarning (const char *, ...) override;
+      virtual void ParseWarningAt (ITextStream *, const char *, ...) override;
 
     protected:
       vfeSession* m_Session;
@@ -358,6 +360,9 @@ namespace vfe
 
       // TODO: take care of any pending messages (e.g. a thread waiting on a blocking send)
       virtual void InvalidateBackend() { backendAddress = POVMSInvalidAddress; }
+
+      // to be called before the messages that are still in the queue are handled for the last time
+      virtual void TakeNoMoreFrames() { renderFrontend.TakeNoMoreFrames(viewId); }
 
     protected:
       virtual Console *CreateConsole()

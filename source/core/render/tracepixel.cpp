@@ -779,11 +779,16 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
                 // currently, we ignore rays per pixel for this camera sub-type, and furthermore, we don't
                 // sum the meshes: mesh #0 is the left-most camera, and mesh #n is the right-most (we don't
                 // really care if the render width is not a multiple of the number of meshes).
-                unsigned int meshNo = (unsigned int) (x / (width / camera.Meshes.size()));
+                const unsigned int perMesh = (unsigned int) width / camera.Meshes.size();   // columns for each of them
+                const unsigned int column = (unsigned int) x;
+                // the columns that are left over on the right belong to none
+                if (column >= perMesh * camera.Meshes.size())
+                    return false;
+                const unsigned int meshNo = column / perMesh;
 
                 const Mesh *mesh = static_cast<const Mesh *>(camera.Meshes[meshNo]);
                 unsigned int numFaces = mesh->Data->Number_Of_Triangles;
-                unsigned int faceIndex = ((unsigned int) y * (unsigned int) ((unsigned int) width / camera.Meshes.size()) + (unsigned int) x);
+                unsigned int faceIndex = (unsigned int) y * perMesh + (column - meshNo * perMesh);
 
                 // if it's outside the mesh, don't trace the ray.
                 if (faceIndex >= numFaces)
@@ -847,6 +852,11 @@ bool TracePixel::CreateCameraRay(Ray& ray, DBL x, DBL y, DBL width, DBL height, 
 
                                 // derive the barycentric co-ordinates from the UV co-ords
                                 double scale = (P2u - P1u) * (P3v - P1v) - (P3u - P1u) * (P2v - P1v);
+
+                                // a face without UV co-ordinates has <0,0> at each corner and covers no part of the picture
+                                if (scale == 0.0)
+                                    continue;
+
                                 double B1 = ((P2u - u) * (P3v - v) - (P3u - u) * (P2v - v)) / scale;
                                 double B2 = ((P3u - u) * (P1v - v) - (P1u - u) * (P3v - v)) / scale;
                                 double B3 = ((P1u - u) * (P2v - v) - (P2u - u) * (P1v - v)) / scale;
@@ -941,13 +951,14 @@ void TracePixel::InitRayContainerState(Ray& ray, bool compute)
             ContainingInteriorsPointObjectCondition postcond(containingInteriors);
             BSPInsideCondFunctor ifn(ray.Origin, sceneData->objects, threadData, precond, postcond);
 
-            mailbox.clear();
-            (*sceneData->tree)(ray.Origin, ifn, mailbox);
-
-            // test infinite objects
+            // Test infinite objects first, as bounding slabs do: the last interior in the list counts as the innermost, and it is the
+            // finite object that is inside the infinite one, such as a glass ball in the sea.
             for(std::vector<ObjectPtr>::iterator object = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; object != sceneData->objects.end(); object++)
                 if (((*object)->interior != nullptr) && Inside_BBox(ray.Origin, (*object)->BBox) && (*object)->Inside(ray.Origin, threadData))
                     containingInteriors.push_back((*object)->interior.get());
+
+            mailbox.clear();
+            (*sceneData->tree)(ray.Origin, ifn, mailbox);
         }
         else if ((sceneData->boundingMethod == 0) || (sceneData->boundingSlabs == nullptr))
         {

@@ -34,7 +34,7 @@ if (self.name !== 'em-pthread') {
 
   let povray = null;          // Emscripten module instance
   let startup = null;         // promise resolved once POV-Ray is ready for jobs
-  let job = null;             // current job: {cwd, written, finished}
+  let job = null;             // current job: {cwd, written (path -> data sent), finished}
   let previewTimer = 0;
   let lastSerial = -1;
   const lazyFiles = new Map(); // path -> url of example files mounted lazily
@@ -148,7 +148,16 @@ if (self.name !== 'em-pthread') {
     }
   }
 
-  // Gather regular files under `dir` (recursively), skipping the inputs.
+  /** Whether a file of the project still has the content that was written before the render. */
+  function isAsSent(FS, path, sent) {
+    const before = typeof sent === 'string' ? new TextEncoder().encode(sent) : new Uint8Array(sent);
+    if (FS.stat(path).size !== before.length) return false;
+    const now = FS.readFile(path);
+    return before.every((byte, i) => byte === now[i]);
+  }
+
+  // Gather regular files under `dir` (recursively), skipping the inputs that
+  // the render has not changed.
   function collectFiles(FS, dir, prefix, out) {
     let names = [];
     try { names = FS.readdir(dir); } catch (e) { return out; }
@@ -157,7 +166,9 @@ if (self.name !== 'em-pthread') {
       if (name === '.' || name === '..' || name.endsWith('.pov-state')) continue;
       const path = dir + '/' + name;
       // Never stat inputs: stat'ing a lazy file would download it.
-      if (lazyFiles.has(path) || job.written.has(path)) continue;
+      if (job.written.has(path)) {
+        if (isAsSent(FS, path, job.written.get(path))) continue;
+      } else if (lazyFiles.has(path)) continue;
       const mode = FS.stat(path).mode;
       if (FS.isDir(mode)) {
         collectFiles(FS, path, prefix + name + '/', out);
@@ -206,12 +217,12 @@ if (self.name !== 'em-pthread') {
     clearDir(FS, OUT_DIR);
     clearDir(FS, LOCAL_ROOT);
 
-    job = { cwd: msg.cwd, written: new Set(), finished: false };
+    job = { cwd: msg.cwd, written: new Map(), finished: false };
 
     // Files of the current project (edited scene text, user-supplied assets).
     for (const file of msg.files || []) {
       writeFile(FS, file.path, file.data);
-      job.written.add(file.path);
+      job.written.set(file.path, file.data);
     }
 
     mkdirTree(FS, msg.cwd);
@@ -256,7 +267,7 @@ if (self.name !== 'em-pthread') {
       for (const o of outputs) {
         try { FS.unlink(o.path); } catch (e) { /* already gone */ }
       }
-      for (const path of written) {
+      for (const path of written.keys()) {
         try { FS.unlink(path); } catch (e) { /* already gone */ }
         // Restore example files that the job replaced with edited versions.
         if (lazyFiles.has(path)) mountLazy(FS, path, lazyFiles.get(path));

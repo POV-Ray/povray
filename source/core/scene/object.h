@@ -257,6 +257,17 @@ class ObjectBase
         ///
         bool CanStopAt(DBL depth) const { return !(Type & IS_CHILD_OBJECT) && !MayBeIgnored(depth); }
 
+        /// The greatest depth, in a shape's own space, at which an intersection counts.
+        ///
+        /// @ref MAX_DISTANCE is meant as a distance in the scene. Many shapes look for intersections in a space of their own,
+        /// though, and compare the depth there. In that space, a shape that was modelled large and scaled down is farther
+        /// away than it is in the scene, and must not vanish for it. One that was scaled up is nearer there, and scenes with
+        /// large distances rely on that. So the limit is the one that reaches farther.
+        ///
+        /// @param[in]  len     Length of the ray's direction in the shape's own space, before it is normalised.
+        ///
+        static DBL MaxOwnDepth(DBL len) { return (len > 1.0) ? MAX_DISTANCE * len : MAX_DISTANCE; }
+
         virtual double GetPotential (const Vector3d&, bool subtractThreshold, TraceThreadData *) const;
         virtual bool Inside(const Vector3d&, TraceThreadData *) const = 0;
         virtual void Normal(Vector3d&, Intersection *, TraceThreadData *) const = 0;

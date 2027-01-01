@@ -140,10 +140,17 @@ class ProcessOptions
         /// Converts the UTF-8 form of a stored file name into the bytes to write to an INI file,
         /// such that @ref FileNameToUCS2String() gives the stored name again.
         static std::string FileNameToINIString(const UTF8String& s);
+        /// Converts a stored file name into the characters it stands for, for use as text, e.g. in the scene.
+        /// Where names are held one character per byte (see @ref POV_OPTION_FILE_NAMES_UTF8), bytes that are
+        /// well-formed UTF-8 as a whole are decoded as such.
+        static UCS2String FileNameToText(const UCS2String& s);
 
         /// Writes a file name such that reading it from an INI file gives the same name again, whatever it contains.
         /// This is the inverse of @ref ExpandFileName() for a name in which nothing is to be replaced.
         std::string EscapeFileName(const std::string& name) const;
+
+        /// Converts a number into text for an INI file, with as few digits as give the same number when it is read again.
+        static std::string NumberToINIString(POVMSFloat value);
 
         static size_t ConvertUTF16ToUTF8(const UTF16 *source, UTF8String& dest);
         static size_t ConvertUCS2ToUTF8(const UCS2 *source, UTF8String& dest);
@@ -161,6 +168,11 @@ class ProcessOptions
         virtual void ParseError(const char *, ...);
         virtual void ParseErrorAt(ITextStream *, const char *, ...);
         virtual void WriteError(const char *, ...);
+
+        /// Called for something that is probably a mistake but does not keep the settings from being used,
+        /// so that a render goes on. (What ends the processing is reported by the functions above.)
+        virtual void ParseWarning(const char *, ...);
+        virtual void ParseWarningAt(ITextStream *, const char *, ...);
 
         /// The home folder of a user, without a separator at its end.
         /// @param  user    The name of the account, or empty for the user who runs the program.
@@ -206,7 +218,7 @@ class ProcessOptions
         int Parse_INI_Specification(const char *, char *&, char *&);
         int Parse_INI_Skip_Space(ITextStream *, bool);
         int Parse_INI_Skip_Line(ITextStream *);
-        int Parse_INI_Option(ITextStream *, POVMSObjectPtr);
+        int Parse_INI_Option(ITextStream *, POVMSObjectPtr, std::string& unknownkey);
         int Parse_INI_Switch(ITextStream *, int, POVMSObjectPtr);
         char *Parse_INI_String(ITextStream *, int endchr = -1, bool smartmode = false);
         bool Parse_INI_String_Smartmode(ITextStream *);

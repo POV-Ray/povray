@@ -484,9 +484,16 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
         ImageDataType imagetype = options.itype;
         if (imagetype == ImageDataType::Undefined)
-            imagetype = has_alpha ? ImageDataType::GrayA_Int8 : ImageDataType::Gray_Int8;
+        {
+            if (GammaCurve::IsNeutral(gamma))
+                imagetype = has_alpha ? ImageDataType::GrayA_Int8 : ImageDataType::Gray_Int8;
+            else
+                // 8 bits are not enough for gray levels that have been decoded: many of the dark ones would become the same.
+                imagetype = has_alpha ? ImageDataType::GrayA_Gamma8 : ImageDataType::Gray_Gamma8;
+        }
         image.reset(Image::Create (width, height, imagetype, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
+        image->TryDeferDecoding(gamma, 255); // have the levels stored the way they are encoded in the file, if the container can do that.
         gamma.reset(); // gamma has been taken care of by transforming the color table.
 
         // tellg pnglib to expand data to 1 pixel/byte
@@ -746,7 +753,8 @@ void Write (OStream *file, const Image *image, const ImageWriteOptions& options)
 #endif // PNG_WRITE_sBIT_SUPPORTED
 
 #if defined(PNG_WRITE_gAMA_SUPPORTED)
-    png_set_gAMA(png_ptr, info_ptr, 1.0f / (options.workingGamma->ApproximateDecodingGamma() * gamma->ApproximateDecodingGamma()));
+    float workingGamma = options.workingGamma ? options.workingGamma->ApproximateDecodingGamma() : 1.0f; // (no curve means linear)
+    png_set_gAMA(png_ptr, info_ptr, 1.0f / (workingGamma * gamma->ApproximateDecodingGamma()));
 #endif // PNG_WRITE_gAMA_SUPPORTED
 
 #if defined(PNG_WRITE_sRGB_SUPPORTED)

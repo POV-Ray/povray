@@ -39,14 +39,16 @@
 #include "base/image/bmp.h"
 
 // C++ variants of C standard header files
-//  (none at the moment)
+#include <cmath>
 
 // C++ standard header files
+#include <algorithm>
 #include <memory>
 #include <vector>
 
 // POV-Ray header files (base module)
 #include "base/fileinputoutput.h"
+#include "base/safemath.h"
 #include "base/types.h"
 #include "base/image/colourspace.h"
 #include "base/image/encoding.h"
@@ -603,8 +605,6 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         throw POV_EXCEPTION(kFileDataErr, "Invalid BMP file (image has no pixels)");
     options.CheckSize(file_width, file_height);
 
-    bool has_alpha = file_depth == 32 ;
-
     /* do not allow other subtypes */
     if (((file_depth!=1) && (file_depth!=4) && (file_depth!=8) && (file_depth!=24) && (file_depth!=32)) ||
         (planes!=1) || (compression>BI_RLE4) ||
@@ -622,9 +622,29 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     if (info != WIN_OS2_OLD)
         Skip (file, info - 40) ;
 
+    // The pixels begin where the file header says, which need not be right behind the palette, and not every file has as many
+    // colours as it should. But some files give a wrong place, or none. So we only go by it if the file holds all the pixels
+    // from there on, and we only take the palette to be shorter if the file would be too short otherwise.
+    const double color_bytes = (info != WIN_OS2_OLD) ? 4 : 3 ;
+    double colors = 0 ;
+    if (file_depth < 24)
+        colors = file_colors ? file_colors : 1<<file_depth ;
+    double pixel_bytes = 1 ; // (unknown if compressed)
+    if (compression == BI_RGB)
+        pixel_bytes = std::floor ((double(file_width) * file_depth + 31) / 32) * 4 * file_height ; // (each row is padded)
+    POV_OFF_T header_end = file->tellg () ;
+    file->seekg (0, IOBase::seek_end) ;
+    double file_end = file->tellg () ;
+    file->seekg (header_end, IOBase::seek_set) ;
+    double palette_end = header_end + colors * color_bytes ;
+    bool known_start = (data_location + pixel_bytes <= file_end) &&
+                       ((data_location >= palette_end) || ((data_location > header_end) && (palette_end + pixel_bytes > file_end))) ;
+
     if (file_depth < 24)
     {
         int color_map_length = file_colors ? file_colors : 1<<file_depth ;
+        if (known_start)
+            color_map_length = int(std::min (colors, std::floor ((data_location - header_end) / color_bytes))) ;
         std::vector<Image::RGBMapEntry> colormap ;
         Image::RGBMapEntry entry;
 
@@ -641,6 +661,8 @@ Image *Read (IStream *file, const ImageReadOptions& options)
 
         if (file->eof ())
             throw POV_EXCEPTION(kFileDataErr, "Unexpected EOF while reading BMP file");
+        if (known_start)
+            file->seekg (data_location, IOBase::seek_set) ;
 
         image.reset(Image::Create (file_width, file_height, ImageDataType::Colour_Map, colormap)) ;
         image->SetPremultiplied(premul); // specify whether the color map data has premultiplied alpha
@@ -682,7 +704,24 @@ Image *Read (IStream *file, const ImageReadOptions& options)
     }
     else
     {
+        if (known_start)
+            file->seekg (data_location, IOBase::seek_set) ;
+
         /* includes update from Stefan Maierhofer for 32bit */
+        // The format does not say what the fourth byte of a 32-bit pixel is for. Some programs, and POV-Ray itself, store
+        // alpha there, others leave it at zero. To tell them apart, we need to know all the pixels first: if the byte is
+        // zero everywhere, it is not in use, and the image is opaque.
+        bool has_alpha = false ;
+        std::vector<unsigned char> pixels ;
+        if (file_depth == 32)
+        {
+            pixels.resize(SafeUnsignedProduct<size_t>(file_width, file_height, 4u));
+            for (size_t i = 0 ; i < pixels.size() ; i++)
+                pixels[i] = Read_Safe_Char (*file);
+            for (size_t i = 3 ; (i < pixels.size()) && !has_alpha ; i += 4)
+                has_alpha = (pixels[i] != 0);
+        }
+
         ImageDataType imagetype = options.itype ;
         if (imagetype == ImageDataType::Undefined)
             imagetype = Image::GetImageDataType(8, 3, has_alpha, gamma);
@@ -690,7 +729,7 @@ Image *Read (IStream *file, const ImageReadOptions& options)
         image->SetPremultiplied(premul); // set desired storage mode regarding alpha premultiplication
         image->TryDeferDecoding(gamma, 255); // try to have gamma adjustment being deferred until image evaluation.
 
-        int pad = has_alpha ? 0 : (4 - ((file_width * 3) % 4)) & 0x03 ;
+        int pad = (file_depth == 32) ? 0 : (4 - ((file_width * 3) % 4)) & 0x03 ;
         unsigned int a = 255 ; // value to use for files that don't have an alpha channel (full opacity)
 
         for (unsigned row = 0 ; row < file_height ; row++)
@@ -698,11 +737,22 @@ Image *Read (IStream *file, const ImageReadOptions& options)
             unsigned y = top_down ? row : file_height - 1 - row ;
             for (int x = 0 ; x < file_width ; x++)
             {
-                unsigned int b = Read_Safe_Char (*file);
-                unsigned int g = Read_Safe_Char (*file);
-                unsigned int r = Read_Safe_Char (*file);
-                if (has_alpha)
-                    a = Read_Safe_Char (*file);
+                unsigned int b, g, r;
+                if (file_depth == 32)
+                {
+                    const unsigned char *pixel = &pixels[(size_t(row) * file_width + x) * 4];
+                    b = pixel[0];
+                    g = pixel[1];
+                    r = pixel[2];
+                    if (has_alpha)
+                        a = pixel[3];
+                }
+                else
+                {
+                    b = Read_Safe_Char (*file);
+                    g = Read_Safe_Char (*file);
+                    r = Read_Safe_Char (*file);
+                }
                 SetEncodedRGBAValue (image.get(), x, y, gamma, 255, r, g, b, a, premul);
             }
             if (pad && !Skip (file, pad))

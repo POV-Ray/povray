@@ -70,6 +70,11 @@ PlatformBase& PlatformBase::GetInstance()
     return *self;
 };
 
+bool PlatformBase::HasInstance()
+{
+    return self != nullptr;
+};
+
 /// Platform specific function interface self reference pointer
 PlatformBase *PlatformBase::self = nullptr;
 

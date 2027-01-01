@@ -37,7 +37,7 @@
 #include "base/filesystem.h"
 
 // C++ variants of C standard header files
-#include <cwchar>
+#include <cstring>
 
 // C++ standard header files
 #include <limits>
@@ -78,7 +78,7 @@ namespace Filesystem
 
 bool DeleteFile(const UCS2String& fileName)
 {
-    // TODO - use `_wunlink()` instead.
+    // TODO - use `_wunlink()` instead, once all names are wide ones.
     return (_unlink(UCS2toSysString(fileName).c_str()) == 0);
 }
 
@@ -112,7 +112,7 @@ LargeFile::~LargeFile()
 
 bool LargeFile::CreateRW(const UCS2String& fileName)
 {
-    // TODO - use `_wopen()` instead.
+    // TODO - use `_wopen()` instead, once all names are wide ones.
     mpData->handle = _open(UCS2toSysString(fileName).c_str(),
                            _O_CREAT | _O_RDWR | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
     return (mpData->handle != -1);
@@ -324,20 +324,25 @@ const std::string& MappedFile::GetErrorText() const
 
 #if !POV_USE_DEFAULT_TEMPORARYFILE
 
-static std::wstring GetTempFilePath()
+// The names given to the functions above, and to all others that open or delete a file, are those of the system's code
+// page: each character of a `UCS2String` stands for one byte (see `UCS2toSysString()`). So this must be true for the names
+// of temporary files as well, and we don't ask for the wide ones here.
+// TODO - use wide names everywhere.
+
+static std::string GetTempFilePath()
 {
     static const auto maxTempPathLength = MAX_PATH - 14; // Leave space for the file names to be created.
-    static const auto* subdir = L"povwin\\";
-    static const auto subdirLength = std::wcslen(subdir);
+    static const auto* subdir = "povwin\\";
+    static const auto subdirLength = std::strlen(subdir);
 
     // Get a maximum(!) estimate of the buffer size required (excluding terminating NUL).
-    auto bufferSizeRequired = GetTempPathW(0, nullptr);
+    auto bufferSizeRequired = GetTempPathA(0, nullptr);
     if (bufferSizeRequired == 0)
         throw POV_EXCEPTION(kUncategorizedError, "Could not get temp dir from Windows API");
 
     // Now get the actual temp directory path.
-    std::wstring tempPath(bufferSizeRequired - 1, '\0');
-    auto tempPathLength = GetTempPathW(bufferSizeRequired, const_cast<wchar_t*>(tempPath.c_str()));
+    std::string tempPath(bufferSizeRequired - 1, '\0');
+    auto tempPathLength = GetTempPathA(bufferSizeRequired, const_cast<char*>(tempPath.c_str()));
     if (tempPathLength == 0)
         throw POV_EXCEPTION(kUncategorizedError, "Could not get temp dir from Windows API");
     if (tempPathLength >= bufferSizeRequired)
@@ -349,7 +354,7 @@ static std::wstring GetTempFilePath()
     {
         // Resulting path should be short enough for a sub-directory.
         tempPath += subdir;
-        if ((CreateDirectoryW(tempPath.c_str(), nullptr) == 0) && (GetLastError() != ERROR_ALREADY_EXISTS))
+        if ((CreateDirectoryA(tempPath.c_str(), nullptr) == 0) && (GetLastError() != ERROR_ALREADY_EXISTS))
             // We can't create the sub-directory, and it doesn't already exist either.
             // Well, tough luck - we'll just dump our stuff in the main temp directory then.
             // Roll back the addition of the sub-directory name.
@@ -362,13 +367,13 @@ static std::wstring GetTempFilePath()
 
 UCS2String TemporaryFile::SuggestName()
 {
-    static const auto* prefix = L"pv";
+    static const auto* prefix = "pv";
 
-    static std::wstring tempPath(GetTempFilePath());
-    wchar_t buffer[MAX_PATH];
-    if (GetTempFileNameW(tempPath.c_str(), prefix, 0, buffer) == 0)
+    static std::string tempPath(GetTempFilePath());
+    char buffer[MAX_PATH];
+    if (GetTempFileNameA(tempPath.c_str(), prefix, 0, buffer) == 0)
         throw POV_EXCEPTION(kUncategorizedError, "Could not get temp file name from Windows API");
-    return UCS2String(reinterpret_cast<UCS2*>(buffer)); // TODO - this is actually UTF-16, not UCS-2.
+    return SysToUCS2String(buffer);
 }
 
 #endif // POV_USE_DEFAULT_TEMPORARYFILE

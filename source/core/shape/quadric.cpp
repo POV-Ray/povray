@@ -52,6 +52,7 @@
 #include "core/render/ray.h"
 #include "core/shape/plane.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/csg.h"
 #include "core/support/statistics.h"
 
 // this must be the last file included
@@ -779,7 +780,7 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
         for(std::vector<ObjectPtr>::iterator it = Clip.begin(); it != Clip.end(); it++)
         {
             ObjectPtr p = *it;
-            if (Test_Flag(p, INVERTED_FLAG) == false)
+            if (!Inside_Exceeds_BBox(p, false))
             {
                 if (dynamic_cast<Plane *> (p) != nullptr)
                     Compute_Plane_Min_Max(dynamic_cast<Plane *> (p), TmpMin, TmpMax);
@@ -1347,9 +1348,9 @@ void Quadric::Compute_BBox(Vector3d& ClipMin, Vector3d& ClipMax)
 
         /* Beware of bounding boxes to large. */
 
-        if ((BBox.size[X] > CRITICAL_LENGTH) ||
-            (BBox.size[Y] > CRITICAL_LENGTH) ||
-            (BBox.size[Z] > CRITICAL_LENGTH))
+        if (((DBL(BBox.pmax[X]) - DBL(BBox.pmin[X])) > CRITICAL_LENGTH) ||
+            ((DBL(BBox.pmax[Y]) - DBL(BBox.pmin[Y])) > CRITICAL_LENGTH) ||
+            ((DBL(BBox.pmax[Z]) - DBL(BBox.pmin[Z])) > CRITICAL_LENGTH))
         {
             Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2,
               BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);

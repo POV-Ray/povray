@@ -844,17 +844,15 @@ ObjectPtr CSGIntersection::Copy()
     return (New);
 }
 
-/// Whether an object's inside may extend beyond its bounding box, which only has to contain its surface.
-/// The bounding box then does not limit an intersection with the object.
-static bool Inside_Exceeds_BBox(ObjectPtr object)
+bool Inside_Exceeds_BBox(ObjectPtr object, bool heightFields)
 {
     if (Test_Flag(object, INVERTED_FLAG) ||
-        (dynamic_cast<HField *>(object) != nullptr) || // FIXME
+        (heightFields && (dynamic_cast<HField *>(object) != nullptr)) || // FIXME
         (dynamic_cast<Disc *>(object) != nullptr)) // The inside of a disc is that of the plane it is in.
         return true;
 
     if (CSGUnion *csg = dynamic_cast<CSGUnion *>(object)) // or merge
-        return std::any_of(csg->children.begin(), csg->children.end(), Inside_Exceeds_BBox);
+        return std::any_of(csg->children.begin(), csg->children.end(), [=](ObjectPtr child) { return Inside_Exceeds_BBox(child, heightFields); });
 
     return false;
 }
@@ -971,9 +969,9 @@ void CSG::Compute_BBox()
 
             /* Beware of bounding boxes too large. */
 
-            if((BBox.size[X] > CRITICAL_LENGTH) ||
-               (BBox.size[Y] > CRITICAL_LENGTH) ||
-               (BBox.size[Z] > CRITICAL_LENGTH))
+            if(((DBL(BBox.pmax[X]) - DBL(BBox.pmin[X])) > CRITICAL_LENGTH) ||
+               ((DBL(BBox.pmax[Y]) - DBL(BBox.pmin[Y])) > CRITICAL_LENGTH) ||
+               ((DBL(BBox.pmax[Z]) - DBL(BBox.pmin[Z])) > CRITICAL_LENGTH))
                 Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2, BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);
         }
     }

@@ -98,8 +98,9 @@ using std::shared_ptr;
 /// Convert an operand of a bitwise function to an integer, limiting it to what the integer type can hold.
 static inline POV_LONG ToBits(DBL value)
 {
-    const DBL limit = 9223372036854774784.0; // the largest double below 2^63
-    return static_cast<POV_LONG>(clip(value, -limit, limit));
+    const DBL lowest = -9223372036854775808.0; // -2^63
+    const DBL highest = 9223372036854774784.0; // the largest double below 2^63
+    return static_cast<POV_LONG>(clip(value, lowest, highest));
 }
 
 //******************************************************************************
@@ -184,6 +185,8 @@ void Parser::Parse_Trace(Vector3d& Res)
     if (Object == nullptr)
         Error ("Object identifier expected.");
 
+    const ValueHold object(mToken); // a directive can stand between the arguments
+
     Parse_Comma();
 
     Parse_Vector(ray.Origin);
@@ -192,6 +195,9 @@ void Parser::Parse_Trace(Vector3d& Res)
     ray.Direction.normalize();
 
     Parse_Comma();
+
+    if ((object.Type() != OBJECT_ID_TOKEN) || (object.Data() != Object))
+        Error("Cannot trace the object: it was undefined or replaced while the other arguments were being read.");
 
     if ( Find_Intersection( &intersect, Object, ray, GetParserDataPtr()) )
     {
@@ -232,9 +238,14 @@ int Parser::Parse_Inside()
     if ((Object->Type & PATCH_OBJECT) == PATCH_OBJECT)
         Error ("Solid object identifier expected.");
 
+    const ValueHold object(mToken); // a directive can stand between the arguments
+
     Parse_Comma();
 
     Parse_Vector(Local_Vector);
+
+    if ((object.Type() != OBJECT_ID_TOKEN) || (object.Data() != Object))
+        Error("Cannot test the object: it was undefined or replaced while the other argument was being read.");
 
     if (Inside_Object(Local_Vector, Object, GetParserDataPtr()))
         Result = 1;
@@ -523,6 +534,7 @@ void Parser::Parse_Spline_Call(EXPRESS& Express, int *Terms)
 
 void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
 {
+    const NestingLevel nestingLevel(*this, "Too many nested expressions.");
     int i = 0;
     POV_LONG l1,l2;
     DBL Val,Val2;
@@ -971,15 +983,18 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                     Parse_Paren_Begin();
                     GET(ARRAY_ID_TOKEN)
                     a = reinterpret_cast<POV_ARRAY *>(*(mToken.DataPtr));
-                    Parse_Comma();
-                    i = (int)Parse_Float()-1;
-                    if ((i < 0) || (i > a->maxDim))
                     {
-                        Warning("Querying size of dimension %d in %d-dimensional array.", i + 1, a->maxDim + 1);
-                        Val = 0.0;
+                        const Hold<POV_ARRAY> arrayHold(a); // a directive can stand between the arguments
+                        Parse_Comma();
+                        i = (int)Parse_Float()-1;
+                        if ((i < 0) || (i > a->maxDim))
+                        {
+                            Warning("Querying size of dimension %d in %d-dimensional array.", i + 1, a->maxDim + 1);
+                            Val = 0.0;
+                        }
+                        else
+                            Val = a->Sizes[i];
                     }
-                    else
-                        Val = a->Sizes[i];
                     Parse_Paren_End();
                     break;
 
@@ -1079,7 +1094,7 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                     {
                         Object = CurrentTokenDataPtr<ObjectPtr>();
                         if (Object)
-                            Vect = Vector3d(Object->BBox.lowerLeft);
+                            Vect = Vector3d(Object->BBox.pmin);
                     }
                     else
                     {
@@ -1095,7 +1110,7 @@ void Parser::Parse_Num_Factor (EXPRESS& Express,int *Terms)
                         CASE (OBJECT_ID_TOKEN)
                             Object = CurrentTokenDataPtr<ObjectPtr>();
                             if ( Object )
-                                Vect = Vector3d(Object->BBox.lowerLeft+Object->BBox.size);
+                                Vect = Vector3d(Object->BBox.pmax);
                         END_CASE
 
                         // JN2007: Image map dimensions:
@@ -1618,6 +1633,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (LEFT_ANGLE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(Express[i] < Local_Express[i]);
@@ -1626,6 +1642,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (REL_LE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)((Express[i] <= Local_Express[i]) || (!FTRUE(Express[i]-Local_Express[i])));
@@ -1634,6 +1651,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (EQUALS_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(!FTRUE(Express[i]-Local_Express[i]));
@@ -1642,6 +1660,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (REL_NE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)FTRUE(Express[i]-Local_Express[i]);
@@ -1650,6 +1669,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (REL_GE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)((Express[i] >= Local_Express[i]) || (!FTRUE(Express[i]-Local_Express[i])));
@@ -1658,6 +1678,7 @@ void Parser::Parse_Rel_Term (EXPRESS& Express,int *Terms)
         CASE (RIGHT_ANGLE_TOKEN)
             Parse_Rel_Factor(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(Express[i] > Local_Express[i]);
@@ -1685,6 +1706,7 @@ void Parser::Parse_Logical (EXPRESS& Express,int *Terms)
         CASE (AMPERSAND_TOKEN)
             Parse_Rel_Term(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(FTRUE(Express[i]) && FTRUE(Local_Express[i]));
@@ -1693,6 +1715,7 @@ void Parser::Parse_Logical (EXPRESS& Express,int *Terms)
         CASE (BAR_TOKEN)
             Parse_Rel_Term(Local_Express,&Local_Terms);
             Promote_Express(Express,Terms,Local_Terms);
+            Promote_Express(Local_Express,&Local_Terms,*Terms);
 
             for(i=0;i<*Terms;i++)
                 Express[i] = (DBL)(FTRUE(Express[i]) || FTRUE(Local_Express[i]));
@@ -1718,6 +1741,7 @@ void Parser::Parse_Express (EXPRESS& Express,int *Terms)
 
     if (AllowToken(QUESTION_TOKEN))
     {
+        const NestingLevel nestingLevel(*this, "Too many nested expressions.");
         if (Local_Terms1 != 1)
             Error("Conditional must evaluate to a float.");
         Parse_Express(Local_Express1, &Local_Terms1);
@@ -3270,7 +3294,7 @@ GenericSpline *Parser::Parse_Spline()
     if (!New)
     {
         if (Old)
-            New = new LinearSpline(*Old);
+            New = Old->Clone();
         else
             New = new LinearSpline();
     }

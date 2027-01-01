@@ -462,9 +462,12 @@ namespace vfePlatform
         len = 256;  // default buffer size
         char *tmp = new char[len];
 
-        while (getcwd(tmp, len) == nullptr)  // buffer is too small
+        while (getcwd(tmp, len) == nullptr)
         {
+            const int error = errno;
             delete[] tmp;
+            if (error != ERANGE)  // not a matter of the buffer: the directory has been deleted, or may not be read
+                return "./";
             len *= 2;  // double buffer size and try again
             tmp = new char[len];
         }
@@ -629,6 +632,7 @@ namespace vfePlatform
 
         // iteratively translate all symlinks in the path (dirname and basename)
 #ifdef HAVE_READLINK
+        int links = 0;
         i = 0;
         if(s[i] == '/')
             ++i;
@@ -641,6 +645,9 @@ namespace vfePlatform
             string tmp3 = unix_readlink(tmp1);
             if (tmp3.length() > 0)
             {
+                // a link can lead back to itself; the system gives up after about as many, too
+                if (++links > 40)
+                    return string("");
 #ifdef UNIX_DEBUG
                 cerr << "    ln: " << tmp1 << " -> " << tmp3 << endl;
                 cerr << "  " << tmp3 << tmp2 << endl;
@@ -768,6 +775,14 @@ namespace vfePlatform
                     }
                     string directory = s.substr(begin, i-begin) + "/";
                     s = CanonicalizePath(directory);
+                    if(s.empty())
+                    {
+                        fprintf(stderr,
+                            "%s: %s: %lu: ignored entry: too many symbolic links in '%s'\n",
+                            PACKAGE, conf_name.c_str(), line_number, directory.c_str()
+                        );
+                        return;
+                    }
 
 #ifdef UNIX_DEBUG
                     cerr << "PERMITTED ADD '" << s << "'" << endl;
@@ -860,21 +875,9 @@ namespace vfePlatform
         if(!user_mode)
             paths = m_permitted_paths;
 
+        // (this includes a last line that ends with the file, after which the stream is no longer "good")
         while(std::getline(Stream, line))
         {
-            // check for failbit and badbit and eofbit
-            if(!Stream.good())
-            {
-                // Only in case of the badbit we can assume that some lower
-                // level system API function has set errno and perror() can be
-                // used safely.
-                if(Stream.bad())
-                {
-                    fprintf(stderr, "%s: error while reading/opening configuration file ", PACKAGE);
-                    perror(conf_name.c_str());
-                }
-                break;
-            }
             // preprocess line
             line = pre_process_conf_line(line);
             ++line_number;
@@ -926,6 +929,8 @@ namespace vfePlatform
                 {
                     option_name = boost::to_lower_copy(line.substr(0, pos));
                     option_val = line.substr(pos+1, line.length()-pos-1);
+                    boost::trim(option_name);
+                    boost::trim(option_val);
                 }
 #ifdef UNIX_DEBUG
                 cerr << "CUSTOM OPTION:" << endl;
@@ -1239,7 +1244,7 @@ namespace vfePlatform
         return true;
     }
 
-    UnixOptionsProcessor::SettingsFileState UnixOptionsProcessor::settings_file_state(const std::string &name, std::string &reason)
+    UnixOptionsProcessor::SettingsFileState UnixOptionsProcessor::settings_file_state(const std::string &name, std::string &reason, bool ini)
     {
         struct stat info;
 
@@ -1263,6 +1268,12 @@ namespace vfePlatform
             reason = std::strerror(EISDIR);
             return SETFILE_UNUSABLE;
         }
+        // (the code that reads INI files has to know their length, and would take this for an empty one)
+        if (ini && (S_ISFIFO(info.st_mode) || S_ISSOCK(info.st_mode)))
+        {
+            reason = "it is a pipe, not a file";
+            return SETFILE_UNUSABLE;
+        }
         // (opening a pipe only to close it again would disturb it)
         if (S_ISREG(info.st_mode))
         {
@@ -1282,7 +1293,7 @@ namespace vfePlatform
     {
         std::string reason;
 
-        switch (settings_file_state(name, reason))
+        switch (settings_file_state(name, reason, true))
         {
             case SETFILE_USABLE:
                 return true;
@@ -1334,7 +1345,7 @@ namespace vfePlatform
         if ((povini != nullptr) && (*povini != '\0'))
         {
             std::string reason;
-            if (settings_file_state(povini, reason) != SETFILE_USABLE)
+            if (settings_file_state(povini, reason, true) != SETFILE_USABLE)
             {
                 fprintf(stderr, "%s: cannot read the file named by the environment variable POVINI, %s: %s\n", PACKAGE, povini, reason.c_str());
                 return false;

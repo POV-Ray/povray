@@ -47,6 +47,7 @@
 
 // C++ standard header files
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -101,6 +102,11 @@ namespace pov_parser
 
 using namespace pov_base;
 using namespace pov;
+
+const int MAX_BRACES = 200;
+
+/// Largest number of expressions and directives that may be nested in each other, as each takes some space on the stack.
+const int MAX_NESTING = 1000;
 
 const int TOKEN_OVERFLOW_RESET_COUNT = 2500;
 
@@ -290,6 +296,13 @@ class Parser final
             bool         optional      : 1;
         };
 
+        /// What a value is read for.
+        struct RValueTarget final
+        {
+            std::function<bool()> lost; ///< Whether the target is gone, because it was undefined or went out of scope.
+            bool complete;              ///< Set if the value was complete while the target was still there.
+        };
+
         struct MacroParameter final
         {
             char*   name;
@@ -336,6 +349,40 @@ class Parser final
             virtual POV_ARRAY* Clone() const override;
         };
 
+        /// What an identifier, or an element of an array or a dictionary, refers to.
+        struct Reference final
+        {
+            TokenId *NumberPtr = nullptr;
+            void **DataPtr = nullptr;
+            SYM_ENTRY *entry = nullptr;     ///< Symbol table entry these lead into, if any.
+            POV_ARRAY *array = nullptr;     ///< Array these lead into, if any.
+            size_t arrayIndex = 0;          ///< Which of the array's elements they lead to.
+            int context = 0;                ///< Table index of the symbol.
+            bool isDictionaryElement = false;
+            Reference() = default;
+            Reference(const Token_Struct& token) :
+                NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
+                context(token.context), isDictionaryElement(token.is_dictionary_elem)
+            {}
+        };
+
+        /// Keeps a value from being freed while the rest of a statement is read, as that can contain directives.
+        ///
+        /// If the value is undefined meanwhile, or goes out of scope, it can still be used. If it is replaced, this leads to the new one.
+        class ValueHold final
+        {
+            public:
+                ValueHold(const Reference& r);
+                ~ValueHold();
+                ValueHold(const ValueHold&) = delete;
+                ValueHold& operator=(const ValueHold&) = delete;
+                TokenId Type() const;
+                void* Data() const { return *reference.DataPtr; }
+            private:
+                const Reference reference;
+                const std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
+        };
+
         /// A macro parameter that refers to a value of the caller's.
         ///
         /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
@@ -347,7 +394,7 @@ class Parser final
             POV_ARRAY *array;                           ///< Array these lead into, if any.
             size_t arrayIndex;                          ///< Which of the array's elements they lead to.
             std::unique_ptr<Hold<POV_ARRAY>> arrayHold;
-            explicit POV_PARAM(const Token_Struct& token);
+            explicit POV_PARAM(const Reference& value);
             virtual ~POV_PARAM() override;
             virtual POV_PARAM* Clone() const override { POV_PARSER_PANIC(); return nullptr; }
         };
@@ -357,6 +404,7 @@ class Parser final
             std::shared_ptr<RawTokenizer>           inTokenizer;
             RawToken                                inToken;
             std::shared_ptr<pov_base::OTextStream>  Out_File;
+            const SourceInfo* fopenSource; ///< Location of the file's `#fopen` while that directive is being parsed, else `nullptr`.
             bool inUngetToken   : 1;
             bool busyParsing    : 1; ///< `true` if parsing a statement related to the file, `false` otherwise.
 
@@ -378,7 +426,7 @@ class Parser final
                     inUngetToken = true;
             }
 
-            DATA_FILE() : inUngetToken(false), busyParsing(false) {}
+            DATA_FILE() : fopenSource(nullptr), inUngetToken(false), busyParsing(false) {}
             virtual DATA_FILE* Clone() const override { POV_PARSER_PANIC(); return nullptr; }
         };
 
@@ -447,8 +495,8 @@ class Parser final
         void Parse_Default (void);
         void Parse_Declare (bool is_local, bool after_hash);
         void Parse_Matrix (MATRIX Matrix);
-        bool PassParameterByReference (int oldTableIndex);
-        bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
+        bool PassParameterByReference (const Reference& value, int oldTableIndex);
+        bool Parse_RValue (TokenId Previous, TokenId *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target = nullptr);
         const char *Get_Token_String (TokenId Token_Id);
         void Test_Redefine(TokenId Previous, TokenId *NumberPtr, void *Data, bool allow_redefine = true);
         void Assign_LValue(const LValue& lvalue, TokenId type, void *data);
@@ -659,6 +707,16 @@ class Parser final
             virtual POV_OFF_T GetOffset() const override { return offset; }
         };
 
+        /// Camera modifiers that a camera statement has given, as recorded by `Parse_Camera_Mods()`.
+        struct CameraModsGiven
+        {
+            bool lookAt;
+            bool up;
+            bool right;
+            bool focalPoint;
+            CameraModsGiven() : lookAt(false), up(false), right(false), focalPoint(false) {}
+        };
+
         boost::intrusive_ptr<FunctionVM> mpFunctionVM;
         FPUContext *fnVMContext;
 
@@ -678,6 +736,30 @@ class Parser final
 
         /// true if a #version statement is being parsed
         bool parsingVersionDirective;
+
+        /// Counts a level of nested expressions or directives for as long as it exists.
+        ///
+        /// A directive is nested if it stands where the one before still waits for something, such as its value.
+        /// What a loop or a macro repeats is not nested, nor is an object that is built from another one.
+        ///
+        class NestingLevel final
+        {
+            public:
+                NestingLevel(Parser& parser, const char *error) :
+                    mLevels(parser.mNestingLevels)
+                {
+                    if (mLevels >= MAX_NESTING)
+                        parser.Error("%s", error);
+                    ++mLevels;
+                }
+                ~NestingLevel() { --mLevels; }
+                NestingLevel(const NestingLevel&) = delete;
+                NestingLevel& operator=(const NestingLevel&) = delete;
+            private:
+                int& mLevels;
+        };
+
+        int mNestingLevels = 0;
 
         std::vector<BraceStackEntry> maBraceStack;
         bool Destroying_Frame;
@@ -829,7 +911,7 @@ class Parser final
         void Parse_Mesh_Camera (Camera& Cam);
         void Parse_User_Defined_Camera (Camera& Cam);
         void Parse_Camera(Camera& Cam);
-        bool Parse_Camera_Mods(Camera& Cam);
+        bool Parse_Camera_Mods(Camera& Cam, CameraModsGiven& given);
         void Parse_Frame();
 
         void Link(ObjectPtr New_Object, std::vector<ObjectPtr>& Object_List_Root);
@@ -838,6 +920,7 @@ class Parser final
 
         void Parse_Global_Settings();
         void Global_Setting_Warn();
+        int Parse_Max_Trace_Level();
 
         void Set_CSG_Children_Flag(ObjectPtr, unsigned int, unsigned int, unsigned int);
         void Set_CSG_Tree_Flag(ObjectPtr, unsigned int, int);
@@ -864,8 +947,10 @@ class Parser final
         void Invoke_Macro(void);
         void Return_From_Macro(void);
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
+        void Skip_Stray_Comma ();
 
         void Parse_Fopen(void);
+        void FileBusyError(const DATA_FILE *file);
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);

@@ -396,14 +396,14 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
         case kPOVAttrib_Palette:
         case kPOVAttrib_VideoMode:
 
-            while(isspace(*param))
+            while(isspace(static_cast<unsigned char>(*param)))
                 param++;
-            err = POVMSUtil_SetInt(obj, option->key, tolower(*param));
+            err = POVMSUtil_SetInt(obj, option->key, tolower(static_cast<unsigned char>(*param)));
             break;
 
         case kPOVAttrib_DitherMethod:
 
-            while(isspace(*param))
+            while(isspace(static_cast<unsigned char>(*param)))
                 param++;
             err = ParseParameterCode(DitherMethodTable, param, &intval);
             if (err == kNoErr)
@@ -414,7 +414,7 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
 
         case kPOVAttrib_OutputFileType:
 
-            while(isspace(*param))
+            while(isspace(static_cast<unsigned char>(*param)))
                 param++;
             err = ParseFileType(*param, option->key, &intval);
             if (err == kNoErr)
@@ -478,7 +478,9 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                     if (ptr == nullptr)
                     {
                         ParseError("No value given for '%s' in 'Declare' option; expected Declare=NAME=NUMBER, or"
-                                   " for a string Declare='NAME=\"text\"' with the whole setting in single quotes.", param);
+                                   " for a string Declare='NAME=\"text\"' with the whole setting in single quotes."
+                                   " On a command line, where the shell takes away one pair of quotes, write"
+                                   " \"Declare='NAME=\\\"text\\\"'\".", param);
                         err = kParseErr;
                     }
                 }
@@ -487,7 +489,8 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                     if (strchr(ptr, '"') != nullptr)
                     {
                         ptr = strchr(ptr, '"') + 1;
-                        strtok(ptr, "\"");
+                        if (char *end = strchr(ptr, '"'))
+                            *end = '\0';
                         err = POVMSUtil_SetString(&decobj, kPOVAttrib_Value, ptr);
                     }
                     else
@@ -514,7 +517,20 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                             while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
                                 text.pop_back();
                             if (text.length() > 64)
-                                text.resize(64);
+                            {
+                                // Unusually long. The back-end takes the value from this text, so a number at the
+                                // beginning must stay whole, and some of what follows it must be left as well, or
+                                // there is nothing to warn about. (The blank keeps a rest such as `e5` from being
+                                // read as part of the number.)
+                                if (end - start > 32)
+                                {
+                                    char buffer[32];
+                                    std::snprintf(buffer, sizeof(buffer), "%.17g ", value);
+                                    text = buffer + text.substr(rest - start);
+                                }
+                                if (text.length() > 64)
+                                    text.resize(64);
+                            }
                             if (!text.empty())
                                 err = POVMSUtil_SetString(&decobj, kPOVAttrib_ValueText, text.c_str());
                         }
@@ -556,7 +572,7 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                 err = POVMSObject_Get(obj, &cmdobj, option->key);
             else
                 err = POVMSObject_New(&cmdobj, kPOVMSType_WildCard);
-            if(toupper(*(option->keyword + strlen(option->keyword) - 1)) == 'D')
+            if(toupper(static_cast<unsigned char>(*(option->keyword + strlen(option->keyword) - 1))) == 'D')
             {
                 if(err == kNoErr)
                     err = POVMSUtil_SetString(&cmdobj, kPOVAttrib_CommandString, param);
@@ -566,11 +582,14 @@ int ProcessRenderOptions::ReadSpecialOptionHandler(INI_Parser_Table *option, cha
                 if(err == kNoErr)
                 {
                     int i = 0;
+                    const bool negate = ((*param == '-') || (*param == '!'));
+                    const char letter = (negate ? *(param + 1) : *param);
 
-                    if((*param == '-') || (*param == '!'))
-                        i = toupper(*(param + 1)); // use upper-case to indicate negation of process result
-                    else
-                        i = tolower(*param); // lower-case for normal interpretation of process result
+                    if((letter != '\0') && (strchr("ISAQUFisaquf", letter) != nullptr))
+                        i = (negate ? toupper(letter) : tolower(letter)); // upper-case indicates negation of the process result
+                    else if(*param != '\0')
+                        ParseWarning("Unknown action '%s' for option '%s'; expected I, S, A, Q, U or F, with or without a `-` before it."
+                                     " The default, I (ignore), is used instead.", param, option->keyword);
                     err = POVMSUtil_SetInt(&cmdobj, kPOVAttrib_ReturnAction, i);
                 }
             }
@@ -623,9 +642,9 @@ int ProcessRenderOptions::ReadSpecialSwitchHandler(Cmd_Parser_Table *option, cha
 
             if(param[0] != '\0')
             {
-                err = POVMSUtil_SetInt(obj, kPOVAttrib_VideoMode, (int)toupper(param[0]));
+                err = POVMSUtil_SetInt(obj, kPOVAttrib_VideoMode, (int)toupper(static_cast<unsigned char>(param[0])));
                 if((param[1] != '\0') && (err == 0))
-                    err = POVMSUtil_SetInt(obj, kPOVAttrib_Palette, (int)toupper(param[1]));
+                    err = POVMSUtil_SetInt(obj, kPOVAttrib_Palette, (int)toupper(static_cast<unsigned char>(param[1])));
             }
             break;
 
@@ -768,6 +787,22 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
             }
             break;
 
+        case kPOVAttrib_DitherMethod:
+
+            if((POVMSUtil_GetInt(obj, option->key, &intval) == 0) && (UnparseParameterCode(DitherMethodTable, intval) != nullptr))
+                file->printf("%s=%s\n", option->keyword, UnparseParameterCode(DitherMethodTable, intval));
+            break;
+
+        case kPOVAttrib_DisplayGamma:
+        case kPOVAttrib_FileGamma:
+
+            if((POVMSUtil_GetInt(obj, (option->key == kPOVAttrib_FileGamma) ? kPOVAttrib_FileGammaType : kPOVAttrib_DisplayGammaType, &intval) == 0) &&
+               (UnparseGammaType(intval) != nullptr))
+                file->printf("%s=%s\n", option->keyword, UnparseGammaType(intval));
+            else if((POVMSUtil_GetFloat(obj, option->key, &floatval) == 0) && (floatval > 0))
+                file->printf("%s=%s\n", option->keyword, NumberToINIString(floatval).c_str());
+            break;
+
         case kPOVAttrib_IncludeIni:
 
             break;
@@ -819,8 +854,25 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
                             if(textptr != nullptr)
                                 file->printf("%s=%s=%s\n", option->keyword, bufptr, textptr);
                             else
-                                file->printf("%s=%s=%g\n", option->keyword, bufptr, (float)floatval);
+                                file->printf("%s=%s=%s\n", option->keyword, bufptr, NumberToINIString(floatval).c_str());
                             delete[] textptr;
+                        }
+                        else if(POVMSAttr_Get(&item, kPOVMSType_CString, bufptr, &l) == 0)
+                        {
+                            // A string. There is no way to set one that has a quote of either kind in it.
+                            int textlen = 0;
+                            if((POVMSUtil_GetStringLength(&decobj, kPOVAttrib_Value, &textlen) == 0) && (textlen > 0))
+                            {
+                                std::vector<char> text(textlen + 1, '\0');
+                                if(POVMSUtil_GetString(&decobj, kPOVAttrib_Value, text.data(), &textlen) == 0)
+                                {
+                                    file->printf("%s='%s=\"", option->keyword, bufptr);
+                                    // (in pieces, as there is a limit to what can be written at once)
+                                    for(size_t pos = 0, size = strlen(text.data()); pos < size; pos += 500)
+                                        file->printf("%.500s", text.data() + pos);
+                                    file->printf("\"'\n");
+                                }
+                            }
                         }
                         delete[] bufptr;
                     }
@@ -875,7 +927,7 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
             err = POVMSObject_Get(&cmdobj, &item, kPOVAttrib_CommandString);
             if(err == 0)
             {
-                if(toupper(*(option->keyword + strlen(option->keyword) - 1)) == 'D')
+                if(toupper(static_cast<unsigned char>(*(option->keyword + strlen(option->keyword) - 1))) == 'D')
                 {
                     l = 0;
                     err = POVMSAttr_Size(&item, &l);
@@ -890,19 +942,9 @@ int ProcessRenderOptions::WriteSpecialOptionHandler(INI_Parser_Table *option, PO
                 }
                 else
                 {
-                    if(POVMSUtil_GetInt(&cmdobj, kPOVAttrib_ReturnAction, &intval) == 0)
-                    {
-                        if(intval < 0)
-                        {
-                            chr = -intval;
-                            file->printf("%s=!%c\n", option->keyword, chr);
-                        }
-                        else
-                        {
-                            chr = intval;
-                            file->printf("%s=%c\n", option->keyword, chr);
-                        }
-                    }
+                    // (an upper-case letter stands for a negated result; an empty setting is kept as 0, and does nothing)
+                    if((POVMSUtil_GetInt(&cmdobj, kPOVAttrib_ReturnAction, &intval) == 0) && (intval > ' ') && (intval < 127))
+                        file->printf("%s=%s%c\n", option->keyword, isupper(intval) ? "-" : "", tolower(intval));
                 }
             }
             if(err == 0)
@@ -1267,7 +1309,7 @@ int ProcessRenderOptions::ParseFileType(char code, POVMSType attribute, int* pIn
     int err = kNoErr;
     for (int i = 0; FileTypeTable[i].code != '\0'; i ++)
     {
-        if ( (toupper(code) == FileTypeTable[i].code) &&
+        if ( (toupper(static_cast<unsigned char>(code)) == FileTypeTable[i].code) &&
              ((FileTypeTable[i].attribute == 0) || (FileTypeTable[i].attribute == attribute )) )
         {
             if (pHas16BitGreyscale != nullptr)
@@ -1332,7 +1374,7 @@ const char* ProcessRenderOptions::GetDitherMethodText(int ditherMethod)
 int ProcessRenderOptions::ParseParameterCode(const ProcessRenderOptions::Parameter_Code_Table* codeTable, char* code, int* pInternalId)
 {
     for (int i = 0; code[i] != '\0'; i ++)
-        code[i] = toupper(code[i]);
+        code[i] = toupper(static_cast<unsigned char>(code[i]));
     for (int i = 0; codeTable[i].code != nullptr; i ++)
     {
         if ( strcmp(code, codeTable[i].code) == 0 )

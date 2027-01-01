@@ -41,6 +41,7 @@
 
 // C++ standard header files
 #include <string>
+#include <thread>
 
 // Boost header files
 #include <boost/bind.hpp>
@@ -108,13 +109,20 @@
         }
     #endif
     #ifndef OPENEXR_MISSING
-        #include <IlmBaseConfig.h>
         #include <OpenEXRConfig.h>
+        #if (OPENEXR_VERSION_MAJOR < 3)
+            #include <IlmBaseConfig.h>
+        #else
+            #include <Imath/ImathConfig.h>
+        #endif
         // NOTE:
         //  Versions of OpenEXR and IlmImf prior to 1.7.1 do not seem to have a way to get the version number,
         //  nor do the official hard-coded Windows config headers.
         #ifndef ILMBASE_PACKAGE_STRING
             #define ILMBASE_PACKAGE_STRING "IlmBase"
+        #endif
+        #ifndef IMATH_PACKAGE_STRING
+            #define IMATH_PACKAGE_STRING "Imath"
         #endif
         #ifndef OPENEXR_PACKAGE_STRING
             #define OPENEXR_PACKAGE_STRING "OpenEXR"
@@ -217,7 +225,7 @@ volatile POVMSContext POV_RenderContext = nullptr;
 volatile POVMSAddress POV_FrontendAddress = POVMSInvalidAddress;
 
 /// Main POV-Ray thread that waits for messages from the frontend
-std::thread *POV_MainThread = nullptr;
+Thread *POV_MainThread = nullptr;
 
 /// Flag to mark main POV-Ray thread for termination
 volatile bool POV_TerminateMainThread = false;
@@ -491,7 +499,11 @@ void BuildInitInfo(POVMSObjectPtr msg)
         err = POVMSAttr_New(&attr);
         if(err == kNoErr)
         {
+#if (OPENEXR_VERSION_MAJOR < 3)
             const char *tempstr = OPENEXR_PACKAGE_STRING " and " ILMBASE_PACKAGE_STRING ", Copyright (c) 2002-2011 Industrial Light & Magic.";
+#else
+            const char *tempstr = OPENEXR_PACKAGE_STRING " and " IMATH_PACKAGE_STRING ", Copyright (c) Contributors to the OpenEXR Project.";
+#endif
             err = POVMSAttr_Set(&attr, kPOVMSType_CString, reinterpret_cast<const void *>(tempstr), (int) strlen(tempstr) + 1);
             if(err == kNoErr)
                 err = POVMSAttrList_Append(&attrlist, &attr);
@@ -648,7 +660,7 @@ void MainThreadFunction(const boost::function0<void>& threadExit)
 
 } // namespace
 
-std::thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress *addr)
+Thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress *addr)
 {
     using namespace pov;
 
@@ -661,7 +673,7 @@ std::thread *povray_init(const boost::function0<void>& threadExit, POVMSAddress 
         pov::InitializePatternGenerators();
         pov::Register_Benchmark_Files();
 
-        POV_MainThread = new std::thread(boost::bind(&MainThreadFunction, threadExit));
+        POV_MainThread = new Thread(boost::bind(&MainThreadFunction, threadExit));
 
         // We can't depend on `std::this_thread::yield()` here since it is not
         // guaranteed to give up a time slice.

@@ -138,6 +138,12 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
 
     {
         int token = 0;
+        bool foundsection = (sectionname == nullptr);
+
+        // skip a UTF-8 signature (byte order mark), which some editors write at the start of the file
+        ITextStream::FilePos startpos = file->tellg();
+        if((file->getchar() != 0xEF) || (file->getchar() != 0xBB) || (file->getchar() != 0xBF))
+            file->seekg(startpos);
 
         // apply options prior to any named section
         section = obj;
@@ -163,7 +169,10 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                 if ((sectionname != nullptr) && (currentsection != nullptr))
                 {
                     if(pov_stricmp(currentsection, sectionname) == 0)
+                    {
                         section = obj; // named section matches specified section name, apply options
+                        foundsection = true;
+                    }
                     else
                         section = nullptr; // named section does not match specified section name, ignore options
                 }
@@ -179,6 +188,8 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
             // fully process lines in desired sections
             else
             {
+                std::string unknownkey;
+
                 switch(token)
                 {
                     // end of file
@@ -209,7 +220,7 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                         {
                             file->ungetchar(token);
                             ITextStream::FilePos backtrackpos = file->tellg();
-                            err = Parse_INI_Option(file, section);
+                            err = Parse_INI_Option(file, section, unknownkey);
                             // only one option is allowed per line
                             if(err == kNoErr)
                                 currentline += Parse_INI_Skip_Line(file);
@@ -253,6 +264,10 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                     if(err == kFalseErr)
                         err = ProcessUnknownString(plainstring, obj);
 
+                    // (only now, since a line may also be just the name of a file, such as the scene)
+                    if((err != kNoErr) && !unknownkey.empty())
+                        ParseErrorAt(file, "Unknown key '%s' in INI file.", unknownkey.c_str());
+
                     if (plainstring != nullptr)
                         delete[] plainstring;
                 }
@@ -279,6 +294,9 @@ int ProcessOptions::Parse_INI_File(ITextStream *file, const char *filename, cons
                              filename, currentline);
             }
         }
+        // the options in front of the sections apply anyway, so this is no error
+        else if(!foundsection)
+            ParseWarning("There is no section '%s' in INI file '%s'. Only the options before its first section are used.", sectionname, filename);
 
         if (currentsection != nullptr)
             delete[] currentsection;
@@ -452,8 +470,6 @@ bool ProcessOptions::Matches(const char *v1, const char *v2)
    return (ans != 0);
 }
 
-#if POV_OPTION_FILE_NAMES_UTF8
-
 // Whether the bytes are well-formed UTF-8 as a whole (overlong forms, surrogates and values beyond U+10FFFF are not).
 static bool IsWellFormedUTF8(const char *s)
 {
@@ -500,8 +516,6 @@ static bool IsWellFormedUTF8(const char *s)
     return true;
 }
 
-#endif // POV_OPTION_FILE_NAMES_UTF8
-
 UCS2String ProcessOptions::FileNameToUCS2String(const char *s)
 {
 #if POV_OPTION_FILE_NAMES_UTF8
@@ -510,6 +524,19 @@ UCS2String ProcessOptions::FileNameToUCS2String(const char *s)
 #endif
     // One character per byte, which is also how the name is handed to the file system: the bytes arrive unchanged.
     return SysToUCS2String(s);
+}
+
+UCS2String ProcessOptions::FileNameToText(const UCS2String& s)
+{
+#if !POV_OPTION_FILE_NAMES_UTF8
+    // A name held one character per byte stands for the characters its bytes encode; take them as UTF-8 if they
+    // are well-formed UTF-8 as a whole, as the system's file names usually are, and as one character per byte
+    // otherwise. (A name with a character beyond U+00FF did not come from such bytes and is taken as it is.)
+    std::string bytes = UCS2toSysString(s);
+    if((SysToUCS2String(bytes) == s) && IsWellFormedUTF8(bytes.c_str()))
+        return UTF8toUCS2String(UTF8String(bytes));
+#endif
+    return s;
 }
 
 std::string ProcessOptions::FileNameToINIString(const UTF8String& s)
@@ -737,11 +764,11 @@ size_t ProcessOptions::ConvertUTF16ToUTF8(const UTF16 *char_array, UTF8String& s
     for (len = 0, i = 0; char_array[i] != '\0'; ++i)
     {
         chr = char_array[i];
-        if ((chr >= 0xD800u) && (chr < 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
+        if ((chr >= 0xD800u) && (chr <= 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
         {
             // surrogate pair
             ++i;
-            chr = ((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF);
+            chr = (((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF)) + 0x10000;
         }
         // no need to map lonely surrogates to 0xFFFD here, as it doesn't change the UTF-8 encoding length.
 
@@ -760,13 +787,13 @@ size_t ProcessOptions::ConvertUTF16ToUTF8(const UTF16 *char_array, UTF8String& s
     for (i = 0; char_array[i] != 0; ++i)
     {
         chr = char_array[i];
-        if ((chr >= 0xD800u) && (chr < 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
+        if ((chr >= 0xD800u) && (chr <= 0xDBFFu) && (char_array[i+1] >= 0xDC00u) && (char_array[i+1] <= 0xDFFFu))
         {
             // surrogate pair
             ++i;
-            chr = ((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF);
+            chr = (((chr & 0x3FF) << 10) | (char_array[i] & 0x3FF)) + 0x10000;
         }
-        else if ((chr >= 0xD800u) && (chr < 0xDBFFu))
+        else if ((chr >= 0xD800u) && (chr <= 0xDFFFu))
             // unmatched surrogate; can't represent in well-formed UTF-8.
             chr = 0xFFFDu;
 
@@ -858,6 +885,30 @@ void ProcessOptions::ParseErrorAt(ITextStream *file, const char *format, ...)
     fprintf(stderr, "%s\nFile '%s' at line '%u'", error_buffer, UCS2toSysString(file->name()).c_str(), (unsigned int) file->line());
 }
 
+void ProcessOptions::ParseWarning(const char *format, ...)
+{
+    va_list marker;
+    char message_buffer[1024];
+
+    va_start(marker, format);
+    std::vsnprintf(message_buffer, sizeof(message_buffer), format, marker);
+    va_end(marker);
+
+    fprintf(stderr, "%s\n", message_buffer);
+}
+
+void ProcessOptions::ParseWarningAt(ITextStream *file, const char *format, ...)
+{
+    va_list marker;
+    char message_buffer[1024];
+
+    va_start(marker, format);
+    std::vsnprintf(message_buffer, sizeof(message_buffer), format, marker);
+    va_end(marker);
+
+    fprintf(stderr, "%s\nFile '%s' at line '%u'\n", message_buffer, UCS2toSysString(file->name()).c_str(), (unsigned int) file->line());
+}
+
 void ProcessOptions::WriteError(const char *format, ...)
 {
     va_list marker;
@@ -868,6 +919,20 @@ void ProcessOptions::WriteError(const char *format, ...)
     va_end(marker);
 
     fprintf(stderr, "%s\n", error_buffer);
+}
+
+std::string ProcessOptions::NumberToINIString(POVMSFloat value)
+{
+    char buffer[64];
+
+    // Six digits are enough for most numbers that somebody types; nine identify any single-precision number.
+    for (int digits = 6; digits <= 9; ++digits)
+    {
+        std::snprintf(buffer, sizeof(buffer), "%.*g", digits, double(value));
+        if (POVMSFloat(std::strtod(buffer, nullptr)) == value)
+            break;
+    }
+    return buffer;
 }
 
 int ProcessOptions::Output_INI_Option(INI_Parser_Table *option, POVMSObjectPtr obj, OTextStream *file)
@@ -888,7 +953,7 @@ int ProcessOptions::Output_INI_Option(INI_Parser_Table *option, POVMSObjectPtr o
             break;
         case kPOVMSType_Float:
             if(POVMSUtil_GetFloat(obj, option->key, &floatval) == 0)
-                file->printf("%s=%g\n", option->keyword, (float)floatval);
+                file->printf("%s=%s\n", option->keyword, NumberToINIString(floatval).c_str());
             break;
         case kPOVMSType_Bool:
             if(POVMSUtil_GetBool(obj, option->key, &b) == 0)
@@ -1051,7 +1116,10 @@ int ProcessOptions::Parse_INI_Skip_Line(ITextStream *file)
     return linecount;
 }
 
-int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
+/// Reads an option such as `Width=320` from an INI file.
+/// @param[out] unknownkey  The word at the beginning, if it is not the name of an option. This is not reported
+///                         here, as the line may have another meaning.
+int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj, std::string& unknownkey)
 {
     struct INI_Parser_Table *table = parse_ini_table;
     char *value = nullptr;
@@ -1078,7 +1146,7 @@ int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
     // return if no valid keyword has been found
     if (table->keyword == nullptr)
     {
-        ParseErrorAt(file, "Unknown key '%s' in INI file.", key);
+        unknownkey = key;
         delete[] key;
         return kParseErr;
     }
@@ -1104,7 +1172,7 @@ int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
     // currently shellout commands are in that category since they may contain quoted paths or
     // quoted/escaped options. We only apply this special case here, where we know the input data
     // is a file (as it's also possible to specify INI options on the command-line).
-    if (toupper(table->keyword[strlen(table->keyword) - 1]) == 'D' && // the command and return keywords have the same kPOVAttrib_ values; we only want the command
+    if (toupper(static_cast<unsigned char>(table->keyword[strlen(table->keyword) - 1])) == 'D' && // the command and return keywords have the same kPOVAttrib_ values; we only want the command
         (table->key == kPOVAttrib_PostFrameCommand || table->key == kPOVAttrib_PreFrameCommand ||
          table->key == kPOVAttrib_PostSceneCommand || table->key == kPOVAttrib_PreSceneCommand ||
          table->key == kPOVAttrib_UserAbortCommand || table->key == kPOVAttrib_FatalErrorCommand))
@@ -1132,7 +1200,7 @@ int ProcessOptions::Parse_INI_Option(ITextStream *file, POVMSObjectPtr obj)
     }
 
     if(table->key == 0)
-        ParseErrorAt(file, "INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
+        ParseWarningAt(file, "INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
     else
         err = Process_INI_Option(table, value, obj);
 
@@ -1368,7 +1436,7 @@ char *ProcessOptions::Parse_Raw_INI_String(ITextStream *file)
     const char *msg = "Possible unbalanced quotes detected in INI option being parsed in raw mode";
 
     str[0] = 0;
-    for (int i = 0; i < 65536; i++, *pos = 0)
+    for (int i = 0; i < 65535; i++, *pos = 0) // (the last byte is for the zero at the end)
     {
         int ch = file->getchar();
         if (hadEscape && (ch == '"' || ch == '\'' || ch == '\\'))
@@ -1382,14 +1450,14 @@ char *ProcessOptions::Parse_Raw_INI_String(ITextStream *file)
         {
             case EOF:
                 if (inSQ || inDQ)
-                    ParseErrorAt(file, msg);
+                    ParseWarningAt(file, "%s", msg);
                 return str;
 
             case '\r':
             case '\n':
                 file->ungetchar(ch);
                 if (inSQ || inDQ)
-                    ParseErrorAt(file, msg);
+                    ParseWarningAt(file, "%s", msg);
                 return str;
 
             case ';':
@@ -1420,7 +1488,7 @@ char *ProcessOptions::Parse_Raw_INI_String(ITextStream *file)
     }
 
     if (inSQ || inDQ)
-        ParseErrorAt(file, msg);
+        ParseWarningAt(file, "%s", msg);
     return str;
 }
 
@@ -1478,10 +1546,10 @@ bool ProcessOptions::Parse_INI_String_Smartmode(ITextStream *file)
                 if (table->keyword == nullptr)
                 {
                     result = true; // return true, this is most likely an unquoted path
-                    ParseErrorAt(file,
-                                 "Most likely detected an unquoted string with spaces in INI file. Assuming string ends at the of the line.\n"
-                                 "Make sure all strings with spaces are properly quoted in the INI file.\n"
-                                 "Use either \" or \' to quote strings. For details, please check the user manual!");
+                    ParseWarningAt(file,
+                                   "Most likely detected an unquoted string with spaces in INI file. Assuming string ends at the end of the line.\n"
+                                   "Make sure all strings with spaces are properly quoted in the INI file.\n"
+                                   "Use either \" or \' to quote strings. For details, please check the user manual!");
                 }
 
                 delete[] key;
@@ -1676,7 +1744,10 @@ int ProcessOptions::Parse_CL_Option(const char *&commandline, POVMSObjectPtr obj
         return kParseErr;
     }
 
-    err = Process_INI_Option(table, value, obj);
+    if(table->key == 0)
+        ParseWarning("INI option '%s' is no longer used and will result in an error in future versions of POV-Ray.", table->keyword);
+    else
+        err = Process_INI_Option(table, value, obj);
     delete[] value;
     value = nullptr;
 

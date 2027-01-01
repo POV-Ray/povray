@@ -399,15 +399,24 @@ void image_colour_at(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& 
 {
     *index = -1;
 
-    bool doProperTransmitAll = image->data->HasTransparency() &&
-                               !image->AllTransmitLegacyMode &&
+    // A coordinate that is not a number has no place in the image, and could not be converted to an integer. (wrap() turns an infinite one
+    // into such a value, too.)
+    if (!IsFinite(xcoor))
+        xcoor = 0.0;
+    if (!IsFinite(ycoor))
+        ycoor = 0.0;
+
+    // (This is right for an image without transparency of its own, too: its alpha is 1 everywhere.)
+    bool doProperTransmitAll = !image->AllTransmitLegacyMode &&
                                !image->data->IsIndexed() && ( (image->AllTransmit != 0.0) || (image->AllFilter != 0.0) );
 
     // If either source or destination uses premultiplied alpha, make sure interpolation is done in premultiplied space
     // as it makes the mathematical operations cleaner -- unless the alpha channel is modulated by "transmit all" or
-    // "filter all", in which case we prefer non-premultiplied space.
-    bool getPremul = doProperTransmitAll ? (premul && image->data->IsPremultiplied()) :
-                                           (premul || image->data->IsPremultiplied());
+    // "filter all", in which case we prefer non-premultiplied space. The same goes for "transmit all" in legacy mode, which
+    // is added to each sample: a colour that was multiplied by the alpha of the image must not be divided by the new one.
+    bool addsTransmitAll = image->AllTransmitLegacyMode && !image->data->IsIndexed() && (image->AllTransmit != 0.0);
+    bool getPremul = (doProperTransmitAll || addsTransmitAll) ? (premul && image->data->IsPremultiplied()) :
+                                                                (premul || image->data->IsPremultiplied());
 
     switch(image->Interpolation_Type)
     {
@@ -1071,6 +1080,17 @@ static void no_interpolation(const ImageData *image, DBL xcoor, DBL ycoor, RGBFT
 *
 ******************************************************************************/
 
+// The palette index that a blend of indices comes to; -1 for an image without a palette
+// (whose pixels all give -1, but blended that comes out as about -0.99999).
+
+static int BlendedIndex(const ImageData *image, DBL index)
+{
+    if (!image->data->IsIndexed())
+        return -1;
+    // The factors rarely add up to exactly 1. Where all pixels have the same index, a blend slightly below it still means that index.
+    return (int)(index + 1e-6);
+}
+
 // Interpolate color and filter values when mapping
 
 static void Interp(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& colour, int *index, bool premul)
@@ -1110,9 +1130,7 @@ static void Interp(const ImageData *image, DBL xcoor, DBL ycoor, RGBFTColour& co
         temp_index  += Corners_Index[i]                     * Corner_Factors[i];
     }
     colour = RGBFTColour(temp_colour);
-    // A non-indexed image has index -1 at every corner; the blend comes out as about -0.99999, which (int) would turn
-    // into index 0 and make the caller take the image for an indexed one.
-    *index = image->data->IsIndexed() ? (int)temp_index : -1;
+    *index = BlendedIndex(image, temp_index);
 }
 
 
@@ -1185,8 +1203,7 @@ static void InterpolateBicubic(const ImageData *image, DBL xcoor, DBL  ycoor, RG
         }
     }
     colour = RGBFTColour(tempColour);
-    // As in Interp: a non-indexed image must report no index, not a blended -0.99999 truncated to 0.
-    *index = image->data->IsIndexed() ? (int)tempIndex : -1;
+    *index = BlendedIndex(image, tempIndex);
 }
 
 

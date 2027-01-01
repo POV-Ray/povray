@@ -77,8 +77,7 @@ shell leaves them alone, as in \fB+L~/include\fP; variables are left to the shel
 .SS Parsing options:
 .TP
 \fBI\fP<\fIinput_file_name\fP> or \fBInput_File_Name\fP=\fIfile\fP
-Specifies the input file to use.  If the input file name is '\-', the
-scene description will be read from the standard input.  The
+Specifies the input file to use.
 .TP
 \fBHI\fP<\fIheader_include_file_name\fP> or \fBInclude_Header\fP=\fIfile\fP
 Specifies a file as the first include file of a scene file.  This can be
@@ -288,13 +287,16 @@ Write the stream to the console and/or the specified file.  The streams are
 
 .SS Exit status:
 .TP
-\fB0\fP  if OK,
+\fB0\fP
+The render has finished, and the image has been written.
 .TP
+\fB1\fP
+There was an error, for example in the options or in the scene.
 .TP
-\fB1\fP  if minor problems (e.g. invalid options),
-.TP
-.TP
-\fB>1\fP if serioues trouble (e.g. Sementation fault).
+\fB2\fP
+The user has stopped the render: with Ctrl\-C, with another signal such as that
+of \fBkill\fP(1), or with the \fIq\fP key or the close button of the preview
+window.  A real\-time render (\fB+RTR\fP) always ends like this.
 
 .SH FILES
 .LP

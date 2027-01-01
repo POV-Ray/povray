@@ -43,6 +43,7 @@
 // POV-Ray header files (base module)
 #include "base/builtinfiles.h"
 #include "base/fileinputoutput.h"
+#include "base/filesystem.h"
 #include "base/path.h"
 #include "base/stringutilities.h"
 #include "base/image/colourspace.h"
@@ -208,14 +209,25 @@ UCS2String ImageProcessing::WriteImage(POVMS_Object& ropts, POVMSInt frame, int 
         if (imagefile == nullptr)
             throw POV_EXCEPTION(kCannotOpenFileErr, std::string("Cannot open file '") + UCS2toSysString(filename) + "' for output.");
 
-        Image::Write(imagetype, imagefile.get(), image.get(), wopts);
+        try
+        {
+            Image::Write(imagetype, imagefile.get(), image.get(), wopts);
 
-        // what the file format code has written may still sit in the C library's buffer; an error in
-        // handing it to the system (a full disk, for one) would otherwise go unnoticed when the stream
-        // is closed, and an empty or truncated file be reported as a success
-        imagefile->flush();
-        if (!*imagefile)
-            throw POV_EXCEPTION(kFileDataErr, std::string("Cannot write output file '") + UCS2toSysString(filename) + "'.");
+            // what the file format code has written may still sit in the C library's buffer; an error in
+            // handing it to the system (a full disk, for one) would otherwise go unnoticed when the stream
+            // is closed, and an empty or truncated file be reported as a success
+            imagefile->flush();
+            if (!*imagefile)
+                throw POV_EXCEPTION(kFileDataErr, std::string("Cannot write output file '") + UCS2toSysString(filename) + "'.");
+        }
+        catch (...)
+        {
+            // remove what there is of the image: a render continued with `+C` would take it for the finished one
+            imagefile.reset();
+            if (!OutputIsStdout(ropts) && !toStderr && !IsSpecialFile(filename))
+                pov_base::Filesystem::DeleteFile(filename);
+            throw;
+        }
 
         return filename;
     }

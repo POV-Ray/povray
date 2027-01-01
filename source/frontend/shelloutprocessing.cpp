@@ -73,6 +73,7 @@ ShelloutAction::ShelloutAction(const ShelloutProcessing *sp, unsigned int attrib
             if (sp->ExtractCommand(rawCommand, command, rawParameters))
             {
                 int action = attr.TryGetInt(kPOVAttrib_ReturnAction, (int) ignore);
+                isSet = true;
                 switch (tolower(action))
                 {
                     case ignore:
@@ -83,10 +84,10 @@ ShelloutAction::ShelloutAction(const ShelloutProcessing *sp, unsigned int attrib
                     case fatal:
                         returnAction = (Action) tolower(action);
                         returnNegate = isupper(action);
-                        isSet = true;
                         break;
 
                     default:
+                        // no action given, or none that we know: the command still runs, and its result is ignored
                         break;
                 }
             }
@@ -118,7 +119,13 @@ void ShelloutAction::ExpandParameters(const std::string& scene, const std::strin
         switch (*++cmd)
         {
             case '%':
-                parameters.append("%%");
+                parameters.push_back('%');
+                break;
+
+            case '\0':
+                // a percent character at the very end stands for itself; the loop has to find the end of the string next
+                parameters.push_back('%');
+                --cmd;
                 break;
 
             case 'o':

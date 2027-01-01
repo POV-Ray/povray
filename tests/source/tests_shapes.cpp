@@ -58,6 +58,7 @@
 // configbase.h must always be the first POV file included; tests.h must follow suite.
 #include "base/configbase.h"
 #include "tests.h"
+#include "parsing.h"
 
 #include "base/image/image.h"
 
@@ -68,6 +69,7 @@
 #include "core/scene/object.h"
 #include "core/scene/scenedata.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/csg.h"
 #include "core/shape/fractal.h"
 #include "core/shape/heightfield.h"
 #include "core/shape/isosurface.h"
@@ -76,7 +78,9 @@
 #include "core/shape/parametric.h"
 #include "core/shape/plane.h"
 #include "core/shape/sor.h"
+#include "core/shape/sphere.h"
 #include "core/shape/superellipsoid.h"
+#include "core/shape/triangle.h"
 #include "core/support/imageutil.h"
 
 // this must be the last file included
@@ -745,12 +749,11 @@ BOOST_AUTO_TEST_CASE( HeightField )
 
 BOOST_AUTO_TEST_CASE( TriangleMesh )
 {
-    // A mesh does not go by whether it is part of a CSG object, but by whether it has an inside.
     for (bool insideVector : { false, true })
     {
         BOOST_TEST_CONTEXT((insideVector ? "with" : "without") << " an inside vector")
         {
-            CheckWalls([insideVector](World&) { return MakeMesh(insideVector); },
+            CheckWallsAloneAndInCSG([insideVector](World&) { return MakeMesh(insideVector); },
             {
                 { "straight through both walls", Vector3d(0.0, 0.37, 0.61), Vector3d(2.0, 0.37, 0.61) },
                 { "at a slant",                  Vector3d(0.0, 0.13, 0.27), Vector3d(2.0, 0.83, 0.71) }
@@ -870,11 +873,10 @@ BOOST_AUTO_TEST_CASE( ParametricSurface )
     {
         BOOST_TEST_CONTEXT("contained by a " << (ballRadius > 0.0 ? "sphere" : "box"))
         {
-            // It takes a wall within half the length of one of its smallest patches as the one that the ray starts on.
             CheckWalls([ballRadius](World&) { return MakeParametric(ballRadius, kFineAccuracy); },
             {
                 { "in and out through the surface", Vector3d(-1.0, 0.0, 0.3), Vector3d(1.0, 0.0, 0.3) }
-            }, Precision(0.5 * kFineAccuracy));
+            });
         }
     }
 }
@@ -1072,6 +1074,167 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceWithoutGaps )
     BOOST_CHECK_MESSAGE(tooFew == 0, tooFew << " of " << rays << " rays meet less than two walls");
 }
 
+BOOST_AUTO_TEST_CASE( ParametricSurfaceNearTheStart )
+{
+    // These surfaces are large for their range of u and v, and so are their smallest patches. A ray that starts closer to a wall than
+    // half the length of a patch must still meet it, but not if it starts on that wall.
+    typedef const std::vector<double> Uv;
+    const int rays = 400;
+    World world;
+    auto part = [](int i, double step) { return std::fmod(step * i, 1.0); };
+    {
+        // A flat sheet. Its patches are 1 unit long.
+        Shape sheet(MakeParametricOf([](Uv& p) { return 1000.0 * p[0]; }, [](Uv& p) { return 1000.0 * p[1]; }, [](Uv&) { return 0.0; },
+                                     Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-1.0), Vector3d(1001.0, 1001.0, 1.0), 0.001, 1000.0));
+        int metAgain = 0;
+        for (double distance : { 0.05, 0.1, 0.2, 0.5, 2.0 })
+        {
+            int missed = 0;
+            for (int i = 0; i < rays; i++)
+            {
+                const double slant = 1.4 * part(i, 0.7548777), around = 2.0 * M_PI * part(i, 0.5698403); // up to 80 degrees
+                const Vector3d direction(std::sin(slant) * std::cos(around), std::sin(slant) * std::sin(around), std::cos(slant));
+                const Vector3d place(std::fmod(253.197 + 618.034 * i, 1000.0), std::fmod(318.324 + 754.8777 * i, 1000.0), 0.0);
+                const double depth = distance / std::cos(slant);
+                const std::vector<double> depths = ReportedDepths(*sheet, place - direction * depth, direction, *world.thread);
+                missed += !(std::fabs(FirstBeyond(SMALL_TOLERANCE, depths) - depth) <= 1e-6);
+                metAgain += (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*sheet, place, direction, *world.thread)) < HUGE_VAL);
+            }
+            BOOST_CHECK_MESSAGE(missed == 0, missed << " of " << rays << " rays that start " << distance << " from a flat sheet miss it");
+        }
+        BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " rays that start on a flat sheet meet it again");
+    }
+    {
+        // Two such sheets, 0.3 apart. The patches are 2 units long.
+        Shape sheets(MakeParametricOf([](Uv& p) { return 1000.0 * std::fabs(2.0 * p[0] - 1.0); }, [](Uv& p) { return 1000.0 * p[1]; },
+                                      [](Uv& p) { return (p[0] < 0.5 ? 0.0 : 0.3); },
+                                      Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-1.0), Vector3d(1001.0, 1001.0, 1.0), 0.001, 2000.0));
+        int notTwo = 0;
+        for (int i = 0; i < rays; i++)
+        {
+            const double slant = 1.2 * part(i, 0.7548777), around = 2.0 * M_PI * part(i, 0.5698403);
+            const Vector3d direction(std::sin(slant) * std::cos(around), std::sin(slant) * std::sin(around), std::cos(slant));
+            Vector3d from = Vector3d(50.0 + 900.0 * part(i, 0.618034), 50.0 + 900.0 * part(i, 0.4142136), 0.0) - direction * 10.0;
+            int walls = 0;
+            for (; walls < 5; walls++)
+            {
+                const double depth = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*sheets, from, direction, *world.thread));
+                if (depth == HUGE_VAL)
+                    break;
+                from += direction * depth;
+            }
+            notTwo += (walls != 2);
+        }
+        BOOST_CHECK_MESSAGE(notTwo == 0, notTwo << " of " << rays << " rays do not meet each of two sheets once");
+    }
+    {
+        // A tube with a radius of 100. Its patches are 20 units long, and up to half a unit off the round surface.
+        const double turn = 2.0 * M_PI;
+        Shape tube(MakeParametricOf([turn](Uv& p) { return 100.0 * std::cos(turn * p[0]); }, [turn](Uv& p) { return 100.0 * std::sin(turn * p[0]); },
+                                    [](Uv& p) { return 200.0 * p[1]; },
+                                    Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-101.0, -101.0, -1.0), Vector3d(101.0, 101.0, 201.0), 0.05, 630.0));
+        int missed = 0, metAgain = 0;
+        for (int i = 0; i < rays; i++)
+        {
+            const double u = turn * part(i, 0.618034), slant = 0.8 * part(i, 0.7548777), angle = 0.005 + 0.045 * part(i, 0.5698403);
+            const Vector3d normal(std::cos(u), std::sin(u), 0.0), around(-std::sin(u), std::cos(u), 0.0), height(0.0, 0.0, 20.0 + 160.0 * part(i, 0.4142136));
+            const Vector3d direction = Vector3d(0.0, 0.0, std::sin(slant)) - normal * std::cos(slant);
+            const double depth = 5.0 / std::cos(slant);
+            const double found = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*tube, normal * 100.0 + height - direction * depth, direction, *world.thread));
+            missed += !(std::fabs(found - depth) <= 1.0);
+
+            // from where the wall has been found, away from it at up to three degrees: the surface is round, so there is nothing to meet
+            const Vector3d start = normal * 100.0 + height - direction * (depth - found);
+            const Vector3d leaving = around * ((i & 1) != 0 ? std::cos(angle) : -std::cos(angle)) + normal * std::sin(angle);
+            metAgain += (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*tube, start, leaving, *world.thread)) < HUGE_VAL);
+        }
+        BOOST_CHECK_MESSAGE(missed == 0, missed << " of " << rays << " rays that start 5 units from a tube miss it");
+        BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " of " << rays << " rays that start on a tube and leave it meet it again");
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceInDegrees )
+{
+    // With u and v in degrees, only the extent of a patch along the ray decides on whether it is small enough, and a ray along an axis gets
+    // the largest ones. So it meets this ball a little below its round surface. The next ray starts there, and has smaller patches in front
+    // of it. They are not another wall.
+    typedef const std::vector<double> Uv;
+    const double degree = M_PI / 180.0;
+    const int rays = 1000;
+    for (double scale : { 1.0, 0.0005 })
+    {
+        // (in the scene it is always the same ball)
+        const double radius = 1.0 / scale;
+        World world;
+        Shape ball(MakeParametricOf([=](Uv& p) { return radius * std::cos(degree * p[0]) * std::cos(degree * p[1]); },
+                                    [=](Uv& p) { return radius * std::sin(degree * p[0]) * std::cos(degree * p[1]); },
+                                    [=](Uv& p) { return radius * std::sin(degree * p[1]); },
+                                    Vector2d(-180.0, -90.0), Vector2d(180.0, 90.0), Vector3d(-1.1 * radius), Vector3d(1.1 * radius), 0.1, 1.4 * degree * radius));
+        TRANSFORM transform;
+        Compute_Scaling_Transform(&transform, Vector3d(scale));
+        Scale_Object(ball.get(), Vector3d(scale), &transform);
+
+        int missed = 0, metAgain = 0;
+        for (int i = 0; i < rays; i++)
+        {
+            const double u = 2.8 * std::fmod(0.4142136 * i, 1.0) - 1.4, v = 2.8 * std::fmod(0.7320508 * i, 1.0) - 1.4; // up to 80 degrees
+            const Vector3d normal(std::cos(u) * std::cos(v), std::sin(u) * std::cos(v), std::sin(v)), axis(-1.0, 0.0, 0.0);
+            const double found = FirstBeyond(SMALL_TOLERANCE, ReportedDepths(*ball, normal - axis * 2.0, axis, *world.thread));
+            missed += !(std::fabs(found - 2.0) <= 0.1);
+
+            const Vector3d alongU(-std::sin(u), std::cos(u), 0.0), alongV = cross(normal, alongU);
+            const double slant = 1.3 * std::fmod(0.2360680 * i, 1.0), around = 2.0 * M_PI * std::fmod(0.6457513 * i, 1.0); // up to 75 degrees
+            const Vector3d leaving = normal * std::cos(slant) + (alongU * std::cos(around) + alongV * std::sin(around)) * std::sin(slant);
+            metAgain += (FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*ball, normal + axis * (found - 2.0), leaving, *world.thread)) < HUGE_VAL);
+        }
+        BOOST_TEST_CONTEXT("scaled by " << scale)
+        {
+            BOOST_CHECK_MESSAGE(missed == 0, missed << " of " << rays << " rays do not meet the front of the ball where it is");
+            BOOST_CHECK_MESSAGE(metAgain == 0, metAgain << " of " << rays << " rays that start on the ball and leave it meet it again");
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceWithFolds )
+{
+    // A sheet that is folded like a fan. Close to an edge a ray may meet the triangles of both faces, but that is one wall.
+    typedef const std::vector<double> Uv;
+    const int folds = 64, rays = 4000;
+    const double width = 1000.0 / folds, patch = 1000.0 / 1024.0;
+    World world;
+    Shape fan(MakeParametricOf([](Uv& p) { return 1000.0 * p[0]; }, [](Uv& p) { return 1000.0 * p[1]; },
+                               [=](Uv& p) { return width * std::fabs(std::remainder(folds * p[0], 2.0)); },
+                               Vector2d(0.0, 0.0), Vector2d(1.0, 1.0), Vector3d(-1.0), Vector3d(1001.0, 1001.0, width + 1.0), 0.001, 1000.0));
+    Shape asPart(Copy_Object(fan.get()));
+    asPart->Type |= IS_CHILD_OBJECT;
+
+    int notOnce = 0, notOnceInCSG = 0;
+    for (int i = 0; i < rays; i++)
+    {
+        // The rays are steeper than the faces, and aim at an edge or up to a thirtieth of a patch beside it, half of them where a corner
+        // of the patches is.
+        const int edge = 1 + i % (folds - 1);
+        const double beside = patch * (std::fmod(0.7548777 * i, 1.0) - 0.5) / 15.0;
+        const double along = (i & 1) != 0 ? 100.0 + 800.0 * std::fmod(0.5698403 * i, 1.0) : patch * (100 + i % 800 + (std::fmod(0.5698403 * i, 1.0) - 0.5) / 15.0);
+        const double slant = 0.3 * std::fmod(0.618034 * i, 1.0), around = 2.0 * M_PI * std::fmod(0.4142136 * i, 1.0);
+        const Vector3d direction(std::sin(slant) * std::cos(around), std::sin(slant) * std::sin(around), -std::cos(slant));
+        Vector3d from = Vector3d(width * edge + beside, along, (edge & 1) != 0 ? width : 0.0) - direction * 100.0;
+
+        notOnceInCSG += (ReportedDepths(*asPart, from, direction, *world.thread).size() != 1);
+        int walls = 0;
+        for (; walls < 5; walls++)
+        {
+            const double depth = FirstBeyond(MIN_ISECT_DEPTH, ReportedDepths(*fan, from, direction, *world.thread));
+            if (depth == HUGE_VAL)
+                break;
+            from += direction * depth;
+        }
+        notOnce += (walls != 1);
+    }
+    BOOST_CHECK_MESSAGE(notOnce == 0, notOnce << " of " << rays << " rays do not meet the sheet once");
+    BOOST_CHECK_MESSAGE(notOnceInCSG == 0, notOnceInCSG << " of " << rays << " rays do not meet the sheet once in a CSG object");
+}
+
 BOOST_AUTO_TEST_CASE( ParametricSurfaceInAFaceOfItsContainer )
 {
     // A flat square lies in the lower face of its container, and rounding errors must not decide on whether a ray meets it.
@@ -1171,6 +1334,38 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceOfUndefinedFunctions )
             BOOST_CHECK_MESSAGE(nothingThere == 0, nothingThere << " rays meet a surface where there is none");
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE( ParametricSurfaceAtTheEndOfItsFunctions )
+{
+    // Half a tube around the z axis. Two of its functions end where the range of u and v does, and are not a number beyond that. The surface goes right to its edges, and has a direction there.
+    typedef const std::vector<double> Uv;
+    World world;
+    Shape half(MakeParametricOf([](Uv& p) { return p[0]; }, [](Uv& p) { return std::sqrt(1.0 - p[0] * p[0]); }, [](Uv& p) { return std::asin(p[1]); },
+                                Vector2d(-1.0, -1.0), Vector2d(1.0, 1.0), Vector3d(-1.7), Vector3d(1.7), 0.01, 10.0));
+    int seen = 0, wrong = 0;
+    for (double angle = 0.01; angle < M_PI; angle += 0.02)
+    {
+        for (double z = -1.56; z < 1.57; z += 0.06)
+        {
+            const Vector3d normal(std::cos(angle), std::sin(angle), 0.0);
+            TraceTicket ticket(5, 0.0);
+            Ray ray(ticket, normal * 3.0 + Vector3d(0.0, 0.0, z), -normal);
+            IStack found(world.thread->stackPool);
+            half->All_Intersections(ray, found, world.thread.get());
+            if (found->size() > 0)
+            {
+                Vector3d result;
+                half->Normal(result, &found->top(), world.thread.get());
+                seen++;
+                wrong += !(std::fabs(dot(result, normal)) > 0.99); // (a parametric surface has no inside, so its normal may point either way)
+                while (found->size() > 0)
+                    found->pop();
+            }
+        }
+    }
+    BOOST_CHECK_GT(seen, 7500);
+    BOOST_CHECK_MESSAGE(wrong == 0, wrong << " of " << seen << " points have a normal that is wrong, or none at all");
 }
 
 BOOST_AUTO_TEST_CASE( ParametricSurfaceOfSteepFunctions )
@@ -1332,6 +1527,177 @@ BOOST_AUTO_TEST_CASE( ParametricSurfaceLeftByRays )
             }
         }
     }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+//******************************************************************************
+// Shapes in a CSG object
+//******************************************************************************
+
+BOOST_AUTO_TEST_SUITE( TexturesOfTriangles )
+
+    BOOST_AUTO_TEST_CASE( SharesOfTheCorners )
+    {
+        // How much of the texture of each corner is seen at a point: 1 at the corner itself, 0 on the opposite side.
+        const auto check = [](const Vector3d& a, const Vector3d& b, const Vector3d& c, double tolerance) {
+            const double shares[][3] = { { 0.1, 0.3, 0.6 }, { 0.6, 0.1, 0.3 }, { 0.3, 0.6, 0.1 }, { 0.98, 0.01, 0.01 }, { 0.01, 0.01, 0.98 }, { 1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0 } };
+            for (const auto& share : shares)
+            {
+                const Vector3d point = a * share[0] + b * share[1] + c * share[2];
+                BOOST_CHECK_SMALL(1.0 - SmoothTriangle::Calculate_Smooth_T(point, a, b, c) - share[0], tolerance);
+                BOOST_CHECK_SMALL(1.0 - SmoothTriangle::Calculate_Smooth_T(point, b, c, a) - share[1], tolerance);
+                BOOST_CHECK_SMALL(1.0 - SmoothTriangle::Calculate_Smooth_T(point, c, a, b) - share[2], tolerance);
+            } };
+
+        const Vector3d axes[] = { Vector3d(1.0, 0.0, 0.0), Vector3d(0.0, 1.0, 0.0), Vector3d(0.0, 0.0, 1.0), Vector3d(0.6, 0.8, 0.0), Vector3d(2.0, -1.0, 2.0) / 3.0 };
+        for (const Vector3d& along : axes)
+            for (const Vector3d& across : { cross(along, Vector3d(0.3, 0.1, 0.9)).normalized(), cross(along, Vector3d(0.1, 0.9, 0.3)).normalized() })
+                for (double length : { 1.0e-6, 1.0, 20000.0, 1.0e7 })
+                    for (double narrow : { 1.0, 1.0e-3, 1.0e-5, 5.0e-8, 1.0e-9 })
+                        BOOST_TEST_CONTEXT("along <" << along[X] << ", " << along[Y] << ", " << along[Z] << ">, " << length << " long, height " << narrow << " of that")
+                        {
+                            const Vector3d height = across * (length * narrow);
+                            check(Vector3d(0.0, 0.0, 0.0), along * (0.5 * length) + height, along * length + height, 1.0e-6);
+                            check(Vector3d(0.0, 0.0, 0.0), along * (0.5 * length) + height, along * length, 1.0e-6);
+                        }
+
+        // A triangle without any area has no shares that make sense, but gives numbers.
+        const Vector3d a(0.0, 0.0, 0.0), b(1.0, 1.0, 0.0), c(3.0, 3.0, 0.0);
+        BOOST_CHECK_EQUAL(SmoothTriangle::Calculate_Smooth_T(Vector3d(2.0, 2.0, 0.0), a, b, c), 0.0);
+        BOOST_CHECK_EQUAL(SmoothTriangle::Calculate_Smooth_T(a, a, a, a), 0.0);
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE( InCSG )
+
+BOOST_AUTO_TEST_CASE( MeshInAClippedUnion )
+{
+    // The union keeps what is beyond x = 1, so the first wall of the mesh is cut away and the second is what the ray meets.
+    for (bool insideVector : { false, true })
+    {
+        World world;
+        Shape mesh(MakeMesh(insideVector));
+        CSGUnion *csg = new CSGUnion();
+        Shape shape(csg);
+        Plane *clip = new Plane();
+        clip->Normal_Vector = Vector3d(-1.0, 0.0, 0.0);
+        clip->Distance = 1.0;
+        csg->Clip.push_back(clip);
+        mesh->Type |= IS_CHILD_OBJECT;
+        csg->children.push_back(mesh.release());
+
+        BOOST_TEST_CONTEXT((insideVector ? "with" : "without") << " an inside vector")
+        {
+            for (const Vector3d& direction : { Vector3d(1.0, 0.0, 0.0), Vector3d(1.0, 0.1, -0.1).normalized() })
+            {
+                const std::vector<double> depths = ReportedDepths(*shape, Vector3d(-1.0, 0.37, 0.61), direction, *world.thread);
+                BOOST_REQUIRE_MESSAGE(depths.size() == 1, "reported:" << List(depths));
+                BOOST_CHECK_SMALL(depths[0] - 3.0 / direction.x(), 1e-6);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+//******************************************************************************
+// Shapes far away
+//******************************************************************************
+
+/// A limit for the distance must not depend on how a shape was made: large and then scaled down, or small and scaled up.
+BOOST_AUTO_TEST_SUITE( FarAway )
+
+/// How many surfaces a scene's `trace` finds in front of and behind the middle of a shape that is 2 units large, seen from the given distance.
+/// The shape is written as `shape { ... }` in units of `S`, scaled by `1/S` and then by `Size`.
+std::string SeenFrom(const std::string& shape, double made, double size, double distance)
+{
+    std::ostringstream scene;
+    scene << "#declare S = " << made << "; #declare Size = " << size << "; #declare From = " << distance << " * Size;\n"
+          << "#declare O = object { " << shape << " scale Size / S }\n"
+          << "#declare N = <0, 0, 0>; #declare A = trace(O, <0.1, 0.2, 0> * Size - From * z, z, N);\n"
+          << "#debug #if (vlength(N) = 0) \"nothing\" #else str(A.z / Size + 0.0001, 0, 2) #end";
+    return pov_tests::Debug(scene.str());
+}
+
+BOOST_AUTO_TEST_CASE( LargeEllipsoid )
+{
+    const std::string ellipsoid = "sphere { 0, S scale <1, 0.99, 1> }";
+    for (double made : { 1.0, 100000.0 })
+        for (double size : { 1.0, 1000.0, 1000000.0 })
+            for (double distance : { 5.0, 25.0, 2000.0 })
+                BOOST_TEST_CONTEXT("made " << made << " units large, scaled to " << size << ", seen from " << distance << " times its size")
+                    BOOST_CHECK_EQUAL(SeenFrom(ellipsoid, made, size, distance), "-0.97");
+}
+
+BOOST_AUTO_TEST_CASE( ThinCylindersAndCones )
+{
+    // In the space in which it is looked for, a cylinder is 1 unit long, however thin it is in the scene.
+    for (const char *shape : { "cylinder { 0, S * T * z, S }", "cone { 0, S, S * T * z, 0.9 * S }", "cylinder { 0, S * T * z, S open }" })
+        for (double thickness : { 1.0, 0.001, 0.00001 })
+            for (double distance : { 5.0, 150.0, 1000.0, 100000.0 })
+            {
+                std::ostringstream s;
+                s << "union { #declare T = " << thickness << "; " << shape << " sphere { 100 * S * x, S } }";
+                BOOST_TEST_CONTEXT(shape << " with T = " << thickness << ", seen from " << distance)
+                    BOOST_CHECK_EQUAL(SeenFrom(s.str(), 1.0, 1.0, distance), (std::string(shape).find("open") == std::string::npos) ? "0.00" : "nothing");
+            }
+
+    // Large ones have been seen from more than ten million units away before, and still have to.
+    for (double size : { 1000.0, 1000000.0 })
+    {
+        BOOST_CHECK_EQUAL(SeenFrom("cylinder { -S * y, S * y, S }", 1.0, size, 25.0), "-0.99");
+        BOOST_CHECK_EQUAL(SeenFrom("cone { -S * y, S, S * y, S / 2 }", 1.0, size, 25.0), "-0.69");
+    }
+}
+
+BOOST_AUTO_TEST_CASE( ShapesMadeLarge )
+{
+    struct Row { const char *shape, *expected; };
+    for (const Row& row : std::vector<Row>{
+            { "mesh { triangle { <-S, -S, 0>, <S, -S, 0>, <0, S, 0> } }",                                               "0.00" },
+            { "polygon { 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> }",                                            "0.00" },
+            { "prism { -S, S, 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> rotate 90 * x }",                         "-1.00" },
+            { "prism { linear_sweep cubic_spline -S, S, 6, <-S, S>, <0, -S>, <S, S>, <-S, S>, <0, -S>, <S, S> rotate 90 * x }", "-1.00" },
+            { "sphere { 0, S scale <1, 0.99, 1> }",                                                                     "-0.97" } })
+    {
+        for (double made : { 1.0, 1000.0, 10000.0, 1000000.0 })
+            for (double distance : { 5.0, 900.0, 2000.0, 20000.0, 1000000.0 })
+            {
+                if (made * distance > 1.0e10)
+                    continue; // a mesh has another limit at twice this distance in its own space
+                BOOST_TEST_CONTEXT(row.shape << ", S = " << made << ", seen from " << distance)
+                    BOOST_CHECK_EQUAL(SeenFrom(row.shape, made, 1.0, distance), row.expected);
+            }
+    }
+    // Large ones have been seen from more than ten million units away before, and still have to. (A prism has not.)
+    BOOST_CHECK_EQUAL(SeenFrom("mesh { triangle { <-S, -S, 0>, <S, -S, 0>, <0, S, 0> } }", 1.0, 1000000.0, 25.0), "0.00");
+    BOOST_CHECK_EQUAL(SeenFrom("polygon { 5, <-S, -S>, <S, -S>, <S, S>, <-S, S>, <-S, -S> }", 1.0, 1000000.0, 25.0), "0.00");
+}
+
+BOOST_AUTO_TEST_CASE( OvusFromAfar )
+{
+    // The same rays, once from near by and once from afar, have to hit the same places.
+    for (const char *ovus : { "ovus { S, 0.5 * S }", "ovus { S, 0.5 * S sturm }", "ovus { 0.6 * S, S }", "ovus { 0.4 * S, S }" })
+        for (double made : { 1.0, 100.0 })
+            for (double distance : { 100.0, 3000.0, 10000.0, 100000.0 })
+            {
+                std::ostringstream scene;
+                scene << "#declare S = " << made << "; #declare O = object { " << ovus << " scale 1/S } #declare R = seed(1);\n"
+                      << "#declare Hit = 0; #declare Lost = 0; #declare Wrong = 0;\n"
+                      << "#for (I, 1, 2000)\n"
+                      << "  #declare A = <rand(R) * 360, rand(R) * 360, 0>; #declare P = vrotate(<rand(R) * 2.4 - 1.2, rand(R) * 2.4 - 1.2, 0>, A) + 0.4 * y;\n"
+                      << "  #declare N = <0, 0, 0>; #declare Near = trace(O, P - 3 * vrotate(z, A), vrotate(z, A), N); #declare M = <0, 0, 0>;\n"
+                      << "  #declare Far = trace(O, P - " << distance << " * vrotate(z, A), vrotate(z, A), M);\n"
+                      << "  #if (vlength(N) > 0 & abs(vdot(N, vrotate(z, A))) > 0.01) #declare Hit = Hit + 1;\n"
+                      << "    #if (vlength(M) = 0) #declare Lost = Lost + 1; #else #if (vlength(Near - Far) > 0.0001) #declare Wrong = Wrong + 1; #end #end\n"
+                      << "  #end\n"
+                      << "#end\n"
+                      << "#debug concat(#if (Hit > 800) \"many hit, \" #else \"few hit, \" #end, str(Lost, 0, 0), \" lost, \", str(Wrong, 0, 0), \" wrong\")";
+                BOOST_TEST_CONTEXT(ovus << ", S = " << made << ", seen from " << distance)
+                    BOOST_CHECK_EQUAL(pov_tests::Debug(scene.str()), "many hit, 0 lost, 0 wrong");
+            }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

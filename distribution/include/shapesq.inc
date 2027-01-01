@@ -22,6 +22,10 @@
 
 */
 
+#ifndef(Cylinder_Z)
+#include "shapes_old.inc"
+#end
+
 /* Bicorn
   This curve looks like the top part of a paraboloid, bounded
   from below by another paraboloid.  The basic equation is:

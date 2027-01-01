@@ -244,7 +244,8 @@ namespace pov_frontend
             unsigned int m_PictureWidth;            ///< size of the picture and of the window
             unsigned int m_PictureHeight;
             bool m_Scaled;
-            float m_Scale;
+            float m_ScaleX;                         ///< width of the picture to that of the image
+            float m_ScaleY;                         ///< likewise, height; the two differ by the rounding to whole pixels
             std::atomic<bool> m_Shown;
             bool m_Paused;                          ///< main thread only
 

@@ -44,6 +44,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -81,21 +82,39 @@ class RecordingOptions : public ProcessRenderOptions
         std::vector<std::string> opened;
         /// Every error or warning message, in order.
         std::vector<std::string> errors;
+        /// For each of them the line of the INI file it names, or 0 for none, behind a `W` for a warning and an `E` for an error.
+        std::vector<std::string> kinds;
 
     protected:
         virtual void ParseError(const char *format, ...)
         {
             va_list marker;
             va_start(marker, format);
-            Record(format, marker);
+            Record("E0", format, marker);
             va_end(marker);
         }
 
-        virtual void ParseErrorAt(ITextStream *, const char *format, ...)
+        virtual void ParseErrorAt(ITextStream *file, const char *format, ...)
         {
             va_list marker;
             va_start(marker, format);
-            Record(format, marker);
+            Record("E" + std::to_string((long long)file->line()), format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseWarning(const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record("W0", format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseWarningAt(ITextStream *file, const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record("W" + std::to_string((long long)file->line()), format, marker);
             va_end(marker);
         }
 
@@ -141,11 +160,12 @@ class RecordingOptions : public ProcessRenderOptions
         }
 
     private:
-        void Record(const char *format, va_list marker)
+        void Record(const std::string& kind, const char *format, va_list marker)
         {
             char buffer[1024];
             std::vsnprintf(buffer, sizeof(buffer), format, marker);
             errors.push_back(buffer);
+            kinds.push_back(kind);
         }
 };
 
@@ -182,6 +202,16 @@ class Parsed
         int Error() const { return err; }
         bool Ok() const { return err == kNoErr; }
         const std::vector<std::string>& Messages() const { return options.errors; }
+
+        /// Whether each message is an error (`E`) or a warning (`W`), with the line it names, such as `W3 E0`.
+        std::string Kinds() const
+        {
+            std::string all;
+            for (const std::string& kind : options.kinds)
+                all += (all.empty() ? "" : " ") + kind;
+            return all;
+        }
+
         const std::vector<std::string>& Opened() const { return options.opened; }
 
         bool Has(POVMSType key) { return result->Exist(key); }
@@ -233,6 +263,22 @@ class Parsed
             result = std::make_shared<POVMS_Object>(obj); // takes ownership of obj
         }
 };
+
+/// What `Create_Ini` writes for the settings of an INI file.
+std::string Written(const std::string& content)
+{
+    RecordingOptions options;
+    options.iniFiles["test.ini"] = content;
+    POVMSObject obj;
+    BOOST_REQUIRE_EQUAL(POVMSObject_New(&obj, kPOVObjectClass_RenderOptions), kNoErr);
+    BOOST_CHECK_EQUAL(options.ParseFile("test.ini", &obj), kNoErr);
+    OStringTextStream output;
+    BOOST_CHECK_EQUAL(options.WriteFile(&output, &obj), kNoErr);
+    POVMS_Object result(obj); // takes ownership of obj
+    std::string text = output.str();
+    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end()); // (some platforms end their lines with two characters)
+    return text;
+}
 
 } // end of anonymous namespace
 
@@ -369,6 +415,28 @@ BOOST_AUTO_TEST_SUITE( Options )
         }
     }
 
+    BOOST_AUTO_TEST_CASE( FileNamesAsText )
+    {
+        // changes.txt: "`input_file_name` ... now holds the name's characters as given; on Unix a name whose bytes are valid UTF-8 is read as UTF-8."
+        const auto bytes = [](const char *name) { return ASCIItoUCS2String(name); }; // one character for each
+        const UCS2String accent = { 'x', 0xE9, '.', 'p', 'o', 'v' }, euro = { 'x', 0x20AC, '.', 'p', 'o', 'v' };
+        struct { UCS2String name, text; } names[] = {
+            { bytes("a \\b.pov"),               bytes("a \\b.pov") },
+            { accent,                           accent },               // no UTF-8
+            { bytes("\xC3\xA9\xE9.pov"),        bytes("\xC3\xA9\xE9.pov") }, // nor is this as a whole
+            { euro,                             euro },
+#if POV_OPTION_FILE_NAMES_UTF8
+            { bytes("x\xC3\xA9.pov"),           bytes("x\xC3\xA9.pov") }, // the characters are known already
+#else
+            { bytes("x\xC3\xA9.pov"),           accent },
+            { bytes("x\xE2\x82\xAC.pov"),       euro },
+#endif
+        };
+        for (const auto& name : names)
+            BOOST_TEST_CONTEXT("name " << (&name - names))
+                BOOST_CHECK(RecordingOptions::FileNameToText(name.name) == name.text);
+    }
+
     // A name written to an INI file is read again as the same name.
     BOOST_AUTO_TEST_CASE( FileNamesWritten )
     {
@@ -410,6 +478,93 @@ BOOST_AUTO_TEST_SUITE( Options )
     }
 
     //--------------------------------------------------------------------------
+    // The settings that `Create_Ini` writes are read again as the same settings.
+    BOOST_AUTO_TEST_SUITE( SettingsWritten )
+
+        BOOST_AUTO_TEST_CASE( ReturnActions )
+        {
+            for (const std::string event : { "Pre_Scene", "Pre_Frame", "Post_Scene", "Post_Frame", "User_Abort", "Fatal_Error" })
+            {
+                BOOST_TEST_CONTEXT( event )
+                {
+                    const std::string command = event + "_Command=prog \"a b\" %s\n";
+                    for (const std::string action : { "i", "s", "a", "q", "u", "f" })
+                    {
+                        const std::string plain = command + event + "_Return=" + action + "\n", negated = command + event + "_Return=-" + action + "\n";
+                        BOOST_CHECK_EQUAL(Written(plain), plain);
+                        BOOST_CHECK_EQUAL(Written(negated), negated);
+                        BOOST_CHECK_EQUAL(Written(command + event + "_Return=!" + action + "\n"), negated);
+                    }
+                    // an empty setting leaves nothing behind that could spoil the next line
+                    BOOST_CHECK_EQUAL(Written(command + event + "_Return=\nWidth=80\n"), command + "Width=80\n");
+                    BOOST_CHECK_EQUAL(Written(command), command);
+                }
+            }
+        }
+
+        BOOST_AUTO_TEST_CASE( GammaAndDither )
+        {
+            for (const std::string setting : { "Display_Gamma", "File_Gamma" })
+                for (const std::string value : { "1", "1.8", "2.2", "0.4545", "SRGB", "BT709", "BT2020" })
+                    BOOST_CHECK_EQUAL(Written(setting + "=" + value + "\n"), setting + "=" + value + "\n");
+            BOOST_CHECK_EQUAL(Written("File_Gamma=1.0\nDisplay_Gamma=sRGB\n"), "Display_Gamma=SRGB\nFile_Gamma=1\n");
+            for (const std::string method : { "AT", "B2", "B3", "B4", "BK", "BNX", "BN", "D1", "D2", "FS", "JN", "S2", "S3", "ST" })
+                BOOST_CHECK_EQUAL(Written("Dither=On\nDither_Method=" + method + "\n"), "Dither=On\nDither_Method=" + method + "\n");
+            BOOST_CHECK_EQUAL(Written("+THFS\n"), "Dither=On\nDither_Method=FS\n");
+        }
+
+        BOOST_AUTO_TEST_CASE( Declarations )
+        {
+            for (const std::string setting : { "Declare=Number=0.1", "Declare=Pi=3.14159265358979", "Declare='Name=\"text\"'", "Declare='Name=\" two  words; 50% #1, C:\\\\dir \"'", "Declare='Empty=\"\"'" })
+                BOOST_CHECK_EQUAL(Written(setting + "\n"), setting + "\n");
+            // only what is between the quotes counts, and a missing one at the end is forgiven
+            BOOST_CHECK_EQUAL(Written("Declare='A= \"a\" b'\n"), "Declare='A=\"a\"'\n");
+            BOOST_CHECK_EQUAL(Written("Declare='A=\"a'\n"), "Declare='A=\"a\"'\n");
+            BOOST_CHECK_EQUAL(Written("Declare='A=\"'\n"), "Declare='A=\"\"'\n");
+            BOOST_CHECK_EQUAL(Written("Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n"), "Declare='A=\"a\"'\nDeclare=B=2\nDeclare='C=\"c\"'\n");
+            // what is left of `Declare='NAME="text"'` when a shell has taken the outer quotes away; the message says what to write there
+            Parsed stripped("Declare=NAME=\"text\"");
+            BOOST_CHECK(!stripped.Ok());
+            BOOST_REQUIRE(!stripped.Messages().empty());
+            BOOST_CHECK(stripped.Messages()[0].find("\"Declare='NAME=\\\"text\\\"'\"") != std::string::npos);
+            BOOST_CHECK(Parsed("Declare='NAME=\"text\"'").Ok()); // (which a shell passes on in this form)
+            for (size_t length : { 499, 500, 501, 1000, 5000 })
+            {
+                const std::string line = "Declare='Long=\"" + std::string(length, 'x') + "\"'\n";
+                BOOST_CHECK(Written(line) == line);
+            }
+        }
+
+        // Of a number with other text behind it, which draws a warning, no more than 64 characters are kept.
+        // The number is always whole, and never alone.
+        BOOST_AUTO_TEST_CASE( LongNumbers )
+        {
+            const std::string zeros(63, '0'), text(100, 'x');
+            const std::vector<std::pair<std::string, std::string>> cases = {
+                { "25cm", "25cm" }, { zeros + "25cm", "25 cm" }, { zeros + "25  cm", "25 cm" }, { zeros + "25", "25" }, { zeros + "1e5e6", "100000 e6" },
+                { zeros + "7cm", "7 cm" }, { "-0.5" + zeros + "cm", "-0.5 cm" }, { zeros + "25" + text, "25 " + text.substr(0, 61) },
+                { "25" + text, "25" + text.substr(0, 62) }, { text, text.substr(0, 64) } };
+            for (const auto& c : cases)
+                BOOST_CHECK_EQUAL(Written("Declare=Count=" + c.first + "\n"), "Declare=Count=" + c.second + "\n");
+        }
+
+        // A number has as many digits as it takes to read the same one again, and no more.
+        BOOST_AUTO_TEST_CASE( Numbers )
+        {
+            for (const std::string number : { "0", "0.1", "-0.3", "100", "2.54", "1e-05", "123456", "0.333333" })
+                BOOST_CHECK_EQUAL(Written("Clock=" + number + "\n"), "Clock=" + number + "\n");
+            BOOST_CHECK_EQUAL(Written("Final_Clock=6.2831853\n"), "Final_Clock=6.2831855\n"); // (settings are held in single precision)
+            for (const std::string number : { "6.2831853", "0.3333333333", "16777215", "3.14159265", "1234567", "0.0001234567", "1.00000012", "-987654.3" })
+            {
+                const std::string line = Written("Final_Clock=" + number + "\n");
+                Parsed first = Parsed::IniFile("Final_Clock=" + number + "\n"), second = Parsed::IniFile(line);
+                BOOST_CHECK_MESSAGE(first.Float(kPOVAttrib_FinalClock) == second.Float(kPOVAttrib_FinalClock), number << " is written as " << line);
+            }
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    //--------------------------------------------------------------------------
     // The list of settings and of where they were made.
     BOOST_AUTO_TEST_CASE( Records )
     {
@@ -442,6 +597,13 @@ BOOST_AUTO_TEST_SUITE( Options )
             ":0 Display=Off\n"
             ":0 Input_File_Name=\"scene.pov\"\n");
 
+        // a switch that makes two settings
+        records.clear();
+        BOOST_CHECK_EQUAL(options.ParseString("+THFS", &obj), kNoErr);
+        BOOST_REQUIRE_EQUAL(records.size(), 2u);
+        BOOST_CHECK_EQUAL(records[0].keyword + "=" + records[0].value, "Dither=On");
+        BOOST_CHECK_EQUAL(records[1].keyword + "=" + records[1].value, "Dither_Method=FS");
+
         // the settings themselves are the same with and without the list
         POVMS_Object a(obj), b(plain);
         for (POVMSType key : { kPOVAttrib_Width, kPOVAttrib_Height, kPOVAttrib_Quality })
@@ -449,6 +611,34 @@ BOOST_AUTO_TEST_SUITE( Options )
         POVMS_List paths;
         a.Get(kPOVAttrib_LibraryPath, paths);
         BOOST_CHECK_EQUAL(paths.GetListSize(), 2);
+    }
+
+    BOOST_AUTO_TEST_CASE( CharactersBeyondFFFF )
+    {
+        // File names are kept in 16-bit units, in which characters from U+10000 on take two. For `Create_Ini`, the names of streams and the library
+        // paths they are converted to UTF-8.
+        typedef pov_base::UCS2String::value_type Unit;
+        const Unit high = 0xD83D, low = 0xDE00;
+        struct { const char *name; std::vector<Unit> given; std::string expected; } table[] = {
+            { "ASCII",                          { 'a', 'b' }, "ab" },
+            { "accents and other scripts",      { 'a', 0xE9, 0x20AC, 0xFFFD }, "a\xC3\xA9\xE2\x82\xAC\xEF\xBF\xBD" },
+            { "half a pair, then a letter",     { high, 'a' }, "\xEF\xBF\xBD" "a" },
+            { "half a pair at the end",         { 'a', high }, "a\xEF\xBF\xBD" },
+            // these came out as other characters, or as bytes that are not UTF-8
+            { "an emoji, U+1F600",              { 'a', high, low, 'b' }, "a\xF0\x9F\x98\x80" "b" },
+            { "the first pair, U+10000",        { 0xD800, 0xDC00 }, "\xF0\x90\x80\x80" },
+            { "the last pair, U+10FFFF",        { 0xDBFF, 0xDFFF }, "\xF4\x8F\xBF\xBF" },
+            { "the last first half, alone",     { 0xDBFF, 'a' }, "\xEF\xBF\xBD" "a" },
+            { "a second half alone",            { low, 'a' }, "\xEF\xBF\xBD" "a" },
+        };
+        for (auto& row : table)
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                row.given.push_back(0);
+                std::string result;
+                ProcessOptions::ConvertUCS2ToUTF8(row.given.data(), result);
+                BOOST_CHECK_EQUAL(result, row.expected);
+            }
     }
 
     //--------------------------------------------------------------------------
@@ -487,6 +677,26 @@ BOOST_AUTO_TEST_SUITE( Options )
             Parsed q("No_Such_Option=1");
             BOOST_CHECK_EQUAL(q.Error(), kParseErr);
             BOOST_CHECK(!q.Messages().empty());
+        }
+
+        // Options of old versions that do nothing any more draw a message, here as in an INI file, and are no error.
+        BOOST_AUTO_TEST_CASE( ObsoleteOptions )
+        {
+            for (const std::string option : { "Buffer_Size=128", "Buffer_Output=on", "Create_Histogram=off" })
+            {
+                BOOST_TEST_CONTEXT( option )
+                {
+                    Parsed line((option + " +W320").c_str()), file = Parsed::IniFile(option + "\nWidth=320\n");
+                    BOOST_CHECK(line.Ok());
+                    BOOST_CHECK_EQUAL(line.Int(kPOVAttrib_Width), 320);
+                    BOOST_REQUIRE_EQUAL(line.Messages().size(), 1u);
+                    BOOST_CHECK(line.Messages()[0].find("is no longer used") != std::string::npos);
+                    BOOST_CHECK(file.Ok());
+                    BOOST_CHECK(file.Messages() == line.Messages());
+                    BOOST_CHECK_EQUAL(line.Kinds(), "W0");
+                    BOOST_CHECK_EQUAL(file.Kinds(), "W1");
+                }
+            }
         }
 
         BOOST_AUTO_TEST_CASE( QuotedValues )
@@ -823,6 +1033,28 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(noFinalNewline.Int(kPOVAttrib_Width), 320);
         }
 
+        BOOST_AUTO_TEST_CASE( Utf8Signature )
+        {
+            // changes.txt: "An INI file saved as UTF-8 with a signature (byte order mark), as many Windows editors write it, could not be read: its first
+            // line failed. The signature is now skipped."
+            const std::string signature = "\xEF\xBB\xBF";
+            for (const char *content : { "Width=320\nHeight=240\n", "; a comment\nWidth=320\nHeight=240\n", "+W320 +H240\n", "\r\nWidth=320\r\nHeight=240\r\n" })
+                BOOST_TEST_CONTEXT(content)
+                {
+                    Parsed p = Parsed::IniFile(signature + content);
+                    BOOST_CHECK(p.Ok());
+                    BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Width), 320);
+                    BOOST_CHECK_EQUAL(p.Int(kPOVAttrib_Height), 240);
+                }
+            BOOST_CHECK_EQUAL(Parsed::IniFile(signature + "[small]\nWidth=160\n[large]\nWidth=320\n", "test.ini[small]").Int(kPOVAttrib_Width), 160);
+            BOOST_CHECK(Parsed::IniFile(signature).Ok());
+
+            // it is one only at the start, and only if it is whole; and a file name may begin with the same byte
+            BOOST_CHECK(!Parsed::IniFile("Width=320\n" + signature + "Height=240\n").Ok());
+            BOOST_CHECK(!Parsed::IniFile("\xEF\xBBWidth=320\n").Ok());
+            BOOST_CHECK(Parsed::IniFile("\xEFx.pov\n").Has(kPOVAttrib_InputFile));
+        }
+
         BOOST_AUTO_TEST_CASE( Values )
         {
             BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=\"a b.pov\"\n").String(kPOVAttrib_InputFile), "a b.pov");
@@ -899,6 +1131,23 @@ BOOST_AUTO_TEST_SUITE( Options )
             BOOST_CHECK_EQUAL(Parsed::IniFile("../lib/\n").List(kPOVAttrib_LibraryPath), "../lib/");
             BOOST_CHECK_EQUAL(Parsed::IniFile("~/x.pov\n").String(kPOVAttrib_InputFile), "/home/me/x.pov");
             BOOST_CHECK_EQUAL(Parsed::IniFile("\"./x.pov\"\n").String(kPOVAttrib_InputFile), "./x.pov");
+
+            // such a word is no unknown option, unless nothing else can be made of it
+            const struct { const char *line; const char *kinds; const char *scene; } cases[] = {
+                { "scene.pov", "", "scene.pov" }, { "scene.pov +W99", "", "scene.pov" }, { "lib/", "", "" }, { "my scene.pov", "W3", "my scene.pov" },
+                { "Nonsense=5", "E3 E3", "" }, { "Nonsense = 5", "W3 E3 E3", "" }, { "scene=1.pov", "E3 E3", "" }, { "Nonsense", "E0 E3 E3", "" } };
+            for (const auto& c : cases)
+            {
+                BOOST_TEST_CONTEXT( c.line )
+                {
+                    Parsed file = Parsed::IniFile(std::string("Width=160\n\n") + c.line + "\nHeight=120\n");
+                    BOOST_CHECK_EQUAL(file.Kinds(), c.kinds);
+                    BOOST_CHECK_EQUAL(file.String(kPOVAttrib_InputFile), c.scene);
+                    BOOST_CHECK_EQUAL(file.Ok(), std::string(c.kinds).find('E') == std::string::npos);
+                    if (!file.Ok())
+                        BOOST_CHECK(file.Messages()[file.Messages().size() - 2].find("Unknown key '") == 0);
+                }
+            }
         }
 
         BOOST_AUTO_TEST_CASE( OutputMetadata )
@@ -946,6 +1195,50 @@ BOOST_AUTO_TEST_SUITE( Options )
             // with one, those lines and the named section apply
             BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[small]").Int(kPOVAttrib_Width), 200);
             BOOST_CHECK_EQUAL(Parsed::IniFile(content, "test.ini[LARGE]").Int(kPOVAttrib_Width), 300);
+            for (const char *spec : { "test.ini", "test.ini[small]", "test.ini[LARGE]" })
+                BOOST_CHECK(Parsed::IniFile(content, spec).Messages().empty());
+
+            // a name that no section has: only the lines before the first section apply, and a message says so
+            for (const char *spec : { "test.ini[smal]", "test.ini[]", "test.ini[small ]" })
+            {
+                BOOST_TEST_CONTEXT( "name: " << spec )
+                {
+                    Parsed missing = Parsed::IniFile(content, spec);
+                    BOOST_CHECK(missing.Ok());
+                    BOOST_CHECK_EQUAL(missing.Int(kPOVAttrib_Width), 100);
+                    BOOST_REQUIRE_EQUAL(missing.Messages().size(), 1u);
+                    BOOST_CHECK(missing.Messages()[0].find("There is no section '") == 0);
+                    BOOST_CHECK_EQUAL(missing.Kinds(), "W0");
+                }
+            }
+            BOOST_CHECK_EQUAL(Parsed::IniFile("Width=100\n", "test.ini[x]").Messages().size(), 1u);
+        }
+
+        // What the settings are used in spite of is a warning, all else is an error. Both name the line they are about.
+        BOOST_AUTO_TEST_CASE( WarningsAndErrors )
+        {
+            const struct { const char *line; const char *kinds; int width; } cases[] = {
+                { "Input_File_Name=my scene.pov", "W3", 320 },
+                { "Input_File_Name=my scene.pov  ; a comment", "W3", 320 },
+                { "Input_File_Name=my very long scene.pov", "W3", 320 },
+                { "Buffer_Size=128", "W3", 320 },
+                { "Buffer_Size=a b", "W3 W3", 320 },
+                { "Pre_Scene_Command=say \"it", "W3", 320 },
+                { "Pre_Scene_Return=x", "W0", 320 },
+                { "Input_File_Name=\"my scene.pov\"", "", 320 },
+                { "Quality=high", "E0 E3", 160 },
+                { "+ZZ5", "E3 E3", 160 } };
+            for (const auto& c : cases)
+                for (const std::string end : { "\n", "\r\n" })
+                {
+                    BOOST_TEST_CONTEXT( c.line << (end.size() > 1 ? " (CR LF)" : "") )
+                    {
+                        Parsed file = Parsed::IniFile("Width=160" + end + end + c.line + end + "Width=320" + end);
+                        BOOST_CHECK_EQUAL(file.Kinds(), c.kinds);
+                        BOOST_CHECK_EQUAL(file.Int(kPOVAttrib_Width), c.width);
+                        BOOST_CHECK_EQUAL(file.Ok(), c.width == 320);
+                    }
+                }
         }
 
         // The name of a settings file is taken as it is, and names no section.

@@ -60,7 +60,7 @@ namespace pov
 using std::list;
 using std::shared_ptr;
 
-TaskQueue::TaskQueue() : failed(kNoError), closed(false)
+TaskQueue::TaskQueue() : failed(kNoError), closed(false), paused(false)
 {
 }
 
@@ -106,6 +106,7 @@ void TaskQueue::Pause()
 {
     std::lock_guard<std::recursive_mutex> lock(queueMutex);
 
+    paused = true;
     for(list<TaskEntry>::iterator i(activeTasks.begin()); i != activeTasks.end(); i++)
         i->GetTask()->Pause();
 }
@@ -114,6 +115,7 @@ void TaskQueue::Resume()
 {
     std::lock_guard<std::recursive_mutex> lock(queueMutex);
 
+    paused = false;
     for(list<TaskEntry>::iterator i(activeTasks.begin()); i != activeTasks.end(); i++)
         i->GetTask()->Resume();
 }
@@ -122,12 +124,7 @@ bool TaskQueue::IsPaused()
 {
     std::lock_guard<std::recursive_mutex> lock(queueMutex);
 
-    bool paused = false;
-
-    for(list<TaskEntry>::iterator i(activeTasks.begin()); i != activeTasks.end(); i++)
-        paused = paused || i->GetTask()->IsPaused();
-
-    return paused;
+    return paused && (IsDone() == false);
 }
 
 bool TaskQueue::IsRunning()
@@ -179,9 +176,7 @@ ThreadData *TaskQueue::AppendTask(Task *task)
     // them are already running, and a failure in between must not be forgotten: the queue would go on
     // with what is appended later and report the job as done.
 
-    queuedTasks.push(TaskEntry(shared_ptr<Task>(task)));
-
-    Notify();
+    Append(TaskEntry(shared_ptr<Task>(task)));
 
     return task->GetDataPtr();
 }
@@ -190,25 +185,31 @@ void TaskQueue::AppendSync()
 {
     std::lock_guard<std::recursive_mutex> lock(queueMutex);
 
-    queuedTasks.push(TaskEntry::kSync);
-
-    Notify();
+    Append(TaskEntry::kSync);
 }
 
 void TaskQueue::AppendMessage(POVMS_Message& msg)
 {
     std::lock_guard<std::recursive_mutex> lock(queueMutex);
 
-    queuedTasks.push(TaskEntry(msg));
-
-    Notify();
+    Append(TaskEntry(msg));
 }
 
 void TaskQueue::AppendFunction(const boost::function1<void, TaskQueue&>& fn)
 {
     std::lock_guard<std::recursive_mutex> lock(queueMutex);
 
-    queuedTasks.push(TaskEntry(fn));
+    Append(TaskEntry(fn));
+}
+
+void TaskQueue::Append(const TaskEntry& entry)
+{
+    // A pause is over once nothing is left to do, because everything has been done or was dropped: what
+    // is queued then is a new job, which nobody has paused, and which nobody would resume.
+    if(IsDone() == true)
+        paused = false;
+
+    queuedTasks.push(entry);
 
     Notify();
 }
@@ -240,6 +241,10 @@ bool TaskQueue::Process()
 
     if(queuedTasks.empty() == false)
     {
+        // as for a sync that has to wait, the caller has to try again later
+        if(paused == true)
+            return false;
+
         switch(queuedTasks.front().GetEntryType())
         {
             case TaskEntry::kTask:
@@ -252,10 +257,10 @@ bool TaskQueue::Process()
                 catch(std::exception&)
                 {
                     // the thread of the task could not be started (no memory, or no more threads), so the
-                    // task will never run; fail the whole queue, as for a task that ran out of memory, rather
+                    // task will never run; fail the whole queue, as for a task that has failed, rather
                     // than let the exception end the program from a control thread that has no handler
                     activeTasks.pop_back();
-                    failed = kOutOfMemoryErr;
+                    failed = kCannotStartThreadErr;
                     Stop();
                     return false;
                 }

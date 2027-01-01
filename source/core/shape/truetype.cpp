@@ -240,7 +240,8 @@ struct GlyphHeader final
     SHORT yMin;
     SHORT xMax;
     SHORT yMax;
-    GlyphHeader() : numContours(0), xMin(0), yMin(0), xMax(0), yMax(0) {}
+    SHORT leftEdge;     ///< xMin as the font gives it, which goes with the left side bearing; the others are corrected to hold all points
+    GlyphHeader() : numContours(0), xMin(0), yMin(0), xMax(0), yMax(0), leftEdge(0) {}
 };
 
 struct GlyphOutline final
@@ -553,7 +554,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
         if (i == 0) /* Ignore spacing on the left for the first character only */
         {
             /* Shift the glyph to start at the origin */
-            total_offset[X] = -ttf->glyph->header.xMin * funit_size;
+            total_offset[X] = -ttf->glyph->header.leftEdge * funit_size;
 
             Compute_Translation_Transform(&Trans, total_offset);
 
@@ -578,7 +579,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
             for (j = 0; j < ffile->info->kerning_tables.nTables; j++)
             {
                 table = ffile->info->kerning_tables.tables;
-                coverage = table->coverage;
+                coverage = table[j].coverage;
 
                 /*
                  * Don't use vertical kerning until such a time when we support
@@ -588,16 +589,13 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                     continue;
 
                 /*
-                 * If we were keen, we could do a binary search for this
-                 * character combination, since the pairs are sorted in
-                 * order as if the left and right index values were a 32 bit
-                 * unsigned int (mostly - at least they are sorted on the
-                 * left glyph).  Something to do when everything else works...
+                 * NB: The pairs should be sorted by their glyphs, but in some
+                 * fonts they are not, so we have to look at all of them.
                  */
                 for (k = 0; k < table[j].nPairs; k++)
                 {
                     if (table[j].kern_pairs[k].left == last_index &&
-                        table[j].kern_pairs[k].right == ttf->glyph->myMetrics)
+                        table[j].kern_pairs[k].right == glyph_index)
                     {
 #ifdef TTF_DEBUG2
                         Debug_Info("Found a kerning for <%d, %d> = %d\n",
@@ -650,11 +648,6 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                         }
                         break;
                     }
-                    /* Abort now if we have passed all potential matches */
-                    else if (table[j].kern_pairs[k].left > last_index)
-                    {
-                        break;
-                    }
                 }
             }
             kern_value_x = (kern_value_x > kern_value_min_x ?
@@ -671,7 +664,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
              */
             local_offset[X] = total_offset[X] +
                               (DBL)(ffile->info->hmtx_table[ttf->glyph->glyph_index].lsb -
-                                    ttf->glyph->header.xMin + kern_value_x) * funit_size;
+                                    ttf->glyph->header.leftEdge + kern_value_x) * funit_size;
             local_offset[Y] = total_offset[Y] + (DBL)kern_value_y * funit_size;
             // The Z part of the offset steps each character back ("any extra translation between each character").
             local_offset[Z] = total_offset[Z];
@@ -1953,6 +1946,7 @@ std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, GlyphInde
         ttglyph->header.yMin = READFWORD(*ffile->file);   /* unreliable in */
         ttglyph->header.xMax = READFWORD(*ffile->file);   /* some fonts.   */
         ttglyph->header.yMax = READFWORD(*ffile->file);
+        ttglyph->header.leftEdge = ttglyph->header.xMin;
     }
 
 #ifdef TTF_DEBUG
@@ -3183,12 +3177,12 @@ void TrueType::Compute_BBox()
 
 #ifdef TTF_DEBUG
     Debug_Info("Bounds: <%g,%g,%g> -> <%g,%g,%g>\n",
-               ttf->BBox.lowerLeft[0],
-               ttf->BBox.lowerLeft[1],
-               ttf->BBox.lowerLeft[2],
-               ttf->BBox.size[0],
-               ttf->BBox.size[1],
-               ttf->BBox.size[2]);
+               ttf->BBox.pmin[0],
+               ttf->BBox.pmin[1],
+               ttf->BBox.pmin[2],
+               ttf->BBox.pmax[0],
+               ttf->BBox.pmax[1],
+               ttf->BBox.pmax[2]);
 #endif
 
     /* Apply the transformation to the bounding box */

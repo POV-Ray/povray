@@ -83,14 +83,14 @@ SymbolTable::SymbolTable(const SymbolTable& obj) : Holdable()
 {
     for (int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
-        SYM_ENTRY* oldEntry = obj.mapHashTable[i];
+        // The order has to stay: if a name is there twice, the first one is the one that counts.
         mapHashTable[i] = nullptr;
-        while (oldEntry)
+        SYM_ENTRY** end = &(mapHashTable[i]);
+        for (const SYM_ENTRY* oldEntry = obj.mapHashTable[i]; oldEntry != nullptr; oldEntry = oldEntry->next)
         {
-            SYM_ENTRY* newEntry = Copy_Entry(oldEntry);
-            newEntry->next = mapHashTable[i];
-            mapHashTable[i] = newEntry;
-            oldEntry = oldEntry->next;
+            *end = Copy_Entry(oldEntry);
+            (*end)->next = nullptr;
+            end = &((*end)->next);
         }
     }
 }
@@ -225,7 +225,7 @@ void* SymbolTable::Copy_Identifier(void* Data, int Type)
             New = CopyConstructData<Media>(Data);
             break;
         case INTERIOR_ID_TOKEN:
-            New = CopyConstructData<Interior>(Data);
+            New = reinterpret_cast<void*>(new InteriorPtr(new Interior(**reinterpret_cast<InteriorPtr*>(Data))));
             break;
         case MATERIAL_ID_TOKEN:
             New = reinterpret_cast<void*>(Copy_Material(reinterpret_cast<MATERIAL *>(Data)));
