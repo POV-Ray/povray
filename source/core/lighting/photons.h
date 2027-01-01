@@ -355,9 +355,10 @@ class ShootingDirection
         DBL reach;                     ///< Distance from the light at which the photons are to have their separation.
         DBL rad;                       /* radius of bounding sphere */
 
+        /// @param threadData         for a ray from the light to the center of the target
         /// @param finiteSceneBounds  if given and the target is infinite (an unclipped plane, say), the bounding sphere
         ///                           is taken from the part of the target's box within these bounds
-        void compute(const BoundingBox* finiteSceneBounds = nullptr);
+        void compute(TraceThreadData* threadData, const BoundingBox* finiteSceneBounds = nullptr);
         void recomputeForAreaLight(Ray& ray, int area_x, int area_y);
     };
 
@@ -387,7 +388,7 @@ class LightTargetCombo
         bool haveFiniteSceneBounds;
 
         int computeMergedFlags();
-        void computeAnglesAndDeltas(shared_ptr<SceneData> sceneData);
+        void computeAnglesAndDeltas(shared_ptr<SceneData> sceneData, TraceThreadData* threadData);
 };
 
 

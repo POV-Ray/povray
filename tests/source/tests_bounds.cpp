@@ -880,7 +880,7 @@ BOOST_AUTO_TEST_SUITE( Bounds )
 
                     BOOST_CHECK_EQUAL(IsInfinitePhotonTarget(*target), radius == 0.0);
                     LightTargetCombo combo(&light, target);
-                    combo.computeAnglesAndDeltas(world.scene);
+                    combo.computeAnglesAndDeltas(world.scene, world.thread.get());
                     const double reach = parallel ? combo.maxtheta : std::sin(combo.maxtheta) * combo.shootingDirection.dist;
                     if (radius > 0.0)
                         BOOST_CHECK_CLOSE_FRACTION(reach, radius * std::sqrt(3.0), 1e-5);
@@ -931,16 +931,92 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                 light.Parallel = false;
 
                 LightTargetCombo combo(&light, target);
-                combo.computeAnglesAndDeltas(world.scene);
+                combo.computeAnglesAndDeltas(world.scene, world.thread.get());
                 BOOST_CHECK_CLOSE_FRACTION(combo.photonSpread, 0.01 / row.reach, 1.0e-5);
                 BOOST_CHECK_CLOSE_FRACTION(combo.dtheta, std::atan(0.01 / row.reach), 1.0e-5);
 
                 // Three directions at right angles, whatever the place of the light.
                 ShootingDirection direction(&light, target);
-                direction.compute();
+                direction.compute(world.thread.get());
                 BOOST_CHECK_CLOSE_FRACTION(direction.toctr.length(), 1.0, 1.0e-9);
                 BOOST_CHECK_CLOSE_FRACTION(direction.left.length(), 1.0, 1.0e-9);
                 BOOST_CHECK_SMALL(dot(direction.toctr, direction.left), 1.0e-9);
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( PhotonTargetThatFillsAPartOfItsBox )
+    {
+        // How far away the surface of a target counts as, by the separation that the photons of a light get. If that is too far for a surface
+        // without an end, the photon pass has no end either.
+        const Vector3d o(0.0, 0.0, 0.0), tilted(1.0, 2.0, 3.0);
+        const auto polynomial = []() { return MakeFloor(true); };
+        const auto plane = [&](double distance) { return [=]() { return MakePlane(Vector3d(0.0, 1.0, 0.0), distance); }; };
+        const auto tiltedPlane = [&](double size) { return [=]()
+        {
+            ObjectPtr object = MakePlane(tilted, 0.0);
+            if (size > 0.0)
+            {
+                object->Clip.push_back(MakeSphere(o, size));
+                object->Compute_BBox();
+            }
+            return object;
+        }; };
+        const auto mirror = [&]()
+        {
+            Disc *disc = new Disc();
+            disc->center = o;
+            disc->normal = tilted.normalized();
+            disc->iradius2 = 0.0;
+            disc->oradius2 = 100.0;
+            disc->Compute_Disc();
+            return disc;
+        };
+        const auto hollowBall = [&]() { return MakeCSG(new CSGIntersection(false), { MakeSphere(o, 1.0), MakeSphere(o, 0.5, true) }); };
+        const auto sixBalls = []()
+        {
+            std::vector<ObjectPtr> balls;
+            for (int i = X; i <= Z; i++)
+                for (double place : { -5.0, 5.0 })
+                {
+                    Vector3d center(0.0, 0.0, 0.0);
+                    center[i] = place;
+                    balls.push_back(MakeSphere(center, 1.0));
+                }
+            return MakeCSG(new CSGUnion(), balls);
+        };
+        struct Row { const char *name; std::function<ObjectPtr()> target; Vector3d light; double reach; };
+        const Row rows[] = {
+            // without an end: the distance to the origin, as in v3.7
+            { "floor, light above",                         plane(0.0),          Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "floor as a polynomial",                      polynomial,          Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "tilted plane",                               tiltedPlane(0.0),    Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "floor, light far away",                      plane(0.0),          Vector3d(300.0, 400.0, 0.0), 500.0 },
+            { "floor at y = -1, light above the origin",    plane(-1.0),         Vector3d(0.0, 0.25, 0.0),    0.25 },
+            { "floor at y = -1, light in the origin",       plane(-1.0),         o,                           1.0 },
+            // cut to size: the surface itself
+            { "tilted plane, size 100",                     tiltedPlane(100.0),  Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "tilted plane, size 100000",                  tiltedPlane(1.0e5),  Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "tilted mirror",                              mirror,              Vector3d(0.0, 1.0, 0.0),     1.0 },
+            { "hollow ball, light near the center",         hollowBall,          Vector3d(0.0, 0.0, 0.01),    0.51 },
+            { "hollow ball, light in the center",           hollowBall,          o,                           0.5 },
+            // the ray passes through between them, so the nearest side of the box counts
+            { "six balls around the light",                 sixBalls,            Vector3d(0.1, 0.1, 0.1),     5.9 },
+        };
+        for (const Row& row : rows)
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                World world;
+                world.scene->photonSettings.surfaceSeparation = 0.01;
+                const ObjectPtr target = AddObject(*world.scene, row.target());
+                target->Ph_Density = 1.0;
+                Shape owner(new LightSource());
+                LightSource& light = dynamic_cast<LightSource&>(*owner);
+                light.Center = row.light;
+                light.Parallel = false;
+
+                LightTargetCombo combo(&light, target);
+                combo.computeAnglesAndDeltas(world.scene, world.thread.get());
+                BOOST_CHECK_CLOSE_FRACTION(0.01 / combo.photonSpread, row.reach, 1.0e-5);
             }
     }
 

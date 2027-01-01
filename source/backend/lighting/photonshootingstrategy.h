@@ -56,6 +56,7 @@ using namespace pov_base;
 
 class PhotonShootingUnit;
 class SceneData;
+class TraceThreadData;
 
 class PhotonShootingStrategy
 {
@@ -65,7 +66,7 @@ class PhotonShootingStrategy
 
         vector<PhotonShootingUnit*> units;
 
-        void createUnitsForCombo(ObjectPtr obj, LightSource* light, shared_ptr<SceneData> sceneData);
+        void createUnitsForCombo(ObjectPtr obj, LightSource* light, shared_ptr<SceneData> sceneData, TraceThreadData* threadData);
         void start();
         PhotonShootingUnit* getNextUnit();
 
