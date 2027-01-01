@@ -1501,6 +1501,13 @@ Miscellaneous:
     that no option accepts (e.g. `+B5`) is reported as an error again instead
     of being ignored.
 
+  - `Subset_Start_Frame` and `Subset_End_Frame` (`+SF`, `+EF`) with a fraction
+    now count from the first frame of the animation, as in v3.6. The number of
+    that frame was left out: `+KFI100 +KFF199 +SF0.5 +EF0.55` rendered frame
+    100 alone, and now renders frames 150 to 154. In an animation that begins
+    with frame 1, a fraction usually means the next frame now, such as 51
+    instead of 50 for 0.5. Frame numbers work as before.
+
   - An RGB TIFF input file with ordinary (unassociated) alpha was shown too
     dark wherever it was partly transparent (the colour was multiplied by
     alpha twice). Such files are read as in v3.7 again. Greyscale TIFF files

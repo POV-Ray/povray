@@ -59,6 +59,7 @@
 #include "base/pov_err.h"
 #include "base/stringutilities.h"
 #include "base/textstream.h"
+#include "frontend/animationprocessing.h"
 #include "frontend/processrenderoptions.h"
 #include "povms/povmscpp.h"
 #include "povms/povmsid.h"
@@ -213,6 +214,8 @@ class Parsed
         }
 
         const std::vector<std::string>& Opened() const { return options.opened; }
+
+        POVMS_Object& Result() { return *result; }
 
         bool Has(POVMSType key) { return result->Exist(key); }
         std::string String(POVMSType key) { return pov_tests::Narrow(result->TryGetUCS2String(key, "")); }
@@ -1277,6 +1280,58 @@ BOOST_AUTO_TEST_SUITE( Options )
             // a path value starting with `/` is a path everywhere
             BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=/k/x.pov\n").String(kPOVAttrib_InputFile), "/k/x.pov");
             BOOST_CHECK_EQUAL(Parsed::IniFile("Input_File_Name=/k/My Scenes/x.pov\n").String(kPOVAttrib_InputFile), "/k/My Scenes/x.pov");
+        }
+
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Animations )
+
+        BOOST_AUTO_TEST_CASE( SubsetsOfFrames )
+        {
+            // The manual, 3.2.1.3: a value from 0.0 to 1.0 "is interpreted as a fraction of the whole animation. For example,
+            // Subset_Start_Frame=0.333 and Subset_End_Frame=0.667 would render the middle 1/3rd of a sequence".
+            const struct { const char *options; int first, last; double clock; } rows[] = {
+                // the numbers that v3.6 works out
+                { "+KFI100 +KFF199 +SF0.5 +EF0.55",     150, 154, 50 / 99.0 },
+                { "+KFI100 +KFF199 +SF0.5",             150, 199, 50 / 99.0 },
+                { "+KFI100 +KFF199 +EF0.5",             100, 150, 0.0 },
+                { "+KFI1 +KFF100 +SF0.333 +EF0.667",    34,  67,  33 / 99.0 },
+                { "+KFI1 +KFF100 +SF0.5 +EF0.5",        51,  51,  50 / 99.0 },
+                { "+KFI0 +KFF99 +SF0.5 +EF0.75",        50,  74,  50 / 99.0 },
+                { "+KFI1 +KFF10 +SF0.01 +EF0.99",       1,   10,  0.0 },
+                { "+KFI7 +KFF7 +SF0.5 +EF0.6",          7,   7,   0.0 },
+                // a cyclic animation has as many frames, but its clock ends one later
+                { "+KFI1 +KFF100 +KC +SF0.5",           51,  100, 0.5 },
+                { "+KFI1 +KFF100 +KC +SF0.999 +EF0.999", 100, 100, 0.99 },
+                { "+KFI101 +KFF200 +KC +EF0.999",       101, 200, 0.0 },
+                // frame numbers
+                { "+KFI1 +KFF100 +SF30 +EF40",          30,  40,  29 / 99.0 },
+                { "+KFI100 +KFF199 +SF150 +EF154",      150, 154, 50 / 99.0 },
+                { "+KFI1 +KFF100 +EF300",               1,   100, 0.0 },
+                { "+KFI1 +KFF100 +KC +EF300",           1,   100, 0.0 },
+                { "+KFI0 +KFF9 +SF0 +EF0",              0,   0,   0.0 },
+                { "+KFI5 +KFF9 +SF0 +EF1",              5,   5,   0.0 },
+                // the whole of it
+                { "+KFI100 +KFF199",                    100, 199, 0.0 },
+                { "+KFI1 +KFF100 +KC",                  1,   100, 0.0 },
+            };
+            for (const auto& row : rows)
+                BOOST_TEST_CONTEXT(row.options)
+                {
+                    Parsed options(row.options);
+                    BOOST_REQUIRE(options.Ok());
+                    AnimationProcessing animation(options.Result());
+                    BOOST_CHECK_EQUAL(animation.GetSubsetStartFrame(), row.first);
+                    BOOST_CHECK_EQUAL(animation.GetSubsetEndFrame(), row.last);
+                    BOOST_CHECK_EQUAL(animation.GetNominalFrameNumber(), row.first);
+                    BOOST_CHECK_SMALL(animation.GetClockValue() - row.clock, 1e-6);
+                    int frames = 1;
+                    for (; animation.MoreFrames() && (frames < 1000); frames++)
+                        animation.ComputeNextFrame();
+                    BOOST_CHECK_EQUAL(animation.GetNominalFrameNumber(), row.last);
+                    BOOST_CHECK_EQUAL(frames, row.last - row.first + 1);
+                    BOOST_CHECK_EQUAL(animation.GetTotalFramesToRender(), frames);
+                }
         }
 
     BOOST_AUTO_TEST_SUITE_END()
