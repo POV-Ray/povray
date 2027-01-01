@@ -1655,6 +1655,11 @@ Miscellaneous:
   - A `sphere_sweep` no longer reports points inside a short, thick segment as
     outside, which made holes appear in CSG cuts through such sweeps.
 
+  - A `sphere_sweep` with a `b_spline` or `cubic_spline` of only four spheres
+    could crash POV-Ray if its curve runs to and fro, in v3.7 as well. Parts
+    of a very long sweep are no longer missing if it is seen along its length,
+    for example a chain with more than 30 thin places.
+
   - A mesh clipped by another mesh no longer loses its triangles.
 
   - A mesh without `inside_vector` no longer vanishes, in part or altogether,
