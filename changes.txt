@@ -961,6 +961,14 @@ Miscellaneous:
   - Targa pictures whose rows are stored from right to left are no longer
     mirrored.
 
+  - Targa output with `+UA` has its alpha channel. In the alpha versions of
+    v3.7.1 and v3.8 it was left out, and pictures without `+UA` had one. This
+    has been right since v3.8.0-beta.1, but was not in this list.
+
+  - POV-Ray can be built with version 3 of the OpenEXR library (#423). This
+    came with v3.8.0-beta.1, too, and was not in this list. Contributed by Ton
+    van den Broek.
+
   - GIF pictures whose colour table is marked as sorted can now be read.
 
   - A `material_map` with `interpolate 3` or `4` no longer shows specks of the
