@@ -482,8 +482,8 @@ void TraceTask::SimpleSamplingM0P()
             squares[size].positions.clear();
             squares[size].colors.clear();
         }
-        squares[previewSize].positions.reserve(px * py);
-        squares[previewSize].colors.reserve(px * py);
+        squares[previewSize].positions.reserve(size_t(px) * py);
+        squares[previewSize].colors.reserve(size_t(px) * py);
 
         for(DBL y = DBL(rect.top); y <= DBL(rect.bottom); y += stepsize)
         {
