@@ -173,7 +173,7 @@ void PhotonSortingTask::sortPhotonMap()
     {
     //povwin::WIN32_DEBUG_FILE_OUTPUT("\n\nsurfacePhotonMap.buildTree about to be called\n");
 
-        GetSceneData()->surfacePhotonMap.buildTree();
+        GetSceneData()->surfacePhotonMap.buildTree(cooperate);
         GetSceneData()->surfacePhotonMap.setGatherOptions(GetSceneData()->photonSettings,false);
 //      povwin::WIN32_DEBUG_FILE_OUTPUT("gatherNumSteps: %d\n",GetSceneData()->surfacePhotonMap.gatherNumSteps);
 //      povwin::WIN32_DEBUG_FILE_OUTPUT("gatherRadStep: %lf\n",GetSceneData()->surfacePhotonMap.gatherRadStep);
@@ -187,7 +187,7 @@ void PhotonSortingTask::sortPhotonMap()
     /* ----------- global photons ------------- */
     if (globalPhotonMap.numPhotons>0)
     {
-        globalPhotonMap.buildTree();
+        globalPhotonMap.buildTree(cooperate);
         globalPhotonMap.setGatherOptions(false);
     }
 #endif
@@ -195,7 +195,7 @@ void PhotonSortingTask::sortPhotonMap()
     /* ----------- media photons ------------- */
     if (GetSceneData()->mediaPhotonMap.numPhotons>0)
     {
-        GetSceneData()->mediaPhotonMap.buildTree();
+        GetSceneData()->mediaPhotonMap.buildTree(cooperate);
         GetSceneData()->mediaPhotonMap.setGatherOptions(GetSceneData()->photonSettings,true);
     }
 

@@ -477,22 +477,27 @@ void vfeRenderMessageHandler::Progress(Console *Con, POVMS_Object& Obj, bool ver
     case kPOVObjectClass_RenderProgress:
     {
       int pc (Obj.GetInt (kPOVAttrib_Pixels)) ;
-      int cc (Obj.GetInt (kPOVAttrib_PixelsCompleted)) ;
 
       if (m_Session->GetRealTimeRaytracing() == false)
       {
+        int cc (Obj.GetInt (kPOVAttrib_PixelsCompleted)) ;
+        // what a continued render has found in its state file is done, but it has not been rendered by this
+        // session, whose speed is worked out from the pixels that it has rendered.
+        int done = cc + Obj.TryGetInt (kPOVAttrib_PixelsRestored, 0) ;
         m_Session->SetPixelsRendered(cc, pc);
-        int percent = pc > 0 ? (int) ((cc * 100.0) / pc) : 0 ;
+        int percent = pc > 0 ? (int) ((done * 100.0) / pc) : 0 ;
         m_Session->SetPercentComplete (percent);
         if (verbose == true || m_Session->m_OptimizeForConsoleOutput == false)
-          m_Session->AppendStatusMessage (format ("Rendered %u of %u pixels (%d%%)") % cc % pc % percent, 250) ;
+          m_Session->AppendStatusMessage (format ("Rendered %u of %u pixels (%d%%)") % done % pc % percent, 250) ;
       }
       else
       {
-        m_Session->SetPixelsRendered(cc % pc, pc);
+        // the pixels of all frames so far
+        POVMSLong cc (Obj.GetLong (kPOVAttrib_PixelsCompleted)) ;
+        m_Session->SetPixelsRendered(int(cc % pc), pc);
         float elapsed = m_Session->GetElapsedTime() / 1000.0f;
-        float frames = (float) cc / pc;
-        float fps = frames / elapsed;
+        double frames = double(cc) / pc;
+        double fps = frames / elapsed;
         if (verbose == true || m_Session->m_OptimizeForConsoleOutput == false)
           m_Session->AppendStatusMessage (format ("Rendered %g frames over %g seconds (%g FPS)") % frames % elapsed % fps, 250) ;
       }
@@ -626,6 +631,31 @@ void vfeProcessRenderOptions::WriteError(const char *format, ...)
   m_Session->SetFailed();
 }
 
+// The settings are used in spite of what these two report, so the session has not failed.
+void vfeProcessRenderOptions::ParseWarning(const char *format, ...)
+{
+  char str[1024];
+  va_list marker;
+
+  va_start(marker, format);
+  std::vsnprintf(str, sizeof(str), format, marker);
+  va_end(marker);
+
+  m_Session->AppendWarningMessage (str);
+}
+
+void vfeProcessRenderOptions::ParseWarningAt(ITextStream *file, const char *format, ...)
+{
+  char str[1024];
+  va_list marker;
+
+  va_start(marker, format);
+  std::vsnprintf(str, sizeof(str), format, marker);
+  va_end(marker);
+
+  m_Session->AppendWarningMessage (str, file->name(), file->line(), 0);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 //
 // class VirtualFrontEnd
@@ -713,7 +743,8 @@ bool VirtualFrontEnd::Start(POVMS_Object& opts)
 
   POVMS_Object input_file_name(kPOVMSType_WildCard);
   input_file_name.SetString(kPOVAttrib_Identifier, "input_file_name");
-  input_file_name.SetString(kPOVAttrib_Value, UCS2toASCIIString(ip.GetFile()).c_str());
+  // as text (UCS2), not bytes: the parser takes it as it is, not as a string literal in the scene's character set
+  input_file_name.SetUCS2String(kPOVAttrib_Value, ProcessOptions::FileNameToText(ip.GetFile()).c_str());
   declares.Append(input_file_name);
 
   int initialFrame = opts.TryGetInt (kPOVAttrib_InitialFrame, 0) ;
@@ -1320,6 +1351,7 @@ State VirtualFrontEnd::Process()
             else
               if (m_Session->OutputToFileSet())
                 m_Session->AdviseOutputFilename (imageProcessing->WriteImage(options));
+            renderFrontend.DiscardStateFile(viewId);
           }
           catch (pov_base::Exception& e)
           {

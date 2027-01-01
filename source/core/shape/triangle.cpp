@@ -1359,6 +1359,12 @@ DBL SmoothTriangle::Calculate_Smooth_T(const Vector3d& IPoint, const Vector3d& P
     dm2=a*h-g*b;
     dm3=d*h-g*e;
 
+    // In a long and narrow triangle, all three can be below that although nothing is wrong with it. Then the largest of
+    // them is used, as long as it is well above the rounding errors.
+    DBL dmMax = max3(dm1*dm1, dm2*dm2, dm3*dm3);
+    if(!(dmMax > dmTol))
+        dmTol = max(0.5 * dmMax, EPSILON * dmTol);
+
     if(!(dm1*dm1 > dmTol))
     {
         if(!(dm2*dm2 > dmTol))

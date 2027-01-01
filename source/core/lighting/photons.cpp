@@ -1473,7 +1473,7 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     // use the part of the target's box within them.
     // (The corners are stored values, already rounded outwards, so taking the larger minimum and the smaller maximum
     // needs no further rounding.)
-    if ((finiteSceneBounds != nullptr) && Test_Flag(target, INFINITE_FLAG))
+    if ((finiteSceneBounds != nullptr) && IsInfinitePhotonTarget(*target))
     {
         for (int i = 0; i < 3; i ++)
         {
@@ -1492,6 +1492,12 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     // find direction from object to bounding sphere
     toctr = ctr - light->Center;
     dist = toctr.length();
+
+    // The surface of the target is about as far away as its center. Only a light inside can be nearer to the center than to
+    // any side of the box, and in the center itself there would be no separation to speak of.
+    reach = max(dist, min3(v[X] - fabs(toctr[X]), v[Y] - fabs(toctr[Y]), v[Z] - fabs(toctr[Z])));
+    if (reach < EPSILON)
+        reach = rad; // in the center of a flat target
 
     toctr.normalize(); // TODO - toctr /= dist  should do the job
     if ( fabs(fabs(toctr[Z])- 1.) < .1 )
@@ -1522,6 +1528,14 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     else
     {
         left = cross(toctr, up).normalized();
+
+        if (fabs(dist)<EPSILON)
+        {
+            // no direction is better than another
+            up    = Vector3d(1.0, 0.0, 0.0);
+            left  = Vector3d(0.0, 1.0, 0.0);
+            toctr = Vector3d(0.0, 0.0, 1.0);
+        }
     }
 
 
@@ -1680,16 +1694,29 @@ void PhotonMap::quickSortRec(int left, int right, int d)
     'right' is the index of the last photon
     'd' is the dimension to sort on (X, Y, or Z)
     'mid' is the index where the median will end up
+    'cooperate' is called again and again; what it throws ends the sorting
 
   Postconditions:
     the photon at the midpoint (mid) is the median of the photons
     when sorted on dimension d.
 ******************************************************************************/
-void PhotonMap::halfSortRec(int left, int right, int d, int mid)
+void PhotonMap::halfSortRec(int left, int right, int d, int mid, Trace::CooperateFunctor& cooperate)
 {
     int j,k;
     if(left<right)
     {
+        // give a pause or a stop a chance, but not too often
+        if(right-left > 1000)
+            cooperate();
+
+        if(right-left == 1)
+        {
+            // what follows needs three photons, and would leave two in the wrong order
+            if (GetPhoton(left).Loc[d] > GetPhoton(right).Loc[d])
+                swapPhotons(left,right);
+            return;
+        }
+
         swapPhotons(((left+right)>>1), left+1);
         if (GetPhoton(left+1).Loc[d] > GetPhoton(right).Loc[d])
             swapPhotons(left+1,right);
@@ -1716,11 +1743,11 @@ void PhotonMap::halfSortRec(int left, int right, int d, int mid)
         // now in the correct position
         if(k-left > 0 && (mid>=left) && (mid<k))
         {
-            halfSortRec(left,k-1,d,mid);
+            halfSortRec(left,k-1,d,mid,cooperate);
         }
         else if(right-k > 0 && (mid>k) && (mid<=right))
         {
-            halfSortRec(k+1,right,d,mid);
+            halfSortRec(k+1,right,d,mid,cooperate);
         }
     }
 }
@@ -1744,13 +1771,12 @@ void PhotonMap::halfSortRec(int left, int right, int d, int mid)
   Postconditions:
     photons from 'start' to 'end' in the map are in a valid kd-tree format
 ******************************************************************************/
-void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
+void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/, Trace::CooperateFunctor& cooperate)
 {
     int i,j;             // counters
     PhotonVector3d min,max; // min/max vectors for finding range
     int DimToUse;        // which dimension has the greatest range
     int mid;             // index of median (middle)
-    int len;             // length of the array we're sorting
 
     if (end==start)
     {
@@ -1789,25 +1815,15 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
     mid = (end+start)>>1;
 
     // use half of a quicksort to find the median
-    len = end-start;
-    if (len>=2)
-    {
-        // only display status every so often
-        if(len > 1000)
-        {
-//          Send_ProgressUpdate(PROGRESS_SORTING_PHOTONS);
-        }
-
-        halfSortRec(start, end, DimToUse, mid);
-        //don't do this - but why? quickSortRec(start, end, DimToUse);
-    }
+    halfSortRec(start, end, DimToUse, mid, cooperate);
+    //don't do this - but why? quickSortRec(start, end, DimToUse);
 
     // set DimToUse for the midpoint
     GetPhoton(mid).info = DimToUse;
 
     // now recurse to continue building the kd-tree
-    sortAndSubdivide(start, mid - 1, DimToUse);
-    sortAndSubdivide(mid + 1, end, DimToUse);
+    sortAndSubdivide(start, mid - 1, DimToUse, cooperate);
+    sortAndSubdivide(mid + 1, end, DimToUse, cooperate);
 }
 
 /*****************************************************************************
@@ -1826,10 +1842,10 @@ void PhotonMap::sortAndSubdivide(int start, int end, int /*sorted*/)
   Postconditions:
     photons are in a valid kd-tree format
 ******************************************************************************/
-void PhotonMap::buildTree()
+void PhotonMap::buildTree(Trace::CooperateFunctor& cooperate)
 {
 //  Send_Progress("Sorting photons", PROGRESS_SORTING_PHOTONS);
-    sortAndSubdivide(0, numPhotons-1, X+Y+Z /* this is not X, Y, or Z */);
+    sortAndSubdivide(0, numPhotons-1, X+Y+Z /* this is not X, Y, or Z */, cooperate);
 }
 
 /*****************************************************************************
@@ -2655,6 +2671,18 @@ int LightTargetCombo::computeMergedFlags()
 }
 
 
+bool IsInfinitePhotonTarget(const ObjectBase& target)
+{
+    if (!Test_Flag(&target, INFINITE_FLAG))
+        return false;
+    for (int i = 0; i < 3; i ++)
+    {
+        if (DBL(target.BBox.pmax[i]) - DBL(target.BBox.pmin[i]) > CRITICAL_LENGTH)
+            return true;
+    }
+    return false;
+}
+
 bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bounds)
 {
     bool found = false;
@@ -2688,7 +2716,7 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     // its whole hemisphere at an infinite target would shoot many times the count asked for (with spacing, which sets
     // no count, a point light keeps its hemisphere).
     haveFiniteSceneBounds = (light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) &&
-                            Test_Flag(target, INFINITE_FLAG) &&
+                            IsInfinitePhotonTarget(*target) &&
                             ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds);
     shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
@@ -2698,7 +2726,7 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     // if rays aren't parallel, divide by dist so we get separation at a distance of 1 unit
     if (!light->Parallel)
     {
-        photonSpread /= shootingDirection.dist;
+        photonSpread /= shootingDirection.reach;
     }
 
     // adjust spread if we are using an area light
@@ -2737,12 +2765,6 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     else
     {
         maxtheta = M_PI;
-        if (fabs(shootingDirection.dist)<EPSILON)
-        {
-            shootingDirection.up    = Vector3d(1.0, 0.0, 0.0);
-            shootingDirection.left  = Vector3d(0.0, 1.0, 0.0);
-            shootingDirection.toctr = Vector3d(0.0, 0.0, 1.0);
-        }
         shootingDirection.dist = shootingDirection.rad;
     }
 }

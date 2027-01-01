@@ -95,11 +95,16 @@
 
 #if (abs(Segment_Angle) >= 360) #local Segment_Angle = mod (Segment_Angle, 360); #end
 
+#if (Segment_Angle = 0) // one or more full turns: nothing to cut away
+  object{ SEgment_OBject }
+#else
+
 #local O_min = min_extent ( SEgment_OBject );
 #local O_max = max_extent ( SEgment_OBject );
 
-#local O_max_x = max (O_min.x, O_max.x);
-#local O_max_z = max (O_min.z, O_max.z);
+// how far the object reaches from the y axis, on either side
+#local O_max_x = max (abs(O_min.x), abs(O_max.x));
+#local O_max_z = max (abs(O_min.z), abs(O_max.z));
 
 #local R_max = 1.5*max(O_max_x,O_max_z);
 
@@ -129,6 +134,8 @@
   #end // end of merge, if merge is used!
 
 } // end of intersection
+
+#end // of "#if (Segment_Angle = 0)"
 
 #end // end of macro -----------------------------------<<< end of macro Segment_of_Object()
 // -----------------------------------------------------------------------------------------
@@ -215,7 +222,10 @@
       #local Negativ_Flag = 0;
  #end
 
-#if (Segment_Angle > 360) #local Segment_Angle = mod(Segment_Angle,360); #end
+#if (Segment_Angle > 360)
+   #local Segment_Angle = mod(Segment_Angle,360);
+   #if (Segment_Angle = 0) #local Segment_Angle = 360; #end // (several full turns)
+#end
 intersection{
  torus { R_major, R_minor sturm }
 
@@ -1015,6 +1025,12 @@ difference{
 #if (Border_R = 0 ) #local Border_R = 0.01;
  #warning "\nRound_Conic_Torus() macro called with border radius = 0,\n border radius set to 0.001 ! \n"
 #end
+#if (R_upper < 0) #local R_upper = abs (R_upper);
+ #warning "\nRound_Conic_Torus() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
+#end
+#if (R_lower < 0) #local R_lower = abs (R_lower);
+ #warning "\nRound_Conic_Torus() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
+#end
 #if (Border_R >  min(R_lower,R_upper) ) #local Border_R = min(R_lower,R_upper)+D;
  #warning "\nRound_Conic_Torus() macro called with border radius > min(lower radius, upper radius),\n border radius set to  min(lower radius, upper radius) + 0.000001 ! \n"
 #end
@@ -1023,14 +1039,8 @@ difference{
 #if (R_upper = 0) #local R_upper =  0.002;
  #warning "\nRound_Conic_Torus() macro called with upper radius = 0,\n upper radius set to 0.002 ! \n"
 #end
-#if (R_upper < 0) #local R_upper = abs (R_upper);
- #warning "\nRound_Conic_Torus() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
-#end
 #if (R_lower = 0) #local R_lower = 0.002;
  #warning "\nRound_Conic_Torus() macro called with lower radius = 0,\n lower radius set to 0.002 ! \n"
-#end
-#if (R_lower < 0) #local R_lower = abs (R_upper);
- #warning "\nRound_Conic_Torus() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
 #end
 //---------------------------------------------------------------------------------------------------
 // exchange upper and lower for construction if necessary (later they will changed back!)
@@ -1042,8 +1052,9 @@ difference{
 #local Side_Angle = degrees( atan( (Ro-Ru)/ Side_Len) );
 
 
-#if ( Merge_On = 1 ) union{
-#else                merge{   #end
+// This is a merge for Merge_On = 0, too: it has always been one, and a union would show its inner surfaces
+// in transparent objects that look right.
+merge{
  // +z /-z border cylinder pending
  cylinder{< 0,0,-D>,<0,Side_Len,0>,Border_R translate<0,0,Ru> rotate< Side_Angle,0,0>}
  cylinder{< 0,0,-D>,<0,Side_Len,0>,Border_R translate<0,0,Ru> rotate< Side_Angle,0,0> scale<1,1,-1>}
@@ -1102,6 +1113,12 @@ rotate<0,90,0> // turn it in the xy-plane
 #if (Border_R = 0 ) // #local Border_R = 0.01;
 // #warning "\nRound_Conic_Torus() macro called with border radius = 0,\n border radius set to 0.001 ! \n"
 #end
+#if (R_upper < 0) #local R_upper = abs (R_upper);
+ #warning "\nRound_Conic_Prism() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
+#end
+#if (R_lower < 0) #local R_lower = abs (R_lower);
+ #warning "\nRound_Conic_Prism() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
+#end
 #if (Border_R >  min(R_lower,R_upper) ) #local Border_R = min(R_lower,R_upper)+D;
  #warning "\nRound_Conic_Prism() macro called with border radius > min(lower radius, upper radius),\n border radius set to  min(lower radius, upper radius) + 0.000001 ! \n"
 #end
@@ -1110,14 +1127,8 @@ rotate<0,90,0> // turn it in the xy-plane
 #if (R_upper = 0) #local R_upper =  0.0005;
  #warning "\nRound_Conic_Prism() macro called with upper radius = 0,\n upper radius set to 0.0005 ! \n"
 #end
-#if (R_upper < 0) #local R_upper = abs (R_upper);
- #warning "\nRound_Conic_Prism() macro called with upper radius < 0,\n upper radius set to  abs(upper radius) ! \n"
-#end
 #if (R_lower = 0) #local R_lower = 0.0001;
  #warning "\nRound_Conic_Prism() macro called with lower radius = 0,\n lower radius set to 0.0001 ! \n"
-#end
-#if (R_lower < 0) #local R_lower = abs (R_upper);
- #warning "\nRound_Conic_Prism() macro called with lower radius < 0,\n lower radius set to  abs(lower radius) ! \n"
 #end
 
 
@@ -1144,8 +1155,9 @@ rotate<0,90,0> // turn it in the xy-plane
 #local Side_Angle = degrees( atan( abs((Ro-Ru))/ Side_Len) );
 
 //----------------------------------------------------------------------------------------
-#if ( Merge_On = 1 ) union{
-#else                merge{   #end
+// This is a merge for Merge_On = 0, too: it has always been one, and a union would show its inner surfaces
+// in transparent objects that look right.
+merge{
 // around x-axis - turned later in z- direction
 intersection{ // +z box pending
  box{< Border_R,0,-1.1*Ro-D>,<Len-Border_R,Side_Len,-D> translate<0,0,Ru> rotate< Side_Angle,0,0>}

@@ -43,6 +43,7 @@
 #include "core/math/polynomialsolver.h"
 #include "core/render/ray.h"
 #include "core/scene/tracethreaddata.h"
+#include "core/shape/csg.h"
 
 // this must be the last file included
 #include "base/povdebug.h"
@@ -78,18 +79,23 @@ const DBL COEFF_LIMIT = 1.0e-20;
 * Local variables
 ******************************************************************************/
 
-/* The following table contains the binomial coefficients up to 35 */
+/* The following table contains the binomial coefficients for n = 0 to 35 (= MAX_ORDER);
+ * rows are indexed by exponents up to the order of the polynomial
+ */
 #if (MAX_ORDER > 35)
 #error "Poly.cpp code would break loose due to a too short pascal triangle table."
 #endif
 /* this is a pascal's triangle : [k][j]=[k-1][j-1]+[k-1][j] ;
                                    [k][0]=1, [k][k]=1
  */
-/* Max value in [35] is 0x8B18014C, so unsigned int is enough
- * If you want to go down to from [36] to [69],
- *  a 64 bits unsigned long must be used
+/* The last row is [35]; its max value is 4537567650 (0x10E75C9A2), which does not fit
+ * in 32 bits, so a 64 bits integer is used. Entries left out of a row are zero.
+ * It is signed because some compilers convert a signed 64 bits integer to floating
+ * point faster than an unsigned one, and intersect() does that in its inner loops.
+ * A larger MAX_ORDER needs more rows here and the guard above raised to match;
+ * a signed 64 bits integer is enough up to row [66] (max value about 7.2e18).
  */
-const unsigned int binomials[35][35] =
+const POV_INT64 binomials[MAX_ORDER+1][MAX_ORDER+1] =
 {
 
   {          1u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u,          0u},
@@ -126,7 +132,8 @@ const unsigned int binomials[35][35] =
   {          1u,         31u,        465u,       4495u,      31465u,     169911u,     736281u,    2629575u,    7888725u,   20160075u,   44352165u,   84672315u,  141120525u,  206253075u,  265182525u,  300540195u,  300540195u,  265182525u,  206253075u,  141120525u,   84672315u,   44352165u,   20160075u,    7888725u,    2629575u,     736281u,     169911u,      31465u,       4495u,        465u,         31u,          1u,          0u,          0u,          0u},
   {          1u,         32u,        496u,       4960u,      35960u,     201376u,     906192u,    3365856u,   10518300u,   28048800u,   64512240u,  129024480u,  225792840u,  347373600u,  471435600u,  565722720u,  601080390u,  565722720u,  471435600u,  347373600u,  225792840u,  129024480u,   64512240u,   28048800u,   10518300u,    3365856u,     906192u,     201376u,      35960u,       4960u,        496u,         32u,          1u,          0u,          0u},
   {          1u,         33u,        528u,       5456u,      40920u,     237336u,    1107568u,    4272048u,   13884156u,   38567100u,   92561040u,  193536720u,  354817320u,  573166440u,  818809200u, 1037158320u, 1166803110u, 1166803110u, 1037158320u,  818809200u,  573166440u,  354817320u,  193536720u,   92561040u,   38567100u,   13884156u,    4272048u,    1107568u,     237336u,      40920u,       5456u,        528u,         33u,          1u,          0u},
-  {          1u,         34u,        561u,       5984u,      46376u,     278256u,    1344904u,    5379616u,   18156204u,   52451256u,  131128140u,  286097760u,  548354040u,  927983760u, 1391975640u, 1855967520u, 2203961430u, 2333606220u, 2203961430u, 1855967520u, 1391975640u,  927983760u,  548354040u,  286097760u,  131128140u,   52451256u,   18156204u,    5379616u,    1344904u,     278256u,      46376u,       5984u,        561u,         34u,          1u}
+  {          1u,         34u,        561u,       5984u,      46376u,     278256u,    1344904u,    5379616u,   18156204u,   52451256u,  131128140u,  286097760u,  548354040u,  927983760u, 1391975640u, 1855967520u, 2203961430u, 2333606220u, 2203961430u, 1855967520u, 1391975640u,  927983760u,  548354040u,  286097760u,  131128140u,   52451256u,   18156204u,    5379616u,    1344904u,     278256u,      46376u,       5984u,        561u,         34u,          1u},
+  {          1u,         35u,        595u,       6545u,      52360u,     324632u,    1623160u,    6724520u,   23535820u,   70607460u,  183579396u,  417225900u,  834451800u, 1476337800u, 2319959400u, 3247943160u, 4059928950u, 4537567650u, 4537567650u, 4059928950u, 3247943160u, 2319959400u, 1476337800u,  834451800u,  417225900u,  183579396u,   70607460u,   23535820u,    6724520u,    1623160u,     324632u,      52360u,       6545u,        595u,         35u,          1u}
 
 };
 
@@ -136,18 +143,21 @@ bool Poly::Set_Coeff(const unsigned int x, const unsigned int y, const unsigned 
 {
     int a,b,c;
     unsigned int pos;
-    a=Order-x;
-    b=Order-x-y;
-    c=Order-x-y-z;
-    /* a bit overprotective */
-    if ((x+y+z>Order)||(a<0)||(b<0)||(c<0))
+    const unsigned int order = (unsigned int)Order;
+    /* each exponent is tested on its own before the sum is formed,
+     * so that a huge one cannot make the sum wrap around
+     */
+    if ((x>order)||(y>order)||(z>order)||(x+y+z>order))
     {
         return false;
     }
+    a=Order-(int)x;
+    b=Order-(int)x-(int)y;
+    c=Order-(int)x-(int)y-(int)z;
     /* pos = binomials[a+2][3]+binomials[b+1][2]+binomials[c][1];
      * rewritten to stay in bound (max is "Order", not Order+2)
      */
-    pos =
+    pos = (unsigned int)(
         // binomials[a+2][3]
         //       binomials[a+1][3]
         binomials[a][3]+binomials[a][2]
@@ -155,7 +165,7 @@ bool Poly::Set_Coeff(const unsigned int x, const unsigned int y, const unsigned 
         +binomials[a][2]+binomials[a][1]
         // +binomials[b+1][2]
         +binomials[b][1]+binomials[b][2]
-        +binomials[c][1];
+        +binomials[c][1]);
     /* It's magic
      * Nah... a is the tetrahedral sum to jump to get to the power of x index (first entry)
      * b is then the triangular sum to add to get to the power of y index (also first entry)
@@ -697,14 +707,14 @@ int Poly::intersect(const BasicRay &ray, int Order, const DBL *Coeffs, int Sturm
     {
         for (h = 0; h <= i; h++)
         {
-            t[0][h] = binomials[i][h] * eqn_vt[0][i-h] * eqn_v[0][h];
+            t[0][h] = DBL(binomials[i][h]) * eqn_vt[0][i-h] * eqn_v[0][h];
         }
 
         for (j = Order-i; j >= 0; j--)
         {
             for (h = 0; h <= j; h++)
             {
-                t[1][h] = binomials[j][h] * eqn_vt[1][j-h] * eqn_v[1][h];
+                t[1][h] = DBL(binomials[j][h]) * eqn_vt[1][j-h] * eqn_v[1][h];
             }
 
             for (k = Order-(i+j); k >= 0; k--)
@@ -713,7 +723,7 @@ int Poly::intersect(const BasicRay &ray, int Order, const DBL *Coeffs, int Sturm
                 {
                     for (h = 0; h <= k; h++)
                     {
-                        t[2][h] = binomials[k][h] * eqn_vt[2][k-h] * eqn_v[2][h];
+                        t[2][h] = DBL(binomials[k][h]) * eqn_vt[2][k-h] * eqn_v[2][h];
                     }
 
                     /* Multiply together the three polynomials. */
@@ -754,7 +764,8 @@ int Poly::intersect(const BasicRay &ray, int Order, const DBL *Coeffs, int Sturm
         }
     }
 
-    if (j > 1)
+    // (An equation of order 1 has a solution, too: along some rays a surface of any order is only linear.)
+    if (j > 0)
     {
         return(Solve_Polynomial(j, &eqn[i], Depths, Sturm_Flag, ROOT_TOLERANCE, Thread->Stats()));
     }
@@ -1494,10 +1505,10 @@ void Poly::Compute_BBox()
 {
     Make_BBox(BBox, -BOUND_HUGE/2, -BOUND_HUGE/2, -BOUND_HUGE/2, BOUND_HUGE, BOUND_HUGE, BOUND_HUGE);
 
-    // An inverted clip object limits nothing (it cuts a hole), so its bounding box must not be used.
+    // An inverted clip object limits nothing (it cuts a hole), so its bounding box must not be used. The same goes for some others.
     for (const ObjectPtr& clip : Clip)
     {
-        if (!Test_Flag(clip, INVERTED_FLAG))
+        if (!Inside_Exceeds_BBox(clip, false))
         {
             BBox = clip->BBox; // FIXME - only considers one clip object [trf]
             break;

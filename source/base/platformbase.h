@@ -126,6 +126,13 @@ public:
 
     static PlatformBase& GetInstance() { return *self; };
 
+    /// Tell whether the instance exists.
+    ///
+    /// The instance does not exist before the platform-specific code has created it, nor after that code
+    /// has destroyed it during shutdown; @ref GetInstance() must not be called then.
+    ///
+    static bool HasInstance() { return self != nullptr; }
+
 private:
 
     static PlatformBase *self;

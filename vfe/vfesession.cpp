@@ -44,6 +44,9 @@
 #include "base/fileutil.h"
 #include "backend/povray.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 static POVMSContext POVMS_Output_Context = nullptr;
 
 namespace pov
@@ -76,6 +79,11 @@ vfeSession::vfeSession(int id)
   m_MaxConsoleMessages = -1;
   m_OptimizeForConsoleOutput = true;
   m_ConsoleWidth = 80;
+  if (const char* env_p = std::getenv("POVRAY_CONSOLE_COLUMNS"))
+  {
+    long columns = std::strtol(env_p, nullptr, 10);
+    m_ConsoleWidth = int(std::min(std::max(columns, 80L), 999L));
+  }
   m_RequestFlag = rqNoRequest;
   m_RequestResult = 0;
   m_StartTime = 0;
@@ -688,6 +696,7 @@ void vfeSession::WorkerThread()
         {
           POV_LONG ts = GetTimestamp() + 2500;
           m_RenderCancelled = true;
+          m_Frontend->TakeNoMoreFrames ();
           while (POVMS_ProcessMessages (pov::POVMS_GUI_Context, false, false) == kFalseErr)
           {
             ProcessFrontend () ;
@@ -756,6 +765,7 @@ void vfeSession::WorkerThread()
   }
   if (m_LastError == vfeCaughtException || m_LastError == vfeCaughtCriticalError)
   {
+    m_Frontend->TakeNoMoreFrames ();
     while (POVMS_ProcessMessages (pov::POVMS_GUI_Context, false, false) == kFalseErr)
       ProcessFrontend () ;
     ProcessFrontend () ;

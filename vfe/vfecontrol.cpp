@@ -372,6 +372,9 @@ int vfeSession::SetOptionsInternal (vfeRenderOptions& opts)
     return (m_LastError = vfeNoInputFile);
   m_InputFilename = str;
 
+  // (without a size, an image is rendered in this one: see RenderFrontend::CreateView)
+  m_RenderWidth = 160;
+  m_RenderHeight = 120;
   POVMSUtil_GetInt (&obj, kPOVAttrib_Width, &m_RenderWidth) ;
   POVMSUtil_GetInt (&obj, kPOVAttrib_Height, &m_RenderHeight) ;
 

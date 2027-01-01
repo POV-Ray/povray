@@ -202,8 +202,10 @@ namespace povwin
 #endif
 
 // MS Windows provides large file support via the `_lseeki64` function,
-// with file offsets having type `__int64`.
+// with file offsets having type `__int64`. (`long` has 32 bits in 64-bit programs too.)
 #define POV_LSEEK(handle,offset,whence) _lseeki64(handle,offset,whence)
+#define POV_FSEEK(stream,offset,whence) _fseeki64(stream,offset,whence)
+#define POV_FTELL(stream) _ftelli64(stream)
 #define POV_OFF_T __int64
 
 namespace pov_base

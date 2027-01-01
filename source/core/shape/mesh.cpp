@@ -109,10 +109,6 @@ static inline int HashCoord(DBL v)
 * Local variables
 ******************************************************************************/
 
-HASH_TABLE **Mesh::Vertex_Hash_Table;
-HASH_TABLE **Mesh::Normal_Hash_Table;
-UV_HASH_TABLE **Mesh::UV_Hash_Table;
-
 /*****************************************************************************
 *
 * FUNCTION
@@ -1060,7 +1056,7 @@ bool Mesh::intersect_mesh_triangle(const BasicRay &ray, const MESH_TRIANGLE *Tri
 
     *Depth = -(Triangle->Distance + NormalDotOrigin) / NormalDotDirection;
 
-    if ((*Depth < DEPTH_TOLERANCE) || (*Depth > MAX_DISTANCE))
+    if (*Depth < DEPTH_TOLERANCE)
     {
         return(false);
     }
@@ -1223,6 +1219,9 @@ bool Mesh::test_hit(const MESH_TRIANGLE *Triangle, const BasicRay &OrigRay, DBL 
 {
     Vector3d IPoint;
     DBL world_dist = Depth / len;
+
+    if (Depth > MaxOwnDepth(len))
+        return(false);
 
     IPoint = OrigRay.Evaluate(world_dist);
 
@@ -1459,7 +1458,12 @@ bool Mesh::intersect_bbox_tree(const BasicRay &ray, const BasicRay &Orig_Ray, DB
     MeshIndex i;
     DBL Best, Depth;
     const BBOX_TREE *Node, *Root;
-    bool OldStyle = has_inside_vector;
+
+    /*
+     * In a CSG object all intersections are needed, since the nearest one may be cut away (see CanStopAt()). A mesh with an inside
+     * vector always gives them all.
+     */
+    const bool findAll = has_inside_vector || (Type & IS_CHILD_OBJECT);
 
     /* Create the direction vectors for this ray. */
     Rayinfo rayinfo(ray);
@@ -1494,13 +1498,7 @@ bool Mesh::intersect_bbox_tree(const BasicRay &ray, const BasicRay &Orig_Ray, DB
          * the priority queue are further away.
          */
 
-        /* NK 1999 - had to comment this out for use with CSG
-        if (Depth > Best)
-        {
-            break;
-        }
-        */
-        if ( !OldStyle && Depth > Best)
+        if (!findAll && (Depth > Best))
             break;
 
         /* Check current node. */
@@ -1572,7 +1570,7 @@ bool Mesh::intersect_bbox_tree(const BasicRay &ray, const BasicRay &Orig_Ray, DB
 *
 ******************************************************************************/
 
-MeshIndex Mesh::mesh_hash(HASH_TABLE **Hash_Table, MeshIndex *Number, MeshIndex  *Max, MeshVector **Elements, const Vector3d& aPoint)
+MeshIndex Mesh::mesh_hash(std::vector<HASH_TABLE *>& Hash_Table, MeshIndex *Number, MeshIndex  *Max, MeshVector **Elements, const Vector3d& aPoint)
 {
     int hash;
     MeshVector D, P;
@@ -1668,9 +1666,9 @@ MeshIndex Mesh::mesh_hash(HASH_TABLE **Hash_Table, MeshIndex *Number, MeshIndex 
 *
 ******************************************************************************/
 
-MeshIndex Mesh::Mesh_Hash_Vertex(MeshIndex *Number_Of_Vertices, MeshIndex *Max_Vertices, MeshVector **Vertices, const Vector3d& Vertex)
+MeshIndex Mesh::Mesh_Hash_Vertex(MeshHashTables& Tables, MeshIndex *Number_Of_Vertices, MeshIndex *Max_Vertices, MeshVector **Vertices, const Vector3d& Vertex)
 {
-    return(mesh_hash(Vertex_Hash_Table, Number_Of_Vertices, Max_Vertices, Vertices, Vertex));
+    return(mesh_hash(Tables.Vertices, Number_Of_Vertices, Max_Vertices, Vertices, Vertex));
 }
 
 
@@ -1710,9 +1708,9 @@ MeshIndex Mesh::Mesh_Hash_Vertex(MeshIndex *Number_Of_Vertices, MeshIndex *Max_V
 *
 ******************************************************************************/
 
-MeshIndex Mesh::Mesh_Hash_Normal(MeshIndex *Number_Of_Normals, MeshIndex *Max_Normals, MeshVector **Normals, const Vector3d& S_Normal)
+MeshIndex Mesh::Mesh_Hash_Normal(MeshHashTables& Tables, MeshIndex *Number_Of_Normals, MeshIndex *Max_Normals, MeshVector **Normals, const Vector3d& S_Normal)
 {
-    return(mesh_hash(Normal_Hash_Table, Number_Of_Normals, Max_Normals, Normals, S_Normal));
+    return(mesh_hash(Tables.Normals, Number_Of_Normals, Max_Normals, Normals, S_Normal));
 }
 
 
@@ -1825,7 +1823,7 @@ MeshIndex Mesh::Mesh_Hash_Texture(MeshIndex *Number_Of_Textures, MeshIndex *Max_
 *
 ******************************************************************************/
 
-MeshIndex Mesh::Mesh_Hash_UV(MeshIndex *Number, MeshIndex *Max, MeshUVVector **Elements, const Vector2d& aPoint)
+MeshIndex Mesh::Mesh_Hash_UV(MeshHashTables& Tables, MeshIndex *Number, MeshIndex *Max, MeshUVVector **Elements, const Vector2d& aPoint)
 {
     int hash;
     MeshUVVector D, P;
@@ -1840,7 +1838,7 @@ MeshIndex Mesh::Mesh_Hash_UV(MeshIndex *Number, MeshIndex *Max, MeshUVVector **E
 
     /* Try to find normal/vertex. */
 
-    for (p = UV_Hash_Table[hash]; p != nullptr; p = p->Next)
+    for (p = Tables.UVCoords[hash]; p != nullptr; p = p->Next)
     {
         /* VSub(D, p->P, P); */
         D = p->P - P;
@@ -1878,148 +1876,46 @@ MeshIndex Mesh::Mesh_Hash_UV(MeshIndex *Number, MeshIndex *Max, MeshUVVector **E
 
     p->Index = *Number;
 
-    p->Next = UV_Hash_Table[hash];
+    p->Next = Tables.UVCoords[hash];
 
-    UV_Hash_Table[hash] = p;
+    Tables.UVCoords[hash] = p;
 
     return((*Number)++);
 }
 
 
 
-/*****************************************************************************
-*
-* FUNCTION
-*
-*   Create_Mesh_Hash_Tables
-*
-* INPUT
-*
-* OUTPUT
-*
-* RETURNS
-*
-* AUTHOR
-*
-*   Dieter Bayer
-*
-* DESCRIPTION
-*
-*   -
-*
-* CHANGES
-*
-*   Feb 1995 : Creation.
-*
-******************************************************************************/
+/*****************************************************************************/
 
-void Mesh::Create_Mesh_Hash_Tables()
+MeshHashTables::MeshHashTables() :
+    Vertices(HASH_SIZE, nullptr),
+    Normals(HASH_SIZE, nullptr),
+    UVCoords(HASH_SIZE, nullptr)
+{}
+
+
+
+/*****************************************************************************/
+
+template<typename ENTRY>
+static void DestroyHashTable(std::vector<ENTRY *>& table)
 {
-    MeshIndex i;
-
-    Vertex_Hash_Table = reinterpret_cast<HASH_TABLE **>(POV_MALLOC(HASH_SIZE*sizeof(HASH_TABLE *), "mesh hash table"));
-
-    for (i = 0; i < HASH_SIZE; i++)
+    for (ENTRY *entry : table)
     {
-        Vertex_Hash_Table[i] = nullptr;
+        while (entry != nullptr)
+        {
+            ENTRY *next = entry->Next;
+            POV_FREE(entry);
+            entry = next;
+        }
     }
-
-    Normal_Hash_Table = reinterpret_cast<HASH_TABLE **>(POV_MALLOC(HASH_SIZE*sizeof(HASH_TABLE *), "mesh hash table"));
-
-    for (i = 0; i < HASH_SIZE; i++)
-    {
-        Normal_Hash_Table[i] = nullptr;
-    }
-
-    /* NK 1998 */
-    UV_Hash_Table = reinterpret_cast<UV_HASH_TABLE **>(POV_MALLOC(HASH_SIZE*sizeof(UV_HASH_TABLE *), "mesh hash table"));
-
-    for (i = 0; i < HASH_SIZE; i++)
-    {
-        UV_Hash_Table[i] = nullptr;
-    }
-    /* NK ---- */
 }
 
-
-
-/*****************************************************************************
-*
-* FUNCTION
-*
-*   Destroy_Mesh_Hash_Tables
-*
-* INPUT
-*
-* OUTPUT
-*
-* RETURNS
-*
-* AUTHOR
-*
-*   Dieter Bayer
-*
-* DESCRIPTION
-*
-*   -
-*
-* CHANGES
-*
-*   Feb 1995 : Creation.
-*
-******************************************************************************/
-
-void Mesh::Destroy_Mesh_Hash_Tables()
+MeshHashTables::~MeshHashTables()
 {
-    MeshIndex i;
-    HASH_TABLE *Temp;
-    /* NK 1998 */
-    UV_HASH_TABLE *UVTemp;
-    /* NK ---- */
-
-    for (i = 0; i < HASH_SIZE; i++)
-    {
-        while (Vertex_Hash_Table[i] != nullptr)
-        {
-            Temp = Vertex_Hash_Table[i];
-
-            Vertex_Hash_Table[i] = Temp->Next;
-
-            POV_FREE(Temp);
-        }
-    }
-
-    POV_FREE(Vertex_Hash_Table);
-
-    for (i = 0; i < HASH_SIZE; i++)
-    {
-        while (Normal_Hash_Table[i] != nullptr)
-        {
-            Temp = Normal_Hash_Table[i];
-
-            Normal_Hash_Table[i] = Temp->Next;
-
-            POV_FREE(Temp);
-        }
-    }
-
-    POV_FREE(Normal_Hash_Table);
-
-    /* NK 1998 */
-    for (i = 0; i < HASH_SIZE; i++)
-    {
-        while (UV_Hash_Table[i] != nullptr)
-        {
-            UVTemp = UV_Hash_Table[i];
-
-            UV_Hash_Table[i] = UVTemp->Next;
-
-            POV_FREE(UVTemp);
-        }
-    }
-
-    POV_FREE(UV_Hash_Table);
-    /* NK ---- */
+    DestroyHashTable(Vertices);
+    DestroyHashTable(Normals);
+    DestroyHashTable(UVCoords);
 }
 
 

@@ -127,6 +127,15 @@ class CSGIntersection : public CSG
         bool isDifference;
 };
 
+/// Whether an object's inside may extend beyond its bounding box, which only has to contain its surface.
+/// The bounding box then limits neither an intersection with the object nor what the object clips or bounds.
+///
+/// @param  object          The object.
+/// @param  heightFields    Whether to count height fields. All that lies below one is inside it. But one that clips or bounds an object has
+///                         always cut it off at the bottom of its box, and scenes rely on that, such as `scenes/objects/csg/hfclip.pov`.
+///
+bool Inside_Exceeds_BBox(ObjectPtr object, bool heightFields = true);
+
 /// @}
 ///
 //##############################################################################

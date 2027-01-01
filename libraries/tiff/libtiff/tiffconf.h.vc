@@ -1,34 +1,66 @@
 /*
   Configuration defines for installed libtiff.
-  This file maintained for backward compatibility. Do not use definitions
-  from this file in your programs.
+  This file is maintained for backward compatibility. Do not use definitions
+  from this file in your own code.
+
+  This is libtiff's `tiffconf.h.cmake.in`, filled in by hand for building it
+  with Visual C++ as part of POV-Ray. The build copies it to `tiffconf.h`.
 */
 
 #ifndef _TIFFCONF_
 #define _TIFFCONF_
 
-/* Define to 1 if the system has the type `int16'. */
-/* #undef HAVE_INT16 */
+#include <stddef.h>
+#include <stdint.h>
+#include <inttypes.h>
 
-/* Define to 1 if the system has the type `int32'. */
-/* #undef HAVE_INT32 */
+/* Signed 16-bit type */
+#define TIFF_INT16_T int16_t
 
-/* Define to 1 if the system has the type `int8'. */
-/* #undef HAVE_INT8 */
+/* Signed 32-bit type */
+#define TIFF_INT32_T int32_t
 
-/* The size of a `int', as computed by sizeof. */
-#define SIZEOF_INT 4
+/* Signed 64-bit type */
+#define TIFF_INT64_T int64_t
 
-/* The size of a `long', as computed by sizeof. */
-#define SIZEOF_LONG 4
+/* Signed 8-bit type */
+#define TIFF_INT8_T int8_t
+
+/* Unsigned 16-bit type */
+#define TIFF_UINT16_T uint16_t
+
+/* Unsigned 32-bit type */
+#define TIFF_UINT32_T uint32_t
+
+/* Unsigned 64-bit type */
+#define TIFF_UINT64_T uint64_t
+
+/* Unsigned 8-bit type */
+#define TIFF_UINT8_T uint8_t
+
+/* Signed size type */
+#ifdef _WIN64
+#  define TIFF_SSIZE_T int64_t
+#else
+#  define TIFF_SSIZE_T int32_t
+#endif
 
 /* Compatibility stuff. */
 
-/* Define as 0 or 1 according to the floating point format suported by the
+/* Define as 0 or 1 according to the floating point format supported by the
    machine */
 #define HAVE_IEEEFP 1
 
-/* Set the native cpu bit order (FILLORDER_LSB2MSB or FILLORDER_MSB2LSB) */
+/* The concept of HOST_FILLORDER is broken. Since libtiff 4.5.1
+ * this macro will always be hardcoded to FILLORDER_LSB2MSB on all
+ * architectures, to reflect past long behavior of doing so on x86 architecture.
+ * Note however that the default FillOrder used by libtiff is FILLORDER_MSB2LSB,
+ * as mandated per the TIFF specification.
+ * The influence of HOST_FILLORDER is only when passing the 'H' mode in
+ * TIFFOpen().
+ * You should NOT rely on this macro to decide the CPU endianness!
+ * This macro will be removed in libtiff 4.6
+ */
 #define HOST_FILLORDER FILLORDER_LSB2MSB
 
 /* Native cpu byte order: 1 if big-endian (Motorola) or 0 if little-endian
@@ -41,6 +73,12 @@
 /* Support JPEG compression (requires IJG JPEG library) */
 /* #undef JPEG_SUPPORT */
 
+/* Support JBIG compression (requires JBIG-KIT library) */
+/* #undef JBIG_SUPPORT */
+
+/* Support LERC compression */
+/* #undef LERC_SUPPORT */
+
 /* Support LogLuv high dynamic range encoding */
 #define LOGLUV_SUPPORT 1
 
@@ -50,7 +88,7 @@
 /* Support NeXT 2-bit RLE algorithm */
 #define NEXT_SUPPORT 1
 
-/* Support Old JPEG compresson (read contrib/ojpeg/README first! Compilation
+/* Support Old JPEG compression (read contrib/ojpeg/README first! Compilation
    fails with unpatched IJG JPEG library) */
 /* #undef OJPEG_SUPPORT */
 
@@ -64,10 +102,13 @@
 #define THUNDER_SUPPORT 1
 
 /* Support Deflate compression */
-/* #undef ZIP_SUPPORT */
+#define ZIP_SUPPORT 1
+
+/* Support libdeflate enhanced compression */
+/* #undef LIBDEFLATE_SUPPORT */
 
 /* Support strip chopping (whether or not to convert single-strip uncompressed
-   images to mutiple strips of ~8Kb to reduce memory usage) */
+   images to multiple strips of ~8Kb to reduce memory usage) */
 #define STRIPCHOP_DEFAULT TIFF_STRIPCHOP
 
 /* Enable SubIFD tag (330) support */
@@ -82,6 +123,9 @@
    lacking the tag (default enabled). */
 #define CHECK_JPEG_YCBCR_SUBSAMPLING 1
 
+/* Support MS MDI magic number files as TIFF */
+/* #undef MDI_SUPPORT */
+
 /*
  * Feature support definitions.
  * XXX: These macros are obsoleted. Don't use them in your apps!
@@ -95,3 +139,4 @@
 #define IPTC_SUPPORT
 
 #endif /* _TIFFCONF_ */
+

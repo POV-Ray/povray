@@ -83,9 +83,9 @@ bool Path::ParsePathString (UCS2String& volume, vector<UCS2String>& dirnames, UC
     // - If the second character is a colon, we presume the first two characters to identify the drive. In that case
     //   we'll also check whether the following character is a path separator, indicating an absolute path on that
     //   drive, in which case we'll also include a trailing separator to the drive letter.
-    // - If the path starts with two identical path separator characters, we presume the string to be a UNC path, in
-    //   which case we set the volume identifier to the network share, including two leading and a trailing separator
-    //   characters.
+    // - If the path starts with two path separator characters (of either kind, as Windows itself has it), we presume
+    //   the string to be a UNC path, in which case we set the volume identifier to the network share, including two
+    //   leading and a trailing separator characters.
     // - Otherwise, if the first character is a path separator, this indicates an absolute path on the current drive,
     //   in which case we set the volume identifier to a single path separator character.
     // - In any other case, we presume the string to be a relative path, and set the volume identifier to an empty
@@ -99,9 +99,9 @@ bool Path::ParsePathString (UCS2String& volume, vector<UCS2String>& dirnames, UC
         stash += POV_PATH_SEPARATOR;
         ++i;
 
-        if ((i != path.end()) && (*i == stash[0]))
+        if ((i != path.end()) && POV_IS_PATH_SEPARATOR(*i))
         {
-            // The second character is also an (identical) separator character, indicating a UNC path.
+            // The second character is also a separator character, indicating a UNC path.
 
             // Stash another path separators (use the canonical one, not the one actually used).
             stash += POV_PATH_SEPARATOR;

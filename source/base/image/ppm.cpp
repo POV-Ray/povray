@@ -364,6 +364,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     // The header of a "raw" file ends with a single whitespace character, and we have just read that. Files whose header
     // was written in text mode on Windows end it with CR LF instead, and v3.7 took the two together. We do the same
     // where the file is longer than its raster needs; in a file of the exact size the LF is the first raster byte.
+    // It is, too, if another picture begins just where a raster that starts with the LF would end.
     if (!isAsciiData && (headerEnd == '\r'))
     {
         POV_OFF_T rasterStart = file->tellg();
@@ -373,9 +374,21 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         double rasterSize = double(width) * double(height) * (isMonochrome ? 1 : 3) * (is16BitData ? 2 : 1);
         if (double(fileEnd - rasterStart) > rasterSize)
         {
-            int c = file->Read_Byte();
-            if ((c != '\n') && (c != EOF))
-                file->UnRead_Byte (c);
+            bool anotherPicture = false;
+            if (double(fileEnd - rasterStart) >= rasterSize + 2)
+            {
+                file->seekg (rasterStart + POV_OFF_T(rasterSize), IOBase::seek_set);
+                int magic = file->Read_Byte();
+                int kind  = file->Read_Byte();
+                anotherPicture = (magic == 'P') && (kind >= '1') && (kind <= '7');
+                file->seekg (rasterStart, IOBase::seek_set);
+            }
+            if (!anotherPicture)
+            {
+                int c = file->Read_Byte();
+                if ((c != '\n') && (c != EOF))
+                    file->UnRead_Byte (c);
+            }
         }
     }
 

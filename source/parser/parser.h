@@ -42,6 +42,8 @@
 #include "parser/configparser.h"
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -87,6 +89,9 @@ using namespace pov_base;
 using namespace pov;
 
 const int MAX_BRACES = 200;
+
+/// Largest number of expressions and directives that may be nested in each other, as each takes some space on the stack.
+const int MAX_NESTING = 1000;
 
 const int MAX_NUMBER_OF_TABLES = 100;
 const int TOKEN_OVERFLOW_RESET_COUNT = 2500;
@@ -314,6 +319,7 @@ class Parser : public SceneTask
             TOKEN Function_Id;                              ///< token type ID, in case Token_Id is an identifier ID
             pov_base::ITextStream::FilePos Token_File_Pos;  ///< location of this token in the scene or include file (line number & file position)
             int Token_Col_No;                               ///< location of this token in the scene or include file (column)
+            pov_base::ITextStream::FilePos start;           ///< where the token begins in the scene or include file
             int context;                                    ///< context the token is local to (i.e., table index)
             char *Token_String;                             ///< reference to token value (if it is a string literal) or character sequence comprising the token
             DBL Token_Float;                                ///< token value (if it is a float literal)
@@ -382,6 +388,13 @@ class Parser : public SceneTask
                 Hold& operator=(const Hold&) = delete;
         };
 
+        /// What a value is read for.
+        struct RValueTarget
+        {
+            std::function<bool()> lost; ///< Whether the target is gone, because it was undefined or went out of scope.
+            bool complete;              ///< Set if the value was complete while the target was still there.
+        };
+
         struct MacroParameter
         {
             char*   name;
@@ -427,6 +440,41 @@ class Parser : public SceneTask
 
         typedef Hold<POV_ARRAY, ARRAY_ID_TOKEN> ArrayHold;
 
+        /// What an identifier, or an element of an array or a dictionary, refers to.
+        struct Reference
+        {
+            int *NumberPtr = nullptr;
+            void **DataPtr = nullptr;
+            SYM_ENTRY *entry = nullptr;     ///< Symbol table entry these lead into, if any.
+            POV_ARRAY *array = nullptr;     ///< Array these lead into, if any.
+            size_t arrayIndex = 0;          ///< Which of the array's elements they lead to.
+            int context = 0;                ///< Table index of the symbol.
+            bool isDictionaryElement = false;
+            Reference() = default;
+            Reference(const Token_Struct& token) :
+                NumberPtr(token.NumberPtr), DataPtr(token.DataPtr), entry(token.entry), array(token.array), arrayIndex(token.arrayIndex),
+                context(token.context), isDictionaryElement(token.is_dictionary_elem)
+            {}
+        };
+
+        /// Keeps a value from being freed while the rest of a statement is read, as that can contain directives.
+        ///
+        /// If the value is undefined meanwhile, or goes out of scope, it can still be used. If it is replaced, this leads to the new one.
+        class ValueHold final
+        {
+            public:
+                ValueHold(Parser& p, const Reference& r);
+                ~ValueHold();
+                ValueHold(const ValueHold&) = delete;
+                ValueHold& operator=(const ValueHold&) = delete;
+                int Type() const;
+                void* Data() const { return *reference.DataPtr; }
+            private:
+                Parser& parser;
+                const Reference reference;
+                const std::unique_ptr<ArrayHold> arrayHold;
+        };
+
         struct POV_PARAM
         {
             int *NumberPtr;
@@ -440,6 +488,7 @@ class Parser : public SceneTask
         {
             pov_base::ITextStream *In_File;
             pov_base::OTextStream *Out_File;
+            const SourceInfo *fopenSource; ///< Location of the file's `#fopen` while that directive is being parsed, else `nullptr`.
             bool busyParsing    : 1; ///< `true` if parsing a statement related to the file, `false` otherwise.
             bool R_Flag         : 1;
         };
@@ -490,9 +539,9 @@ class Parser : public SceneTask
         void Parse_Declare (bool is_local, bool after_hash);
         void Parse_Matrix (MATRIX Matrix);
         void Destroy_Ident_Data (void *Data, int Type);
-        bool PassParameterByReference (int oldTableIndex);
-        POV_PARAM *Create_Parameter ();
-        bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index);
+        bool PassParameterByReference (const Reference& value, int oldTableIndex);
+        POV_PARAM *Create_Parameter (const Reference& value);
+        bool Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target = nullptr);
         const char *Get_Token_String (TOKEN Token_Id);
         void Test_Redefine(TOKEN Previous, TOKEN *NumberPtr, void *Data, bool allow_redefine = true);
         void Assign_LValue(const LValue& lvalue, TOKEN type, void *data);
@@ -682,6 +731,16 @@ class Parser : public SceneTask
             SourceInfo  sourceInfo;
         };
 
+        /// Camera modifiers that a camera statement has given, as recorded by `Parse_Camera_Mods()`.
+        struct CameraModsGiven
+        {
+            bool lookAt;
+            bool up;
+            bool right;
+            bool focalPoint;
+            CameraModsGiven() : lookAt(false), up(false), right(false), focalPoint(false) {}
+        };
+
         intrusive_ptr<FunctionVM> mpFunctionVM;
         FPUContext *fnVMContext;
 
@@ -703,6 +762,30 @@ class Parser : public SceneTask
 
         /// true if a #version statement is being parsed
         bool parsingVersionDirective;
+
+        /// Counts a level of nested expressions or directives for as long as it exists.
+        ///
+        /// A directive is nested if it stands where the one before still waits for something, such as its value.
+        /// What a loop or a macro repeats is not nested, nor is an object that is built from another one.
+        ///
+        class NestingLevel final
+        {
+            public:
+                NestingLevel(Parser& parser, const char *error) :
+                    mLevels(parser.mNestingLevels)
+                {
+                    if (mLevels >= MAX_NESTING)
+                        parser.Error("%s", error);
+                    ++mLevels;
+                }
+                ~NestingLevel() { --mLevels; }
+                NestingLevel(const NestingLevel&) = delete;
+                NestingLevel& operator=(const NestingLevel&) = delete;
+            private:
+                int& mLevels;
+        };
+
+        int mNestingLevels = 0;
 
         vector<BraceStackEntry> maBraceStack;
         bool Destroying_Frame;
@@ -869,7 +952,7 @@ class Parser : public SceneTask
         void Parse_Mesh_Camera (Camera& Cam);
         void Parse_User_Defined_Camera (Camera& Cam);
         void Parse_Camera(Camera& Cam);
-        bool Parse_Camera_Mods(Camera& Cam);
+        bool Parse_Camera_Mods(Camera& Cam, CameraModsGiven& given);
         void Parse_Frame();
 
         void Link(ObjectPtr New_Object, vector<ObjectPtr>& Object_List_Root);
@@ -878,6 +961,7 @@ class Parser : public SceneTask
 
         void Parse_Global_Settings();
         void Global_Setting_Warn();
+        int Parse_Max_Trace_Level();
 
         void Set_CSG_Children_Flag(ObjectPtr, unsigned int, unsigned int, unsigned int);
         void Set_CSG_Tree_Flag(ObjectPtr, unsigned int, int);
@@ -894,6 +978,9 @@ class Parser : public SceneTask
         // tokenize.h/tokenize.cpp
         void Echo_ungetc (int c);
         int Echo_getc (void);
+        /// Skip any characters with codes above 127 at the start of the current file, such as a UTF-8 signature
+        /// (byte order mark); returns whether there were any.
+        bool SkipFileSignature();
         /// Advance to the next non-whitespace character.
         bool Skip_Spaces (void);
         /// Advance to the next hash sign.
@@ -932,11 +1019,14 @@ class Parser : public SceneTask
         void Add_Entry (SYM_TABLE *table, SYM_ENTRY *Table_Entry);
         void Add_Entry (int Index,SYM_ENTRY *Table_Entry);
         void Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a);
+        void Skip_Stray_Comma ();
 
         void Parse_Fopen(void);
+        void FileBusyError(const DATA_FILE *file);
         void Parse_Fclose(void);
         void Parse_Read(void);
         void Parse_Write(void);
+        void Parse_Data_Separator();
         int Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array);
         DBL Parse_Cond_Param(void);
         void Parse_Cond_Param2(DBL *V1,DBL *V2);

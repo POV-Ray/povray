@@ -36,6 +36,13 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "core/scene/object.h"
 
+// C++ variants of C standard header files
+#include <cmath>
+
+// C++ standard header files
+#include <algorithm>
+#include <limits>
+
 #include "core/material/interior.h"
 #include "core/material/texture.h"
 #include "core/math/matrix.h"
@@ -903,25 +910,26 @@ ObjectPtr CompoundObject::Invert()
 
 bool ObjectBase::Intersect_BBox(BBoxDirection variant, const BBoxVector3d& origin, const BBoxVector3d& invdir, BBoxScalar maxd) const
 {
-    // TODO FIXME - This was SMALL_TOLERANCE, but that's too rough for some scenes [cjc] need to check what it was in the old code [trf]
+    // A box that the ray leaves at once must not be ruled out here: for subsurface rays, which start just below a surface,
+    // hits at any distance count. For all others, hits that are too near are sorted out where they are found.
     switch(variant)
     {
         case BBOX_DIR_X0Y0Z0: // 000
-            return Intersect_BBox_Dir<0, 0, 0>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<0, 0, 0>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X0Y0Z1: // 001
-            return Intersect_BBox_Dir<0, 0, 1>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<0, 0, 1>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X0Y1Z0: // 010
-            return Intersect_BBox_Dir<0, 1, 0>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<0, 1, 0>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X0Y1Z1: // 011
-            return Intersect_BBox_Dir<0, 1, 1>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<0, 1, 1>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X1Y0Z0: // 100
-            return Intersect_BBox_Dir<1, 0, 0>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<1, 0, 0>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X1Y0Z1: // 101
-            return Intersect_BBox_Dir<1, 0, 1>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<1, 0, 1>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X1Y1Z0: // 110
-            return Intersect_BBox_Dir<1, 1, 0>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<1, 1, 0>(BBox, origin, invdir, 0.0, maxd);
         case BBOX_DIR_X1Y1Z1: // 111
-            return Intersect_BBox_Dir<1, 1, 1>(BBox, origin, invdir, MIN_ISECT_DEPTH, maxd);
+            return Intersect_BBox_Dir<1, 1, 1>(BBox, origin, invdir, 0.0, maxd);
     }
 
     return false; // unreachable
@@ -1057,6 +1065,26 @@ ContainedByShape* ContainedBySphere::Copy() const
 }
 
 
+/// Finds the part of a ray that lies between two parallel sides of a box. The sides themselves belong to it.
+///
+/// @return     `false` if there is none.
+///
+FORCEINLINE bool Intersect_BBox_Slab(BBoxScalar nearSide, BBoxScalar farSide, BBoxScalar origin, BBoxScalar invdir, BBoxScalar& tnear, BBoxScalar& tfar)
+{
+    // A ray that is parallel to the sides has an infinite inverse direction. If it runs exactly in one of them, the products
+    // below would be 0 times infinity, which is not a number, and the outcome of comparing it would be up to the compiler.
+    if (fabs(invdir) > 1.0e+300)
+    {
+        tnear = -std::numeric_limits<BBoxScalar>::max();
+        tfar  =  std::numeric_limits<BBoxScalar>::max();
+        return (origin >= std::min(nearSide, farSide)) && (origin <= std::max(nearSide, farSide));
+    }
+
+    tnear = (nearSide - origin) * invdir;
+    tfar  = (farSide  - origin) * invdir;
+    return true;
+}
+
 template<int BX, int BY, int BZ>
 FORCEINLINE bool Intersect_BBox_Dir(const BoundingBox& bbox, const BBoxVector3d& origin, const BBoxVector3d& invdir, BBoxScalar mind, BBoxScalar maxd)
 {
@@ -1065,10 +1093,9 @@ FORCEINLINE bool Intersect_BBox_Dir(const BoundingBox& bbox, const BBoxVector3d&
 
     Make_min_max_from_BBox(bounds[0], bounds[1], bbox);
 
-    tmin = (bounds[BX][X] - origin[X]) * invdir[X];
-    tmax = (bounds[1 - BX][X] - origin[X]) * invdir[X];
-    tymin = (bounds[BY][Y] - origin[Y]) * invdir[Y];
-    tymax = (bounds[1 - BY][Y] - origin[Y]) * invdir[Y];
+    if (!Intersect_BBox_Slab(bounds[BX][X], bounds[1 - BX][X], origin[X], invdir[X], tmin, tmax) ||
+        !Intersect_BBox_Slab(bounds[BY][Y], bounds[1 - BY][Y], origin[Y], invdir[Y], tymin, tymax))
+        return false;
 
     if((tmin > tymax) || (tymin > tmax))
         return false;
@@ -1079,8 +1106,8 @@ FORCEINLINE bool Intersect_BBox_Dir(const BoundingBox& bbox, const BBoxVector3d&
     if(tymax < tmax)
         tmax = tymax;
 
-    tzmin = (bounds[BZ][Z] - origin[Z]) * invdir[Z];
-    tzmax = (bounds[1 - BZ][Z] - origin[Z]) * invdir[Z];
+    if (!Intersect_BBox_Slab(bounds[BZ][Z], bounds[1 - BZ][Z], origin[Z], invdir[Z], tzmin, tzmax))
+        return false;
 
     if((tmin > tzmax) || (tzmin > tmax))
         return false;

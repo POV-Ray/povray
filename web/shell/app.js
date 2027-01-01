@@ -69,7 +69,8 @@ sphere {
   /**
    * A project is the set of files a render can see.
    *   kind:   'local'   - files opened from disk or created here, rendered in /work
-   *           'example' - an example scene; its directory is available lazily
+   *           'example' - an example scene; its directory is available lazily.
+   *                       `files` holds the scene and any files added to it
    *   files:  Map<name, {name, text?, data?, handle?, dirty}>
    */
   let project = null;
@@ -123,12 +124,56 @@ sphere {
     return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(sec).padStart(2, '0')}.${tenths}`;
   }
 
+  // POV-Ray ends an unquoted name at a space, and at some other characters. It
+  // takes quotes around a name of its own, or around the value of an option
+  // (+I"my scene.pov", Output_File_Name="my picture.png").
+  function quoteName(name) {
+    const quote = name.includes('"') ? "'" : '"';
+    return quote + name + quote;
+  }
+
+  // Splits the text at its spaces, except for those in quotes. The quotes stay
+  // for POV-Ray, unless they enclose a whole option.
   function splitArgs(text) {
-    const args = [];
-    const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-    let m;
-    while ((m = re.exec(text))) args.push(m[1] ?? m[2] ?? m[3]);
-    return args;
+    const words = text.match(/(?:"[^"]*"|'[^']*'|\S)+/g) || [];
+    return words.map((word) => {
+      const m = /^(["'])((?:[+-]|\w+=).*)\1$/.exec(word);
+      return m ? m[2] : word;
+    });
+  }
+
+  // Text files keep their encoding: many scenes are not UTF-8, and POV-Ray
+  // takes a file for UTF-8 only if it begins with the UTF-8 signature.
+  const WINDOWS_1252 = new Map([...new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, i) => i))]
+    .map((c, i) => [c.charCodeAt(0), i]));
+  const UTF8_SIGNATURE = '\uFEFF';
+
+  /** The text in an ArrayBuffer, without its signature, and the encoding to write it back in. */
+  function decodeText(buffer) {
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+      return text.startsWith(UTF8_SIGNATURE)
+        ? { text: text.slice(1), encoding: 'utf-8-signature' } : { text, encoding: 'utf-8' };
+    } catch (e) {
+      // Any sequence of bytes can be read this way, and written back unchanged.
+      return { text: new TextDecoder('windows-1252').decode(buffer), encoding: 'windows-1252' };
+    }
+  }
+
+  /** The bytes of a text file, as a string (for UTF-8) or an ArrayBuffer. */
+  function encodeText(file) {
+    if (file.encoding === 'windows-1252') {
+      const bytes = new Uint8Array(file.text.length);
+      let i = 0;
+      while (i < bytes.length && WINDOWS_1252.has(file.text.charCodeAt(i))) {
+        bytes[i] = WINDOWS_1252.get(file.text.charCodeAt(i));
+        i++;
+      }
+      if (i === bytes.length) return bytes.buffer;
+      file.encoding = 'utf-8-signature';
+      log(`${file.name} now has characters that Windows-1252 does not have; it is written as UTF-8 from now on.`, 'note');
+    }
+    return (file.encoding === 'utf-8-signature' ? UTF8_SIGNATURE : '') + file.text;
   }
 
   function storageGet() {
@@ -478,7 +523,7 @@ sphere {
     if (project) {
       const files = [];
       for (const f of project.files.values()) {
-        if (f.text !== undefined) files.push({ name: f.name, text: f.text, dirty: !!f.dirty });
+        if (f.text !== undefined) files.push({ name: f.name, text: f.text, encoding: f.encoding, dirty: !!f.dirty });
       }
       state.project = {
         kind: project.kind,
@@ -559,16 +604,15 @@ sphere {
 
   async function loadPickedFiles(picked, add) {
     if (!add && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
-    const files = add && project && project.kind === 'local' ? project.files : new Map();
-    if (add && project && project.kind === 'example') {
-      // Adding files to an example turns it into a local project that keeps the scene text.
-      for (const f of project.files.values()) files.set(f.name, f);
-    }
+    // Files added to an example go to its directory, beside the files that it has there.
+    const example = add && project && project.kind === 'example' ? project.example : null;
+    const files = add && project ? project.files : new Map();
     let firstText = null;
     for (const { file, handle, name } of picked) {
       const entry = { name, handle, dirty: false };
       if (isText(name)) {
-        entry.text = await file.text();
+        Object.assign(entry, decodeText(await file.arrayBuffer()));
+        if (entry.encoding === 'windows-1252') log(`${name} is not UTF-8; it is read and written as Windows-1252.`, 'note');
         if (!firstText || (ext(name) === 'pov' && ext(firstText) !== 'pov')) firstText = name;
       } else {
         entry.data = await file.arrayBuffer();
@@ -576,8 +620,12 @@ sphere {
       files.set(name, entry);
     }
     const main = [...files.keys()].find((n) => ext(n) === 'pov' && picked.some((p) => p.name === n));
-    setProject({ kind: 'local', files, main }, firstText || undefined);
-    history.replaceState(null, '', location.pathname);
+    if (example) {
+      setProject({ kind: 'example', example, files, main: main || mainName }, firstText || undefined);
+    } else {
+      setProject({ kind: 'local', files, main }, firstText || undefined);
+      history.replaceState(null, '', location.pathname);
+    }
     log(`Opened ${picked.length} file${picked.length === 1 ? '' : 's'}.`, 'note');
   }
 
@@ -602,9 +650,9 @@ sphere {
     const picked = [];
     // Prefer handles (so that Save writes back to the original file).
     if (items.length && items[0].getAsFileSystemHandle) {
-      for (const item of items) {
-        if (item.kind !== 'file') continue;
-        const handle = await item.getAsFileSystemHandle();
+      // The items are gone after the first `await`, so ask for all handles at once.
+      const handles = await Promise.all(items.filter((item) => item.kind === 'file').map((item) => item.getAsFileSystemHandle()));
+      for (const handle of handles) {
         if (!handle) continue;
         if (handle.kind === 'directory') await readDirectoryHandle(handle, '', picked);
         else picked.push({ file: await handle.getFile(), handle, name: handle.name });
@@ -657,10 +705,16 @@ sphere {
     return null;
   }
 
-  async function saveActive(saveAs) {
+  function saveActive(saveAs) {
     const file = project && project.files.get(activeName);
     if (!file || file.text === undefined) return;
-    const blob = new Blob([file.text], { type: 'text/plain' });
+    // One after the other, or an older text could be written last.
+    file.saving = Promise.resolve(file.saving).then(() => saveFile(file, saveAs));
+  }
+
+  async function saveFile(file, saveAs) {
+    const text = file.text;
+    const blob = new Blob([encodeText(file)], { type: 'text/plain' });
     try {
       if (!saveAs && file.handle && file.handle.createWritable) {
         await writeHandle(file.handle, blob);
@@ -673,7 +727,7 @@ sphere {
         if (handle === null && window.showSaveFilePicker) return;  // cancelled
         if (handle) file.handle = handle;
       }
-      file.dirty = false;
+      file.dirty = file.text !== text;  // typing goes on while the file is written
       renderTabs();
       scheduleSave();
       log(`Saved ${file.name}.`, 'note');
@@ -800,30 +854,36 @@ sphere {
     examplesGrid.appendChild(frag);
   }
 
-  async function loadExample(path, savedText) {
-    if (savedText === undefined && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
+  /** `saved`: the stored project, if this is the example from the last visit. The options are then stored ones, too. */
+  async function loadExample(path, saved) {
+    if (!saved && hasUnsavedChanges() && !confirm('Discard unsaved changes?')) return;
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const savedFiles = saved ? saved.files : [];
+    const edited = savedFiles.find((f) => f.name === name && f.dirty);
     let scene;
     try {
       await loadManifest();
       scene = manifest.scenes.find((s) => s.path === path);
       if (!scene) throw new Error('unknown example ' + path);
-      let text = savedText;
-      if (text === undefined) {
+      let text = edited && edited.text;
+      if (!edited) {
         const r = await fetch('scenes/' + path);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         text = await r.text();
       }
-      const name = path.slice(path.lastIndexOf('/') + 1);
       const files = new Map();
-      files.set(name, { name, text, dirty: savedText !== undefined && savedText !== null });
-      setProject({ kind: 'example', example: scene, files, main: name });
+      files.set(name, { name, text, dirty: !!edited });
+      for (const f of savedFiles) {
+        if (f.name !== name) files.set(f.name, { name: f.name, text: f.text, encoding: f.encoding, dirty: f.dirty });
+      }
+      setProject({ kind: 'example', example: scene, files, main: (files.has(saved?.main) && saved.main) || name });
       history.replaceState(null, '', '#example=' + encodeURIComponent(path));
     } catch (e) {
       log(`Could not load example ${path}: ${e.message}`, 'error');
       return;
     }
-    if (savedText === undefined) {
-      applySuggestedOptions(scene);
+    if (!edited) {
+      if (!saved) applySuggestedOptions(scene);
       log(`Loaded example ${path}${scene.description ? ' – ' + scene.description : ''}`, 'note');
       if (scene.options.length) log(`Suggested options: ${scene.options.join('  |  ')}`, 'note');
     }
@@ -941,7 +1001,7 @@ sphere {
     const files = [];
     for (const f of project.files.values()) {
       const path = `${cwd}/${f.name}`;
-      if (f.text !== undefined) files.push({ path, data: f.text });
+      if (f.text !== undefined) files.push({ path, data: encodeText(f) });
       else files.push({ path, data: f.data.slice(0) });
     }
 
@@ -954,9 +1014,9 @@ sphere {
 
     const args = [];
     const ini = isExample ? $('opt-ini').value : '';
-    if (ini) args.push(ini);
-    if (ext(mainName) === 'ini') args.push(mainName);
-    else args.push('+I' + mainName);
+    if (ini) args.push(quoteName(ini));
+    if (ext(mainName) === 'ini') args.push(quoteName(mainName));
+    else args.push('+I' + quoteName(mainName));
     args.push('+O/out/');
 
     const w = parseInt($('opt-width').value, 10);
@@ -1099,7 +1159,8 @@ sphere {
   }
 
   function cancelRender() {
-    if (!job) return;
+    // Another press of Stop would leave a second timer behind, which would end the next render.
+    if (!job || job.cancelled) return;
     job.cancelled = true;
     setState('Stopping…', 'busy');
     job.engine.worker.postMessage({ type: 'cancel' });
@@ -1164,7 +1225,7 @@ sphere {
     } else if (mod && (e.key === 'o' || e.key === 'O')) {
       e.preventDefault();
       openFiles();
-    } else if (e.key === 'Escape' && job) {
+    } else if (e.key === 'Escape' && job && !examplesDialog.open) {  // (there it closes the dialog)
       cancelRender();
     }
   });
@@ -1206,22 +1267,19 @@ sphere {
 
     const hash = new URLSearchParams(location.hash.slice(1));
     const examplePath = hash.get('example');
+    const sp = saved && saved.project;
     if (examplePath) {
-      const sp = saved && saved.project;
-      const savedText = sp && sp.kind === 'example' && sp.example === examplePath && sp.files[0] && sp.files[0].dirty
-        ? sp.files[0].text : undefined;
-      await loadExample(examplePath, savedText);
+      await loadExample(examplePath, sp && sp.kind === 'example' && sp.example === examplePath ? sp : null);
       if (project) return;
     }
 
-    const sp = saved && saved.project;
     if (sp && sp.kind === 'example' && sp.example && sp.files.length) {
-      await loadExample(sp.example, sp.files[0].dirty ? sp.files[0].text : undefined);
+      await loadExample(sp.example, sp);
       if (project) return;
     }
     if (sp && sp.kind === 'local' && sp.files && sp.files.length) {
       const files = new Map();
-      for (const f of sp.files) files.set(f.name, { name: f.name, text: f.text, dirty: f.dirty });
+      for (const f of sp.files) files.set(f.name, { name: f.name, text: f.text, encoding: f.encoding, dirty: f.dirty });
       setProject({ kind: 'local', files, main: sp.main }, sp.active);
       return;
     }

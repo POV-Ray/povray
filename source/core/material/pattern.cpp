@@ -42,6 +42,7 @@
 // Unit header file must be the first file included within POV-Ray *.cpp files (pulls in config)
 #include "core/material/pattern.h"
 
+#include <cstddef>
 #include <limits>
 #include <algorithm>
 
@@ -6080,8 +6081,9 @@ inline float intp3_2(float t, float fa, float fb, float fc, float fd)
 
 // Wrap a cell index into [0, imax). The indices are size_t, so a step to the left of cell 0 arrives here as SIZE_MAX,
 // not -1: do the wrap on a signed value (a plain (i)<0 test was never true, and SIZE_MAX % imax is the wrong cell
-// unless imax is a power of two).
-#define zmax(i,imax) ((size_t)((((POV_LONG)(i)) % ((POV_LONG)(imax)) + ((POV_LONG)(imax))) % ((POV_LONG)(imax))))
+// unless imax is a power of two). The way to POV_LONG goes by ptrdiff_t, which has the size of size_t: where that is
+// 32 bits, as in the web build, SIZE_MAX would otherwise become 4294967295.
+#define zmax(i,imax) ((size_t)((((POV_LONG)(std::ptrdiff_t)(i)) % ((POV_LONG)(imax)) + ((POV_LONG)(imax))) % ((POV_LONG)(imax))))
 
 DBL DensityFilePattern::EvaluateRaw(const Vector3d& EPoint, const Intersection *pIsection, const Ray *pRay, TraceThreadData *pThread) const
 {

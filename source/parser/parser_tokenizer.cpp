@@ -94,14 +94,13 @@ void Parser::Initialize_Tokenizer()
 {
     IStream *rfile = nullptr;
     UCS2String actualFileName;
-    int c;
 
     pre_init_tokenizer ();
 
     rfile = Locate_File(sceneData->inputFile.c_str(),POV_File_Text_POV,actualFileName,true);
     if (rfile != nullptr)
     {
-        Input_File->In_File = new IBufferedTextStream(sceneData->inputFile.c_str(), rfile);
+        Input_File->In_File = new IBufferedTextStream(actualFileName.c_str(), rfile); // (macros that are not kept in memory are read again by this name)
         sceneData->inputFile = actualFileName;
     }
 
@@ -125,15 +124,45 @@ void Parser::Initialize_Tokenizer()
     Max_Trace_Level = MAX_TRACE_LEVEL_DEFAULT;
     Had_Max_Trace_Level = false;
 
-    /* ignore any leading characters if they have character codes above 127, this
-       takes care of UTF-8 files with encoding info at the beginning of the file */
-    for(c = Echo_getc(); c > 127; c = Echo_getc())
+    // a scene file that starts with a UTF-8 signature is taken to be UTF-8 throughout
+    if (SkipFileSignature())
         sceneData->stringEncoding = kStringEncoding_UTF8; // switch to UTF-8 automatically [trf]
-    Echo_ungetc(c);
 
 #if POV_DEBUG
     gBreakpointCounter = 0;
 #endif
+}
+
+
+
+/*****************************************************************************
+*
+* FUNCTION
+*
+* INPUT
+*
+* OUTPUT
+*
+* RETURNS
+*
+* AUTHOR
+*
+* DESCRIPTION
+*
+* CHANGES
+*
+******************************************************************************/
+
+bool Parser::SkipFileSignature()
+{
+    /* ignore any leading characters if they have character codes above 127, this
+       takes care of UTF-8 files with encoding info at the beginning of the file */
+    bool found = false;
+    int c;
+    for(c = Echo_getc(); c > 127; c = Echo_getc())
+        found = true;
+    Echo_ungetc(c);
+    return found;
 }
 
 
@@ -360,6 +389,8 @@ void Parser::Get_Token ()
             Skip_Spaces();
 
         Token.Token_Col_No = col = Echo_Indx;
+        if (Input_File->In_File != nullptr)
+            Token.start = Input_File->In_File->tellg();
         c = Echo_getc();
 
         if (c == EOF)
@@ -1691,7 +1722,20 @@ void Parser::Read_Symbol()
 
                                 DictionaryHold dictionaryHold(*this, table);
                                 Parse_Square_Begin();
-                                dictIndex = Parse_C_String();
+                                {
+                                    // As a subscript of an array, a key is an expression of its own: macros are called in it, and
+                                    // what it uses must have a value, whatever is being read around it.
+                                    bool oldLValueOk = LValue_Ok;
+                                    bool oldInsideIfdef = Inside_Ifdef;
+                                    bool oldOkToDeclare = Ok_To_Declare;
+                                    LValue_Ok = false;
+                                    Inside_Ifdef = false;
+                                    Ok_To_Declare = true;
+                                    dictIndex = Parse_C_String();
+                                    LValue_Ok = oldLValueOk;
+                                    Inside_Ifdef = oldInsideIfdef;
+                                    Ok_To_Declare = oldOkToDeclare;
+                                }
                                 Parse_Square_End();
                                 if (dictionaryHold.Lost())
                                     Error("Cannot access a dictionary element: the dictionary was undefined or replaced while the element's index was being read.");
@@ -2047,6 +2091,7 @@ void Parser::Where_Warning(POVMSObjectPtr msg)
 
 void Parser::Parse_Directive(int After_Hash)
 {
+    const NestingLevel nestingLevel(*this, "Too many nested directives. Is the value of a '#declare' missing?");
     DBL Value, Value2;
     int Flag;
     char *ts;
@@ -2511,10 +2556,19 @@ void Parser::Parse_Directive(int After_Hash)
 
                     {
                         SYM_ENTRY* Entry = Find_Symbol(Table_Index, Cond_Stack[CS_Index].Loop_Identifier);
-                        if ((Entry == nullptr) || (Entry->Token_Number != FLOAT_ID_TOKEN))
+                        TOKEN type = (Entry != nullptr) ? Entry->Token_Number : IDENTIFIER_TOKEN;
+                        void* data = (Entry != nullptr) ? Entry->Data : nullptr;
+                        if (type == PARAMETER_ID_TOKEN)
+                        {
+                            // The loop variable is a parameter of the macro, and stands for a variable of the caller's.
+                            POV_PARAM* parameter = reinterpret_cast<POV_PARAM *>(data);
+                            type = ((parameter->array != nullptr) ? parameter->array->ElementType(parameter->arrayIndex) : *parameter->NumberPtr);
+                            data = *parameter->DataPtr;
+                        }
+                        if ((type != FLOAT_ID_TOKEN) || (data == nullptr))
                             Error ("#for loop variable must remain defined and numerical during loop.");
 
-                        DBL* CurrentPtr = reinterpret_cast<DBL *>(Entry->Data);
+                        DBL* CurrentPtr = reinterpret_cast<DBL *>(data);
                         DBL  End        = Cond_Stack[CS_Index].For_Loop_End;
                         DBL  Step       = Cond_Stack[CS_Index].For_Loop_Step;
 
@@ -3060,6 +3114,9 @@ void Parser::Open_Include()
 
     Input_File->R_Flag=false;
 
+    // a UTF-8 signature is skipped as in the scene file, but leaves the scene's string encoding as it is
+    (void)SkipFileSignature();
+
     Add_Sym_Table();
 
     Token.Token_Id = END_OF_FILE_TOKEN;
@@ -3321,18 +3378,16 @@ void Parser::Destroy_Table(int index)
 Parser::SYM_TABLE *Parser::Copy_Sym_Table (const Parser::SYM_TABLE *table)
 {
     SYM_TABLE *newTable = Create_Sym_Table (true);
-    SYM_ENTRY *Entry, *newEntry;
 
     for(int i = SYM_TABLE_SIZE - 1; i >= 0; i--)
     {
-        Entry = table->Table[i];
-
-        while(Entry)
+        // The order has to stay: if a name is there twice, the first one is the one that counts.
+        SYM_ENTRY **end = &(newTable->Table[i]);
+        for (const SYM_ENTRY *Entry = table->Table[i]; Entry != nullptr; Entry = Entry->next)
         {
-            newEntry = Copy_Entry (Entry);
-            newEntry->next = newTable->Table[i];
-            newTable->Table[i] = newEntry;
-            Entry = Entry->next;
+            *end = Copy_Entry (Entry);
+            (*end)->next = nullptr;
+            end = &((*end)->next);
         }
     }
 
@@ -3818,26 +3873,28 @@ void Parser::Invoke_Macro()
         UCS2String ign;
         /* Not in same file */
         Cond_Stack[CS_Index].Macro_Same_Flag=false;
-        Cond_Stack[CS_Index].Macro_File = Input_File->In_File;
 //  POV_DELETE(Input_File->In_File, IStream);
         Got_EOF=false;
         Input_File->R_Flag=false;
         IStream *is;
+        ITextStream *macroStream = nullptr;
         if (PMac->Cache)
         {
-            Input_File->In_File = new IMemTextStream(PMac->Macro_Filename, Cond_Stack[CS_Index].PMac->Cache, PMac->CacheSize, PMac->Macro_File_Pos);
+            macroStream = new IMemTextStream(PMac->Macro_Filename, Cond_Stack[CS_Index].PMac->Cache, PMac->CacheSize, PMac->Macro_File_Pos);
         }
         else
         {
             is = Locate_File (PMac->Macro_Filename, POV_File_Text_Macro, ign, true);
             if (is == nullptr)
-            {
-                Input_File->In_File = nullptr;  /* Keeps from closing failed file. */
                 Error ("Cannot open macro file '%s'.", UCS2toASCIIString(UCS2String(PMac->Macro_Filename)).c_str());
-            }
             else
-                Input_File->In_File = new IBufferedTextStream(PMac->Macro_Filename, is);
+                macroStream = new IBufferedTextStream(PMac->Macro_Filename, is);
         }
+        // Hand the current stream over to the conditional stack only now that its replacement exists:
+        // if opening the latter fails with an exception, each stream must still have exactly one owner,
+        // or the clean-up would delete the current stream twice.
+        Cond_Stack[CS_Index].Macro_File = Input_File->In_File;
+        Input_File->In_File = macroStream;
     }
     else
     {
@@ -4148,14 +4205,21 @@ void Parser::Parse_Initalizer (int Sub, size_t Base, POV_ARRAY *a)
     }
     Parse_End();
 
-    // At the end of the whole array, the next word must not be looked up yet: it may be the array's own name, and that still
-    // stands for the array's old value.
+    // (A comma behind the whole array separates it from the next item of the list it stands in, so it is not for us.)
+    if (Sub > 0)
+        Parse_Comma();
+};
+
+/// Skips a comma behind the values of an array that is declared by itself. It separates nothing, but it has always been accepted.
+void Parser::Skip_Stray_Comma()
+{
+    // The next word must not be looked up yet: it may be the array's own name, and that still stands for the array's old value.
     Skip_Spaces();
     int c = Echo_getc();
     Echo_ungetc(c);
-    if ((Sub > 0) || (c == ','))
+    if (c == ',')
         Parse_Comma();
-};
+}
 
 void Parser::Parse_Fopen(void)
 {
@@ -4166,14 +4230,31 @@ void Parser::Parse_Fopen(void)
     UCS2String fileName;
     UCS2String ign;
     SYM_ENTRY *Entry;
+    UCS2String directiveFileName;
+    SourceInfo directiveSource;
 
     New=reinterpret_cast<DATA_FILE *>(POV_MALLOC(sizeof(DATA_FILE),"user file"));
     New->In_File = nullptr;
     New->Out_File = nullptr;
+    New->fopenSource = nullptr;
 
     // Safeguard against accidental nesting of other file access directives inside the `#fopen`
     // directive (or the user forgetting portions of the directive).
     New->busyParsing = true;
+
+    // Take note of where this directive is, for the error message in case it turns out to lack its
+    // access mode (see `FileBusyError()`). The file name is copied because the file may be closed
+    // by then, the directive being the last thing in an include file.
+    if (Token.FileHandle != nullptr)
+    {
+        directiveFileName = Token.FileHandle->name();
+        directiveSource.name = nullptr;
+        directiveSource.filename = const_cast<UCS2 *>(directiveFileName.c_str());
+        directiveSource.filepos.lineno = Token.Token_File_Pos.lineno;
+        directiveSource.filepos.offset = Token.FileHandle->tellg().offset;
+        directiveSource.col = Token.Token_Col_No;
+        New->fopenSource = &directiveSource;
+    }
 
     GET(IDENTIFIER_TOKEN)
     Entry = Add_Symbol (SYM_TABLE_GLOBAL,Token.Token_String,FILE_ID_TOKEN);
@@ -4226,6 +4307,27 @@ void Parser::Parse_Fopen(void)
     END_EXPECT
 
     New->busyParsing = false;
+    New->fopenSource = nullptr;
+}
+
+/// Reports the use of a data file by a directive inside another directive that is still using that file.
+///
+/// If the outer directive is the file's `#fopen`, it cannot have come to its access mode yet, and the
+/// likely cause is that it has none: a directive that uses the file follows the file name. This is
+/// reported as such, at the `#fopen` directive. Any other case is reported as a nesting of directives.
+///
+/// @param[in]  file    The file, which must be marked as busy.
+///
+void Parser::FileBusyError(const DATA_FILE *file)
+{
+    if (file->fopenSource != nullptr)
+    {
+        const SourceInfo& loc = *(file->fopenSource);
+        const char *text = "Missing 'read', 'write' or 'append' after the file name of this '#fopen' directive.";
+        messageFactory.ErrorAt(POV_EXCEPTION(kParseErr, text), loc.filename, loc.filepos.lineno, loc.col, loc.filepos.offset, "%s", text);
+    }
+
+    Error ("Can't nest directives accessing the same file.");
 }
 
 void Parser::Parse_Fclose(void)
@@ -4236,7 +4338,7 @@ void Parser::Parse_Fclose(void)
         CASE(FILE_ID_TOKEN)
             Data=reinterpret_cast<DATA_FILE *>(Token.Data);
             if (Data->busyParsing)
-                Error ("Can't nest directives accessing the same file.");
+                FileBusyError(Data);
             // NB no need to set Data->busyParsing, as we're not reading any tokens where the
             // tokenizer might stumble upon nested file access directives
             if (Data->In_File != nullptr)
@@ -4270,7 +4372,7 @@ void Parser::Parse_Read()
     GET(FILE_ID_TOKEN)
     User_File=reinterpret_cast<DATA_FILE *>(Token.Data);
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     File_Id=POV_STRDUP(Token.Token_String);
     if (User_File->In_File == nullptr)
         Error("Cannot read from file %s because the file is open for writing only.", UCS2toASCIIString(UCS2String(User_File->Out_File->name())).c_str());
@@ -4365,6 +4467,38 @@ void Parser::Parse_Read()
     POV_FREE(File_Id);
 }
 
+/// Skips the comma between two values of a data file, or whatever else stands there.
+///
+/// Values need no comma between them: a number that has a blank in front of it is the next value, with or without a sign. Any other word or
+/// character is skipped just as a comma is. Files with units, semicolons, dates and the like have always been read in this way.
+void Parser::Parse_Data_Separator()
+{
+    const ITextStream *file = Input_File->In_File;
+    const POV_OFF_T end = Input_File->In_File->tellg().offset;
+
+    if (Parse_Comma())
+        return;
+
+    // (If it is in another file, that is because a macro has been called or has ended. The two are separate then.)
+    if ((Input_File->In_File == file) && (Token.start.offset <= end))
+        return;
+
+    bool isNumber = ((Token.Token_Id == FLOAT_FUNCT_TOKEN) && (Token.Function_Id == FLOAT_TOKEN));
+    if ((Token.Token_Id == DASH_TOKEN) || (Token.Token_Id == PLUS_TOKEN))
+    {
+        const int c = Echo_getc();
+        Echo_ungetc(c);
+        isNumber = ((c == '.') || ((c >= '0') && (c <= '9')));
+    }
+
+    if (isNumber && Input_File->In_File->seekg(Token.start))
+    {
+        // It will be read again as the next value.
+        Echo_Indx = Token.Token_Col_No;
+        Token.Unget_Token = false;
+    }
+}
+
 int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,void **DataPtr,SYM_ENTRY *entry,POV_ARRAY *array)
 {
     pov_base::ITextStream *Temp;
@@ -4396,7 +4530,7 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
                 UNGET
                 Val=Parse_Signed_Float();
                 Assign_LValue(target, FLOAT_ID_TOKEN, reinterpret_cast<void *>(new DBL(Val)));
-                Parse_Comma(); /* data file comma between 2 data items  */
+                Parse_Data_Separator();
             END_CASE
 
             CASE (LEFT_ANGLE_TOKEN)
@@ -4450,12 +4584,12 @@ int Parser::Parse_Read_Value(DATA_FILE *User_File,int Previous,int *NumberPtr,vo
                         break;
                 }
 
-                Parse_Comma(); // data file comma between 2 data items
+                Parse_Data_Separator();
             END_CASE
 
             CASE(STRING_LITERAL_TOKEN)
                 Assign_LValue(target, STRING_ID_TOKEN, String_Literal_To_UCS2(Token.Token_String, false));
-                Parse_Comma(); // data file comma between 2 data items
+                Parse_Data_Separator();
             END_CASE
 
             CASE (END_OF_FILE_TOKEN)
@@ -4507,7 +4641,7 @@ void Parser::Parse_Write(void)
 
     User_File=reinterpret_cast<DATA_FILE *>(Token.Data);
     if (User_File->busyParsing)
-        Error ("Can't nest directives accessing the same file.");
+        FileBusyError(User_File);
     if (User_File->Out_File == nullptr)
         Error("Cannot write to file %s because the file is open for reading only.", UCS2toASCIIString(UCS2String(User_File->In_File->name())).c_str());
 
@@ -4806,17 +4940,32 @@ int Parser::Parse_For_Param (char** IdentifierPtr, DBL* EndPtr, DBL* StepPtr)
 
     LValue_Ok = false;
 
-    *Token.NumberPtr = FLOAT_ID_TOKEN;
-    Test_Redefine(Previous,Token.NumberPtr,*Token.DataPtr, true);
-    *Token.DataPtr   = reinterpret_cast<void *>(Create_Float());
-    DBL* CurrentPtr = (reinterpret_cast<DBL *>(*Token.DataPtr));
+    // (A parameter of a macro can stand for an element of an array.)
+    const LValue variable = { Token.NumberPtr, Token.DataPtr, Previous, nullptr, ((Temp_Entry == nullptr) ? Token.array : nullptr), Token.arrayIndex, true, false };
+    Assign_LValue(variable, FLOAT_ID_TOKEN, reinterpret_cast<void *>(Create_Float()));
+
+    // A directive between the arguments can undefine the variable, or give it another value.
+    Reference reference(Token);
+    if (Temp_Entry != nullptr)
+    {
+        reference.entry = Temp_Entry;
+        reference.array = nullptr;
+    }
+    const ValueHold loopVariable(*this, reference);
+    const auto current = [&]() -> DBL&
+    {
+        if ((loopVariable.Type() != FLOAT_ID_TOKEN) || (loopVariable.Data() == nullptr))
+            Error("#for loop variable must remain defined and numerical during loop.");
+        return *reinterpret_cast<DBL *>(loopVariable.Data());
+    };
 
     size_t len = strlen(Token.Token_String)+1;
     *IdentifierPtr = reinterpret_cast<char *>(POV_MALLOC(len, "loop identifier"));
     memcpy(*IdentifierPtr, Token.Token_String, len);
 
     Parse_Comma();
-    *CurrentPtr = Parse_Float();
+    const DBL start = Parse_Float();
+    current() = start;
     Parse_Comma();
     *EndPtr = Parse_Float();
     Parse_Comma();
@@ -4827,8 +4976,8 @@ int Parser::Parse_For_Param (char** IdentifierPtr, DBL* EndPtr, DBL* StepPtr)
 
     Parse_Paren_End();
 
-    return ((*StepPtr > 0) && (*CurrentPtr < *EndPtr + EPSILON)) ||
-           ((*StepPtr < 0) && (*CurrentPtr > *EndPtr - EPSILON));
+    return ((*StepPtr > 0) && (current() < *EndPtr + EPSILON)) ||
+           ((*StepPtr < 0) && (current() > *EndPtr - EPSILON));
 }
 
 /*****************************************************************************
@@ -4876,7 +5025,14 @@ void Parser::IncludeHeader(const UCS2String& formalFileName)
         // a built-in file is known by its pseudo-path, so that messages say where it came from
         Input_File->In_File = new IBufferedTextStream(IsBuiltinFilePath(actualFileName) ? actualFileName.c_str() : formalFileName.c_str(), is);
 
+    // the end of the scene file may already have been met (by the check for a signature in an empty scene file);
+    // that is not the end of this file, and while it stands Echo_ungetc() drops what it is given
+    Got_EOF = false;
+
     Input_File->R_Flag=false;
+
+    // a UTF-8 signature is skipped as in the scene file, but leaves the scene's string encoding as it is
+    (void)SkipFileSignature();
 
     Add_Sym_Table();
 

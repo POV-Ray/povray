@@ -233,7 +233,10 @@ namespace pov_frontend
                         return kContinue;
                     break;
                 case SDL_MOUSEBUTTONDOWN:
-                    return kContinue;
+                    // any button; the wheel counts as buttons 4 and up and is left out
+                    if (event.button.button <= SDL_BUTTON_RIGHT)
+                        return kContinue;
+                    break;
                 case SDL_VIDEOEXPOSE:
                     // the window was uncovered: draw the picture again
                     if (m_display != nullptr)

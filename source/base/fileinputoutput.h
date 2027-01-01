@@ -153,7 +153,7 @@ class IFileStream : public IStream
 
         virtual bool eof() const { return(fail ? true : feof(f) != 0); }
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set);
-        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : POV_FTELL(f)); }
         virtual bool clearstate() { if (f != nullptr) fail = false; return !fail; }
 
         virtual bool read(void *buffer, size_t count);
@@ -212,7 +212,7 @@ class OStream : public IOBase
         ~OStream();
 
         virtual bool seekg(POV_OFF_T pos, unsigned int whence = seek_set);
-        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : ftell(f)); }
+        virtual POV_OFF_T tellg() const { return(f == nullptr ? -1 : POV_FTELL(f)); }
         inline bool clearstate() { if (f != nullptr) fail = false; return !fail; }
         virtual bool eof() const { return(fail ? true : feof(f) != 0); }
 
@@ -234,6 +234,10 @@ UCS2String GetFileName(const Path& p);
 
 /// Tells whether a file exists and can be opened for reading; a directory does not count.
 bool CheckIfFileExists(const Path& p);
+
+/// Tells whether a name stands for something that is neither a file nor a directory: a pipe, a FIFO or a device, also by
+/// way of a symbolic link. It is not opened for this, as that could disturb it or wait for its other end.
+bool IsSpecialFile(const Path& p);
 
 /// Tells whether a file can be opened for writing, so that an output file that cannot be written is found before
 /// the work that is to produce it. The test needs only write permission, and it never truncates a file nor removes

@@ -317,6 +317,7 @@ void Parser::FNSyntax_DeleteExpression(ExprNode *node)
 
 ExprNode *Parser::parse_expr()
 {
+    const NestingLevel nestingLevel(*this, "Too many nested expressions.");
     ExprNode *current = nullptr;
     ExprNode *node = nullptr;
     TOKEN token;
@@ -915,6 +916,29 @@ bool Parser::expr_err(ExprNode *&, int stage, int)
 }
 
 
+/// Whether the operands on both sides of an operator can be combined, without regard to what stands in front of them.
+///
+/// Operators of the same rank are applied from left to right: `x/2*3` is `(x/2)*3`, and not `x/(2*3)`.
+static bool can_combine_operands(const ExprNode *node)
+{
+    const ExprNode *left = node->prev;
+    if (left->prev == nullptr)
+        return true; // nothing stands in front of them
+    switch (node->op)
+    {
+        case OP_ADD: // (Constants are not subtracted any more at this point.)
+        case OP_AND:
+        case OP_OR:
+            return (left->op == node->op);
+        case OP_MUL:
+        case OP_DIV:
+            return (left->op == OP_MUL);
+        default:
+            return false;
+    }
+}
+
+
 /*****************************************************************************
 *
 * FUNCTION
@@ -948,6 +972,7 @@ bool Parser::expr_err(ExprNode *&, int stage, int)
 void Parser::optimise_expr(ExprNode *node)
 {
     ExprNode *left,*right,*ptr,*temp;
+    ExprNode *done = nullptr; // what stands behind a minus sign, once it has been optimised
     DBL result;
     bool have_result;
     int op,cnt;
@@ -992,6 +1017,7 @@ void Parser::optimise_expr(ExprNode *node)
                 if (ptr != nullptr)
                 {
                     optimise_expr(ptr->child);
+                    done = ptr->child;
                     if (ptr->child != nullptr)
                     {
                         left = ptr->child;
@@ -1027,6 +1053,11 @@ void Parser::optimise_expr(ExprNode *node)
             left = ptr->prev->child;
             right = ptr->child;
 
+            // (Doing it twice at each level would take twice as long with each level.)
+            if (right != done)
+                optimise_expr(right);
+
+            // To subtract a constant is to add it with the other sign, which can be combined with what follows.
             if ((right != nullptr) && (ptr->op == OP_SUB))
             {
                 if(right->op == OP_CONSTANT)
@@ -1036,9 +1067,7 @@ void Parser::optimise_expr(ExprNode *node)
                 }
             }
 
-            optimise_expr(right);
-
-            if ((left != nullptr) && (right != nullptr) &&
+            if ((left != nullptr) && (right != nullptr) && can_combine_operands(ptr) &&
                 (((ptr->op != OP_MUL) && (ptr->op != OP_DIV)) ||
                  !left_subtree_has_variable_expr(ptr)))
             {

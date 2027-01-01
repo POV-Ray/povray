@@ -245,12 +245,8 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray)
             BSPIntersectFunctor ifn(bestisect, ray, sceneData->objects, threadData);
             bool found = false;
 
-            mailbox.clear();
-
-            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
-            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH);
-
-            // test infinite objects
+            // Test infinite objects first, as bounding slabs do: of two surfaces at exactly the same depth, the one that is tested
+            // first is the one that counts. An object that stands on a plane thus looks the same with both methods.
             for(vector<ObjectPtr>::iterator it = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; it != sceneData->objects.end(); it++)
             {
                 Intersection isect;
@@ -261,6 +257,12 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray)
                     found = true;
                 }
             }
+
+            mailbox.clear();
+
+            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
+            if((*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH))
+                found = true;
 
             return found;
         }
@@ -301,12 +303,8 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray, const RayO
             BSPIntersectCondFunctor ifn(bestisect, ray, sceneData->objects, threadData, precondition, postcondition);
             bool found = false;
 
-            mailbox.clear();
-
-            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
-            found = (*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH);
-
-            // test infinite objects
+            // Test infinite objects first, as bounding slabs do: of two surfaces at exactly the same depth, the one that is tested
+            // first is the one that counts. An object that stands on a plane thus looks the same with both methods.
             for(vector<ObjectPtr>::iterator it = sceneData->objects.begin() + sceneData->numberOfFiniteObjects; it != sceneData->objects.end(); it++)
             {
                 if(precondition(ray, *it, 0.0) == true)
@@ -320,6 +318,12 @@ bool Trace::FindIntersection(Intersection& bestisect, const Ray& ray, const RayO
                     }
                 }
             }
+
+            mailbox.clear();
+
+            // the tree follows the ray only from the least depth at which a hit is accepted (see FindIntersection)
+            if((*(sceneData->tree))(ray, ifn, mailbox, bestisect.Depth, ray.IsSubsurfaceRay() ? 0.0 : MIN_ISECT_DEPTH))
+                found = true;
 
             return found;
         }

@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <vector>
 
 #include "base/fileinputoutput.h"
 
@@ -227,7 +228,8 @@ struct GlyphHeader
     SHORT yMin;
     SHORT xMax;
     SHORT yMax;
-    GlyphHeader() : numContours(0), xMin(0), yMin(0), xMax(0), yMax(0) {}
+    SHORT leftEdge;     ///< xMin as the font gives it, which goes with the left side bearing; the others are corrected to hold all points
+    GlyphHeader() : numContours(0), xMin(0), yMin(0), xMax(0), yMax(0), leftEdge(0) {}
 };
 
 struct GlyphOutline
@@ -314,11 +316,14 @@ struct TrueTypeInfo
     KernTables kerning_tables;        /* Kerning info for this font */
     USHORT numberOfHMetrics;          /* The number of explicit spacings */
     longHorMetric *hmtx_table;        /* Horizontal spacing info */
-    ULONG glyphIDoffset;              /* Offset for Type 4 encoding tables */
-    USHORT segCount, searchRange,     /* Counts for Type 4 encoding tables */
-           entrySelector, rangeShift;
-    USHORT *startCount, *endCount,    /* Type 4 (MS) encoding tables */
-           *idDelta, *idRangeOffset;
+
+    /// A table of format 4 (Microsoft), which gives the glyphs for ranges of characters.
+    struct SegmentTable
+    {
+        std::vector<USHORT> startCount, endCount, idDelta, idRangeOffset;
+        ULONG glyphIDoffset;          /* Where the last one is in the file */
+    };
+    std::map<int, SegmentTable> segmentTables;  /* Those read so far, by their place in the file */
 };
 
 /*****************************************************************************
@@ -511,7 +516,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
         if (i == 0) /* Ignore spacing on the left for the first character only */
         {
             /* Shift the glyph to start at the origin */
-            total_offset[X] = -ttf->glyph->header.xMin * funit_size;
+            total_offset[X] = -ttf->glyph->header.leftEdge * funit_size;
 
             Compute_Translation_Transform(&Trans, total_offset);
 
@@ -536,7 +541,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
             for (j = 0; j < ffile->info->kerning_tables.nTables; j++)
             {
                 table = ffile->info->kerning_tables.tables;
-                coverage = table->coverage;
+                coverage = table[j].coverage;
 
                 /*
                  * Don't use vertical kerning until such a time when we support
@@ -546,16 +551,13 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                     continue;
 
                 /*
-                 * If we were keen, we could do a binary search for this
-                 * character combination, since the pairs are sorted in
-                 * order as if the left and right index values were a 32 bit
-                 * unsigned int (mostly - at least they are sorted on the
-                 * left glyph).  Something to do when everything else works...
+                 * NB: The pairs should be sorted by their glyphs, but in some
+                 * fonts they are not, so we have to look at all of them.
                  */
                 for (k = 0; k < table[j].nPairs; k++)
                 {
                     if (table[j].kern_pairs[k].left == last_index &&
-                        table[j].kern_pairs[k].right == ttf->glyph->myMetrics)
+                        table[j].kern_pairs[k].right == glyph_index)
                     {
 #ifdef TTF_DEBUG2
                         Debug_Info("Found a kerning for <%d, %d> = %d\n",
@@ -608,11 +610,6 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
                         }
                         break;
                     }
-                    /* Abort now if we have passed all potential matches */
-                    else if (table[j].kern_pairs[k].left > last_index)
-                    {
-                        break;
-                    }
                 }
             }
             kern_value_x = (kern_value_x > kern_value_min_x ?
@@ -629,7 +626,7 @@ void TrueType::ProcessNewTTF(CSG *Object, TrueTypeFont *ffile, const UCS2 *text_
              */
             local_offset[X] = total_offset[X] +
                               (DBL)(ffile->info->hmtx_table[ttf->glyph->glyph_index].lsb -
-                                    ttf->glyph->header.xMin + kern_value_x) * funit_size;
+                                    ttf->glyph->header.leftEdge + kern_value_x) * funit_size;
             local_offset[Y] = total_offset[Y] + (DBL)kern_value_y * funit_size;
             // The Z part of the offset steps each character back ("any extra translation between each character").
             local_offset[Z] = total_offset[Z];
@@ -1326,6 +1323,8 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
     sfnt_platformEntry cmapEntry;
     sfnt_mappingTable encodingTable;
     int i, j, table_count;
+    USHORT glyph_index;
+    bool searched = false;
 
     /* Move to the start of the character map, skipping the 2 byte version */
     ffile->fp->seekg (ffile->info->cmap_table_offset + 2);
@@ -1339,6 +1338,9 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
     /*
      * Search the tables until we find the glyph index for the search character.
      * Just return the first one we find...
+     *
+     * NB: The numbers of the characters are taken as they are, whatever the table. All tables agree on those below 128. Above
+     * that, only a Unicode table can help if a character is not in the first one; another would give a wrong glyph.
      */
 
     initial_table_offset = ffile->fp->tellg (); /* Save the initial position */
@@ -1364,6 +1366,11 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
              * The search is done according to user preference.
              */
             if ( ffile->info->platformID[j] != cmapEntry.platformID ) /* [JAC 01/99] */
+            {
+                continue;
+            }
+            if (searched && (search_char > 127) &&
+                (cmapEntry.platformID != 0) && ((cmapEntry.platformID != 3) || (cmapEntry.specificID != 1)))
             {
                 continue;
             }
@@ -1393,7 +1400,10 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
                 Debug_Info("Apple standard index mapping\n");
                 #endif
 
-                return(ProcessFormat0Glyph(ffile, search_char));
+                glyph_index = ProcessFormat0Glyph(ffile, search_char);
+                if (glyph_index != 0)
+                    return glyph_index;
+                searched = true;
             }
             #if 0  /* Want to get the rest of these working first */
             else if (encodingTable.format == 2)
@@ -1413,7 +1423,10 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
                 Debug_Info("Microsoft standard index mapping\n");
                 #endif
 
-                return(ProcessFormat4Glyph(ffile, search_char));
+                glyph_index = ProcessFormat4Glyph(ffile, search_char);
+                if (glyph_index != 0)
+                    return glyph_index;
+                searched = true;
             }
             else if (encodingTable.format == 6)
             {
@@ -1421,7 +1434,10 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
                 Debug_Info("Trimmed table mapping\n");
                 #endif
 
-                return(ProcessFormat6Glyph(ffile, search_char));
+                glyph_index = ProcessFormat6Glyph(ffile, search_char);
+                if (glyph_index != 0)
+                    return glyph_index;
+                searched = true;
             }
             #ifdef TTF_DEBUG
             else
@@ -1435,9 +1451,8 @@ USHORT ProcessCharMap(TrueTypeFont *ffile, unsigned int search_char)
     }
 
     /*
-     * No character mapping was found - very odd, we should really have had the
-     * character in at least one table.  Perhaps getting here means we didn't
-     * have any character mapping tables.  '0' means no mapping.
+     * The font does not have the character, or it doesn't have any character
+     * mapping tables that we can read.  '0' means no mapping.
      */
 
     return 0;
@@ -1521,66 +1536,69 @@ USHORT ProcessFormat4Glyph(TrueTypeFont *ffile, unsigned int search_char)
     unsigned int glyph_index = 0;  /* Set the glyph index to "not present" */
 
     /*
-     * If this is the first time we are here, read all of the segment headers,
-     * and save them for later calls to this function, rather than seeking and
-     * mallocing for each character
+     * If this is the first time we are here for this table, read all of its
+     * segment headers, and save them for later calls to this function, rather
+     * than seeking and mallocing for each character
      */
-    if (ffile->info->segCount == 0)
+    const int position = ffile->fp->tellg ();
+    std::map<int, TrueTypeInfo::SegmentTable>::iterator saved = ffile->info->segmentTables.find(position);
+    if (saved == ffile->info->segmentTables.end())
     {
-        USHORT temp16;
+        TrueTypeInfo::SegmentTable table;
 
-        ffile->info->segCount = READUSHORT(ffile->fp) >> 1;
-        ffile->info->searchRange = READUSHORT(ffile->fp);
-        ffile->info->entrySelector = READUSHORT(ffile->fp);
-        ffile->info->rangeShift = READUSHORT(ffile->fp);
+        const int count = READUSHORT(ffile->fp) >> 1; /* 0 in a damaged font */
+        ffile->fp->seekg (3*2, IOBase::seek_cur); /* Skip over what is only meant to speed up a search */
 
         /* Now allocate and read in the segment arrays */
 
-        ffile->info->endCount = new USHORT[ffile->info->segCount];
-        ffile->info->startCount = new USHORT[ffile->info->segCount];
-        ffile->info->idDelta = new USHORT[ffile->info->segCount];
-        ffile->info->idRangeOffset = new USHORT[ffile->info->segCount];
+        table.endCount.resize(count);
+        table.startCount.resize(count);
+        table.idDelta.resize(count);
+        table.idRangeOffset.resize(count);
 
-        for (i = 0; i < ffile->info->segCount; i++)
+        for (i = 0; i < count; i++)
         {
-            ffile->info->endCount[i] = READUSHORT(ffile->fp);
+            table.endCount[i] = READUSHORT(ffile->fp);
         }
 
-        temp16 = READUSHORT(ffile->fp);  /* Skip over 'reservedPad' */
+        ffile->fp->seekg (2, IOBase::seek_cur);  /* Skip over 'reservedPad' */
 
-        for (i = 0; i < ffile->info->segCount; i++)
+        for (i = 0; i < count; i++)
         {
-            ffile->info->startCount[i] = READUSHORT(ffile->fp);
+            table.startCount[i] = READUSHORT(ffile->fp);
         }
 
-        for (i = 0; i < ffile->info->segCount; i++)
+        for (i = 0; i < count; i++)
         {
-            ffile->info->idDelta[i] = READUSHORT(ffile->fp);
+            table.idDelta[i] = READUSHORT(ffile->fp);
         }
 
         /* location of start of idRangeOffset */
-        ffile->info->glyphIDoffset = ffile->fp->tellg ();
+        table.glyphIDoffset = ffile->fp->tellg ();
 
-        for (i = 0; i < ffile->info->segCount; i++)
+        for (i = 0; i < count; i++)
         {
-            ffile->info->idRangeOffset[i] = READUSHORT(ffile->fp);
+            table.idRangeOffset[i] = READUSHORT(ffile->fp);
         }
+
+        saved = ffile->info->segmentTables.insert(std::make_pair(position, table)).first;
     }
+    const TrueTypeInfo::SegmentTable& segments = saved->second;
 
     /* Search the segments for our character */
 
 glyph_search:
-    for (i = 0; i < ffile->info->segCount; i++)
+    for (i = 0; i < int(segments.endCount.size()); i++)
     {
-        if (search_char <= ffile->info->endCount[i])
+        if (search_char <= segments.endCount[i])
         {
-            if (search_char >= ffile->info->startCount[i])
+            if (search_char >= segments.startCount[i])
             {
                 /* Found correct range for this character */
 
-                if (ffile->info->idRangeOffset[i] == 0)
+                if (segments.idRangeOffset[i] == 0)
                 {
-                    glyph_index = search_char + ffile->info->idDelta[i];
+                    glyph_index = search_char + segments.idDelta[i];
                 }
                 else
                 {
@@ -1591,13 +1609,13 @@ glyph_search:
                      *
                      * (glyphIDoffset + i*2 + idRangeOffset[i]) == &idRangeOffset[i]
                      */
-                    ffile->fp->seekg (ffile->info->glyphIDoffset + 2*i + ffile->info->idRangeOffset[i]+
-                                     2*(search_char - ffile->info->startCount[i]));
+                    ffile->fp->seekg (segments.glyphIDoffset + 2*i + segments.idRangeOffset[i]+
+                                     2*(search_char - segments.startCount[i]));
 
                     glyph_index = READUSHORT(ffile->fp);
 
                     if (glyph_index != 0)
-                        glyph_index = glyph_index + ffile->info->idDelta[i];
+                        glyph_index = glyph_index + segments.idDelta[i];
                 }
             }
             break;
@@ -1618,8 +1636,6 @@ glyph_search:
 #endif
         goto glyph_search;
     }
-
-    /* Deallocate the memory we used for the segment arrays */
 
     return glyph_index;
 }
@@ -1846,6 +1862,7 @@ std::unique_ptr<GlyphOutline> ExtractGlyphOutline(TrueTypeFont *ffile, unsigned 
         ttglyph->header.yMin = READFWORD(ffile->fp);   /* unreliable in */
         ttglyph->header.xMax = READFWORD(ffile->fp);   /* some fonts.   */
         ttglyph->header.yMax = READFWORD(ffile->fp);
+        ttglyph->header.leftEdge = ttglyph->header.xMin;
     }
 
 #ifdef TTF_DEBUG
@@ -3126,16 +3143,7 @@ TrueTypeInfo::TrueTypeInfo() :
     indexToLocFormat(0),
     loca_table(nullptr),
     numberOfHMetrics(0),
-    hmtx_table(nullptr),
-    glyphIDoffset(0),
-    segCount(0),
-    searchRange(0),
-    entrySelector(0),
-    rangeShift(0),
-    startCount(nullptr),
-    endCount(nullptr),
-    idDelta(nullptr),
-    idRangeOffset(nullptr)
+    hmtx_table(nullptr)
 {
     for (int i = 0; i < 4; i ++)
     {
@@ -3172,18 +3180,6 @@ TrueTypeInfo::~TrueTypeInfo()
 
     if (hmtx_table != nullptr)
         delete[] hmtx_table;
-
-    if (endCount != nullptr)
-        delete[] endCount;
-
-    if (startCount != nullptr)
-        delete[] startCount;
-
-    if (idDelta != nullptr)
-        delete[] idDelta;
-
-    if (idRangeOffset != nullptr)
-        delete[] idRangeOffset;
 }
 
 }

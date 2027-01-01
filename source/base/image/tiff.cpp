@@ -38,6 +38,9 @@
 
 #ifndef LIBTIFF_MISSING
 
+// C++ variants of standard C header files
+#include <cstdint>
+
 // Standard C++ header files
 #include <string>
 #include <vector>
@@ -70,7 +73,7 @@ namespace Tiff
 {
 
 /* Do any of the entries in the color map contain values larger than 255? */
-static int checkcmap(int n, const uint16* r, const uint16* g, const uint16* b)
+static int checkcmap(int n, const uint16_t* r, const uint16_t* g, const uint16_t* b)
 {
     while(n-- > 0)
         if((*(r++) >= 256) || (*(g++) >= 256) || (*(b++) >= 256))
@@ -168,14 +171,14 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
     long                  LineSize;
     TIFF                  *tif;
     Image                 *image ;
-    uint16                BitsPerSample;
-    uint16                BytesPerSample = 1;
-    uint16                PhotometricInterpretation;
-    uint16                SamplePerPixel;
-    uint16                Orientation;
-    uint16                ExtraSamples;
-    uint16*               ExtraSampleInfo;
-    uint32                RowsPerStrip;
+    uint16_t              BitsPerSample;
+    uint16_t              BytesPerSample = 1;
+    uint16_t              PhotometricInterpretation;
+    uint16_t              SamplePerPixel;
+    uint16_t              Orientation;
+    uint16_t              ExtraSamples;
+    uint16_t*             ExtraSampleInfo;
+    uint32_t              RowsPerStrip;
     unsigned int          width;
     unsigned int          height;
 
@@ -204,19 +207,28 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         TIFFClose(tif);
     options.CheckSize(width, height);
     TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &BitsPerSample);
-    TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
-    TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation);
-    TIFFGetField(tif, TIFFTAG_ORIENTATION, &Orientation);
+    // A file with only one strip need not say how many rows that has. The library then gives a very high number.
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &RowsPerStrip);
+    if (RowsPerStrip > height)
+        RowsPerStrip = height;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &Orientation);
     TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &SamplePerPixel);
     TIFFGetFieldDefaulted(tif, TIFFTAG_EXTRASAMPLES, &ExtraSamples, &ExtraSampleInfo);
+    // If the file does not say what its samples mean, the library goes by their number, and so do we.
+    if (!TIFFGetField(tif, TIFFTAG_PHOTOMETRIC, &PhotometricInterpretation))
+        PhotometricInterpretation = (SamplePerPixel - ExtraSamples == 3) ? PHOTOMETRIC_RGB : PHOTOMETRIC_MINISBLACK;
 
     // [CLi] TIFF provides alpha mode information in the TIFFTAG_EXTRASAMPLES field, so that's the preferred mode to use
     // for the image container unless the user overrides (e.g. to handle a non-compliant file).
     // If TIFFTAG_EXTRASAMPLES information is absent or inconclusive, we presume associated (= premultiplied) alpha.
     // RGB data with unassociated alpha is no exception: we get it by way of `TIFFReadRGBAImage()`, which has multiplied
     // the colour by the alpha already (it does not do so for greyscale data).
+    // The colours of a palette have no alpha, so they can't have been multiplied by it. If they are transparent, that comes
+    // from the scene (`filter` or `transmit`).
     bool premul = true;
-    if ((ExtraSamples > 0) && (ExtraSampleInfo[0] == EXTRASAMPLE_UNASSALPHA) && (PhotometricInterpretation != PHOTOMETRIC_RGB))
+    if (PhotometricInterpretation == PHOTOMETRIC_PALETTE)
+        premul = false;
+    else if ((ExtraSamples > 0) && (ExtraSampleInfo[0] == EXTRASAMPLE_UNASSALPHA) && (PhotometricInterpretation != PHOTOMETRIC_RGB))
         premul = false;
     if (options.premultipliedOverride)
         premul = options.premultiplied;
@@ -228,47 +240,40 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         options.warnings.push_back ("Warning: reading 16 bits/sample TIFF file; components crunched to 8");
     }
 
+    // The library also opens files that it can't decode. Which ones those are depends on how it was built.
+    uint16_t Compression = COMPRESSION_NONE;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_COMPRESSION, &Compression);
+    if (!TIFFIsCODECConfigured(Compression))
+    {
+        TIFFClose(tif);
+        throw POV_EXCEPTION(kFileDataErr, "Unsupported kind of TIFF file: its compression method is not supported");
+    }
+
     LineSize = TIFFScanlineSize(tif);
 
-#if 0
-    // For now we are ignoring the orientation of the image...
-    switch (Orientation)
-    {
-    case ORIENTATION_TOPLEFT:
-        break;
-    case ORIENTATION_TOPRIGHT:
-        break;
-    case ORIENTATION_BOTRIGHT:
-        break;
-    case ORIENTATION_BOTLEFT:
-        break;
-    case ORIENTATION_LEFTTOP:
-        break;
-    case ORIENTATION_RIGHTTOP:
-        break;
-    case ORIENTATION_RIGHTBOT:
-        break;
-    case ORIENTATION_LEFTBOT:
-        break;
-    default:
-        break;
-    }
-#endif
+    // Whether the first row is the bottom one, and the first pixel of a row the rightmost one. This is for the images that we
+    // read ourselves; `TIFFReadRGBAImage()` takes care of it. Like the TIFF library, we do not swap rows and columns.
+    bool fromBottom = (Orientation == ORIENTATION_BOTRIGHT) || (Orientation == ORIENTATION_BOTLEFT) ||
+                      (Orientation == ORIENTATION_RIGHTBOT) || (Orientation == ORIENTATION_LEFTBOT);
+    bool fromRight  = (Orientation == ORIENTATION_TOPRIGHT) || (Orientation == ORIENTATION_BOTRIGHT) ||
+                      (Orientation == ORIENTATION_RIGHTTOP) || (Orientation == ORIENTATION_RIGHTBOT);
 
     //PhotometricInterpretation = 2 image is RGB
     //PhotometricInterpretation = 3 image have a color palette
-    // NB: We only read the palette indices ourselves if there is exactly one byte per pixel.
-    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) &&
-        (BitsPerSample == 8) && (SamplePerPixel == 1))
+    // NB: We only read the palette indices ourselves if they fit into a byte.
+    if ((PhotometricInterpretation == PHOTOMETRIC_PALETTE) && (TIFFIsTiled(tif) == 0) && (SamplePerPixel == 1) &&
+        ((BitsPerSample == 1) || (BitsPerSample == 2) || (BitsPerSample == 4) || (BitsPerSample == 8)))
     {
-        uint16 *red, *green, *blue;
-
-        POV_IMAGE_ASSERT(SamplePerPixel == (int) (LineSize / width) / BytesPerSample);
+        uint16_t *red, *green, *blue;
 
         //load the palette
         int cmap_len = (1 << BitsPerSample);
 
-        TIFFGetField(tif, TIFFTAG_COLORMAP, &red, &green, &blue);
+        if (!TIFFGetField(tif, TIFFTAG_COLORMAP, &red, &green, &blue))
+        {
+            TIFFClose(tif);
+            throw POV_EXCEPTION(kFileDataErr, "Cannot read the palette of the TIFF file");
+        }
 
         vector<Image::RGBMapEntry> colormap ;
         Image::RGBMapEntry entry;
@@ -307,16 +312,28 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
 
         boost::scoped_array<unsigned char> buf (new unsigned char [TIFFStripSize(tif)] ());
 
+        bool incomplete = false;
+
         //read the tiff lines and save them in the image
         //with RGB mode, we have to change the order of the 3 samples RGB <=> BGR
         for (int row=0;row<height;row+=RowsPerStrip)
         {
             nrow = (row + (int)RowsPerStrip > height ? height - row : RowsPerStrip);
-            TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf.get(), nrow * LineSize);
+            // Like `TIFFReadRGBAImage()` below, we show what there is of a damaged file.
+            if (TIFFReadEncodedStrip(tif, TIFFComputeStrip(tif, row, 0), buf.get(), nrow * LineSize) < 0)
+                incomplete = true;
             for (int l = 0, offset = 0; l < nrow ; l++, offset += LineSize)
                 for (int x = 0 ; x < width ; x++)
-                    image->SetIndexedValue (x, row+l, buf[offset+x]) ;
+                {
+                    // the first pixel is in the highest bits
+                    size_t bit = size_t(x) * BitsPerSample;
+                    unsigned int index = buf[offset + bit / 8] >> (8 - BitsPerSample - bit % 8);
+                    image->SetIndexedValue (fromRight ? width-1-x : x, fromBottom ? height-1-(row+l) : row+l, index & (cmap_len - 1)) ;
+                }
         }
+
+        if (incomplete)
+            options.warnings.push_back ("Warning: part of the TIFF file is missing or damaged; the picture is not complete");
     }
     else
     {
@@ -328,7 +345,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
         }
 
         // Allocate the row buffers for the image
-        boost::scoped_array<uint32> buf (new uint32 [SafeUnsignedProduct<size_t>(width, height)] ()) ;
+        boost::scoped_array<uint32_t> buf (new uint32_t [SafeUnsignedProduct<size_t>(width, height)] ()) ;
 
         Image::ImageDataType imagetype = options.itype;
         if (imagetype == Image::Undefined)
@@ -343,7 +360,7 @@ Image *Read (IStream *file, const Image::ReadOptions& options)
             TIFFClose(tif);
             throw POV_EXCEPTION(kFileDataErr, "Cannot read data from TIFF file");
         }
-        uint32 abgr, *tbuf = buf.get();
+        uint32_t abgr, *tbuf = buf.get();
         for (int i=height-1;i>=0;i--)
         {
             for (int j=0;j<width;j++)

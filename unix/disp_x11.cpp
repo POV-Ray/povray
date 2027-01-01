@@ -478,7 +478,15 @@ namespace pov_frontend
                     break;
 
                 case KeyPress:
-                    switch (XLookupKeysym(&event.xkey, 0))
+                {
+                    // What the key stands for in the keyboard layout in use. If that has no Latin letter
+                    // there (the symbols up to 0xFF are those of Latin-1), take the first layout.
+                    char text[16];
+                    KeySym symbol = NoSymbol;
+                    XLookupString(&event.xkey, text, sizeof(text), &symbol, nullptr);
+                    if ((symbol == NoSymbol) || ((symbol > 0xFF) && (symbol != XK_Return) && (symbol != XK_KP_Enter)))
+                        symbol = XLookupKeysym(&event.xkey, 0);
+                    switch (symbol)
                     {
                         case XK_q:
                         case XK_Q:
@@ -491,6 +499,7 @@ namespace pov_frontend
                             return kContinue;
                     }
                     break;
+                }
 
                 case ButtonPress:
                     // any button; the wheel counts as buttons 4 to 7 and is left out

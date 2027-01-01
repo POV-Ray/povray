@@ -191,6 +191,8 @@ struct ViewData
 
     mutable shared_ptr<Image> image;
     mutable shared_ptr<Display> display;
+    /// In a real-time render whose frames come as messages: tells the back end that one has been dealt with.
+    shared_ptr<FrameReceipt> frameReceipt;
     mutable shared_ptr<OStream> imageBackup;
     GammaCurvePtr displayGamma;
     /// Gamma curve the pixel values from the back end are encoded with, as far as the display
@@ -200,6 +202,8 @@ struct ViewData
     bool greyscaleDisplay;
 
     Path imageBackupFile;
+    /// Whether that file holds the whole picture, and has been closed but not deleted yet.
+    bool imageBackupComplete = false;
 };
 
 namespace Message2Console
@@ -229,12 +233,18 @@ string GetProgressTime(POVMS_Object& obj, POVMSType key);
 
 #define RENDER_STATE_SIG "POV-Ray Render State File\0\0"
 #define RENDER_STATE_VER "0001"
+#define RENDER_STATE_SIZE_SIG "Image size\0"
 
+/// The beginning of a state file.
+///
+/// Versions that do not know the size of the image write what happens to be in memory from there on, which is why it has a mark of its own.
 typedef struct
 {
     unsigned char sig[28];
     unsigned char ver[4];
-    unsigned char reserved[480];
+    unsigned char sizeSig[12];      ///< @ref RENDER_STATE_SIZE_SIG if the header holds the size of the image.
+    unsigned char size[2][4];       ///< Width and height of the image, each with its lowest byte first.
+    unsigned char reserved[460];    ///< Zero.
 } Backup_File_Header;
 
 class RenderFrontendBase : public POVMS_MessageReceiver
@@ -314,7 +324,11 @@ class RenderFrontendBase : public POVMS_MessageReceiver
 
         void MakeBackupPath(POVMS_Object& ropts, ViewData& vd, const Path& outputpath);
         void NewBackup(POVMS_Object& ropts, ViewData& vd, const Path& outputpath);
-        void ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, const Path& outputpath);
+        /// Draws what a state file holds, and opens the file to add the rest.
+        /// @param[out] serial      All blocks before this one are finished.
+        /// @param[out] skip        The other finished blocks.
+        /// @param[out] finished    Number, left, top, right and bottom of each finished block, for the back end to compare.
+        void ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, vector<POVMSInt>& finished, const Path& outputpath);
 };
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
@@ -358,6 +372,12 @@ class RenderFrontend : public RenderFrontendBase
         void PauseRender(ViewId vid);
         void ResumeRender(ViewId vid);
         void StopRender(ViewId vid);
+        /// Deletes the state file of a render that has finished. To be called when its image has been written: until
+        /// then the state file is all that is left of the render if that fails, or if the render is stopped before.
+        void DiscardStateFile(ViewId vid);
+        /// For a real-time render whose frames come as messages and that is about to be stopped: no more frames are
+        /// asked for. At most two are still on their way then, so that the message queue becomes empty.
+        void TakeNoMoreFrames(ViewId vid);
 
         virtual shared_ptr<Console> GetConsole(SceneId sid);
         virtual shared_ptr<Image> GetImage(ViewId vid);
@@ -628,6 +648,13 @@ RenderFrontendBase::ViewId RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_M
             // sent each of them as a message; the back end finds the mailbox by the view's identifier
             // (under which none must be left from an earlier view that was not closed properly)
             FrameMailbox::Unregister(vid.GetIdentifier());
+            FrameReceipt::Unregister(vid.GetIdentifier());
+            if (obj.TryGetBool(kPOVAttrib_RealTimeRaytracing, false))
+            {
+                // for the frames that are sent as messages after all
+                viewhandler[vid].data.frameReceipt = shared_ptr<FrameReceipt>(new FrameReceipt());
+                FrameReceipt::Register(vid.GetIdentifier(), viewhandler[vid].data.frameReceipt);
+            }
             if ((viewhandler[vid].data.display != nullptr) && obj.TryGetBool(kPOVAttrib_RealTimeRaytracing, false) &&
                 viewhandler[vid].data.display->WantsFrameMailbox())
             {
@@ -677,6 +704,7 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::CloseView(ViewId v
         RenderFrontendBase::CloseView(data, vid);
 
         FrameMailbox::Unregister(vid.GetIdentifier());
+        FrameReceipt::Unregister(vid.GetIdentifier());
 
         scene2views[view2scene[vid]].erase(vid);
         if(scene2views[view2scene[vid]].empty() == true)
@@ -720,7 +748,7 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StartRender(ViewId
                     throw POV_EXCEPTION(kCannotHandleRequestErr, "Cannot continue trace if output to STDOUT or STDERR is specified");
 
             // File_Length returns -1 if the file doesn't exist
-            if ((filename.length() == 0) || (GetFileLength(filename.c_str()) <= 0))
+            if ((filename.length() == 0) || IsSpecialFile(filename) || (GetFileLength(filename.c_str()) <= 0))
             {
                 if(obj.TryGetBool(kPOVAttrib_BackupTrace, true) == true)
                 {
@@ -728,17 +756,25 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StartRender(ViewId
                     {
                         POVMSInt serial;
                         vector<POVMSInt> skip;
+                        vector<POVMSInt> finished;
 
-                        ContinueBackup(obj, vhi->second.data, vid, serial, skip, outputpath);
+                        ContinueBackup(obj, vhi->second.data, vid, serial, skip, finished, outputpath);
 
                         obj.SetInt(kPOVAttrib_PixelId, serial);
                         if(skip.empty() == false)
                             obj.SetIntVector(kPOVAttrib_PixelSkipList, skip);
+                        if(finished.empty() == false)
+                            obj.SetIntVector(kPOVAttrib_PixelBlockList, finished);
                         continueOK = true;
                     }
-                    catch(pov_base::Exception&)
+                    catch(pov_base::Exception& e)
                     {
                         vhi->second.data.imageBackup.reset();
+
+                        // A state file that cannot be used is replaced below. One that belongs to another picture is not:
+                        // it may be the size that is wrong, and the file may hold the work of many hours.
+                        if(e.codevalid() && (e.code() == kCannotHandleRequestErr))
+                            throw;
                     }
                 }
             }
@@ -819,6 +855,25 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::StopRender(ViewId 
 }
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
+void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::DiscardStateFile(ViewId vid)
+{
+    typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
+    if((vhi != viewhandler.end()) && vhi->second.data.imageBackupComplete)
+    {
+        vhi->second.data.imageBackupComplete = false;
+        PlatformBase::GetInstance().DeleteLocalFile (vhi->second.data.imageBackupFile().c_str());
+    }
+}
+
+template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
+void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::TakeNoMoreFrames(ViewId vid)
+{
+    typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
+    if(vhi != viewhandler.end())
+        vhi->second.data.frameReceipt.reset(); // (the back end has its own reference)
+}
+
+template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>
 shared_ptr<Console> RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::GetConsole(SceneId sid)
 {
     typename SceneHandlerMap::iterator shi(scenehandler.find(sid));
@@ -889,18 +944,14 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::HandleRenderMessag
 
         if(ident == kPOVMsgIdent_Done)
         {
-            // a view that was asked to stop after its last pixel had been sent reports "done", not "failed";
-            // the caller will then not write the image, so the (complete) state file must be kept for a continue
-            bool stopRequested = (vhi->second.data.state == ViewData::View_Stopping);
-
             vhi->second.data.state = ViewData::View_Rendered;
 
-            // close the state file if it's open
+            // close the state file if it's open; it is deleted once the image has been written, see DiscardStateFile()
+            // (which does not happen if the view was asked to stop after its last pixel had been sent)
             if (vhi->second.data.imageBackup != nullptr)
             {
                 vhi->second.data.imageBackup.reset();
-                if (!stopRequested)
-                    PlatformBase::GetInstance().DeleteLocalFile (vhi->second.data.imageBackupFile().c_str());
+                vhi->second.data.imageBackupComplete = true;
             }
         }
         else if(ident == kPOVMsgIdent_Failed)
@@ -924,7 +975,13 @@ void RenderFrontend<PARSER_MH, FILE_MH, RENDER_MH, IMAGE_MH>::HandleImageMessage
 {
     typename ViewHandlerMap::iterator vhi(viewhandler.find(vid));
     if(vhi != viewhandler.end())
+    {
         vhi->second.image.HandleMessage(scenehandler[view2scene[vid]].data, vhi->second.data, ident, msg);
+
+        // (in a real-time render only a whole frame is sent this way)
+        if((ident == kPOVMsgIdent_PixelBlockSet) && (vhi->second.data.frameReceipt != nullptr))
+            vhi->second.data.frameReceipt->Acknowledge();
+    }
 }
 
 template<class PARSER_MH, class FILE_MH, class RENDER_MH, class IMAGE_MH>

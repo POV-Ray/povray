@@ -165,6 +165,7 @@ class TraceThreadData : public ThreadData
         TimeType timeType;
         POV_LONG cpuTime;
         POV_LONG realTime;
+        unsigned int threads;   ///< Number of threads that the CPU time stands for.
         QualityFlags qualityFlags; // TODO FIXME - remove again
 
         inline shared_ptr<const SceneData> GetSceneData() const { return sceneData; }

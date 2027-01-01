@@ -206,7 +206,7 @@ bool Polygon::Intersect(const BasicRay& ray, DBL *Depth, TraceThreadData *Thread
 
     *Depth = -p[Z] / d[Z];
 
-    if ((*Depth < DEPTH_TOLERANCE) || (*Depth > MAX_DISTANCE))
+    if ((*Depth < DEPTH_TOLERANCE) || (*Depth > MaxOwnDepth(len)))
         return(false);
 
     /* Does the intersection point lie inside the polygon? */

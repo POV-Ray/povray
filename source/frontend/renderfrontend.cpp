@@ -38,6 +38,7 @@
 
 // Standard C++ header files
 #include <cstring>
+#include <algorithm>
 #include <memory>
 #include <string>
 
@@ -771,12 +772,16 @@ void RenderFrontendBase::NewBackup(POVMS_Object& ropts, ViewData& vd, const Path
     vd.imageBackup = shared_ptr<OStream>(new OStream(vd.imageBackupFile().c_str()));
     if(vd.imageBackup != nullptr)
     {
-        Backup_File_Header hdr;
+        Backup_File_Header hdr = Backup_File_Header();
 
         if(!*vd.imageBackup)
             throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot create render state output file.");
         memcpy(hdr.sig, RENDER_STATE_SIG, sizeof(hdr.sig));
         memcpy(hdr.ver, RENDER_STATE_VER, sizeof(hdr.ver));
+        memcpy(hdr.sizeSig, RENDER_STATE_SIZE_SIG, sizeof(hdr.sizeSig));
+        const unsigned int size[2] = { (unsigned int)ropts.TryGetInt(kPOVAttrib_Width, 160), (unsigned int)ropts.TryGetInt(kPOVAttrib_Height, 120) };
+        for(int i = 0; i < 8; i++)
+            hdr.size[i / 4][i % 4] = (unsigned char)((size[i / 4] >> (8 * (i % 4))) & 0xFF);
         if(vd.imageBackup->write(&hdr, sizeof(hdr)) == false)
             throw POV_EXCEPTION(kFileDataErr, "Cannot write header to render state output file.");
         vd.imageBackup->flush();
@@ -788,7 +793,8 @@ void RenderFrontendBase::NewBackup(POVMS_Object& ropts, ViewData& vd, const Path
         {
             // we do this test even if the file doesn't exist as we need to write there
             // eventually anyhow. might as well test if before the render starts ...
-            if(CheckIfFileExists(filename.c_str()))
+            // (a FIFO or a device holds no image from an earlier render, and opening it could wait forever)
+            if(!IsSpecialFile(filename) && CheckIfFileExists(filename.c_str()))
                 PlatformBase::GetInstance().DeleteLocalFile (filename.c_str());
         }
     }
@@ -796,13 +802,34 @@ void RenderFrontendBase::NewBackup(POVMS_Object& ropts, ViewData& vd, const Path
         throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot create render state output file.");
 }
 
-void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, const Path& outputpath)
+/// The rectangle that holds all pixels of a message from a state file.
+static POVRect GetPixelArea(POVMS_Message& msg)
+{
+    if(msg.GetIdentifier() != kPOVMsgIdent_PixelSet)
+        return POVRect(msg.GetInt(kPOVAttrib_Left), msg.GetInt(kPOVAttrib_Top), msg.GetInt(kPOVAttrib_Right), msg.GetInt(kPOVAttrib_Bottom));
+
+    // single pixels, as a render with a preview sends them
+    const std::vector<POVMSInt> positions(msg.GetIntVector(kPOVAttrib_PixelPositions));
+    if(positions.size() < 2)
+        throw POV_EXCEPTION_CODE(kFileDataErr);
+    POVRect area(positions[0], positions[1], positions[0], positions[1]);
+    for(size_t i = 2; i + 1 < positions.size(); i += 2)
+    {
+        const unsigned int x = positions[i];
+        const unsigned int y = positions[i + 1];
+        area.left   = std::min(area.left, x);
+        area.right  = std::max(area.right, x);
+        area.top    = std::min(area.top, y);
+        area.bottom = std::max(area.bottom, y);
+    }
+    return area;
+}
+
+void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewId vid, POVMSInt& serial, vector<POVMSInt>& skip, vector<POVMSInt>& finished, const Path& outputpath)
 {
     bool outputToFile = ropts.TryGetBool(kPOVAttrib_OutputToFile, true);
-
-    // Note: due to the fact that tellg() only returns a 32-bit int on some platforms,
-    // currently this code will only work properly with a state file that is < 4gb in
-    // size, which works out to a render of roughly 16k*16k pixels.
+    const unsigned int width = ropts.TryGetInt(kPOVAttrib_Width, 160);
+    const unsigned int height = ropts.TryGetInt(kPOVAttrib_Height, 120);
 
     serial = 0;
     vd.imageBackup.reset();
@@ -810,7 +837,7 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
 
     std::unique_ptr<IStream> inbuffer(new IFileStream(vd.imageBackupFile().c_str()));
 
-    size_t pos = sizeof(Backup_File_Header);
+    POV_OFF_T pos = sizeof(Backup_File_Header);
 
     if (inbuffer != nullptr)
     {
@@ -826,9 +853,14 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
             // IDE, and we don't want to disable catching pov_base::Exception
             // since they are generally useful. therefore we explicitly check
             // for the end of the file.
-            inbuffer->seekg (0, IOBase::seek_end);
-            POV_OFF_T end = inbuffer->tellg();
-            inbuffer->seekg (0, IOBase::seek_set);
+            const POV_OFF_T end = (inbuffer->seekg (0, IOBase::seek_end) ? inbuffer->tellg() : POV_OFF_T(-1));
+
+            // Without its length, a file that is too long for the functions used here would look like one without any pixels, and be
+            // replaced. (This kind of error leaves the file alone, see StartRender().)
+            if((end < 0) || (inbuffer->seekg (0, IOBase::seek_set) == false))
+                throw POV_EXCEPTION(kCannotHandleRequestErr, "Cannot continue: the length of the state file '" + UCS2toASCIIString(vd.imageBackupFile()) +
+                                    "' cannot be determined. It may be too large for this version of the program. Render without Continue_Trace (+C) to"
+                                    " start again, which replaces the file.");
 
             if (inbuffer->read (&hdr, sizeof (hdr)) == false)
                 throw POV_EXCEPTION(kFileDataErr, "Cannot read header from render state file.");
@@ -837,15 +869,48 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
             if (memcmp (hdr.ver, RENDER_STATE_VER, sizeof (hdr.ver)) != 0)
                 throw POV_EXCEPTION(kFileDataErr, "Render state file was written by another version of POV-Ray.");
 
+            if(end <= POV_OFF_T(sizeof(hdr)))
+            {
+                // nothing has been rendered yet, so there is nothing to continue; the new file gets the header of this render
+                inbuffer.reset();
+                if(outputToFile == true)
+                    NewBackup(ropts, vd, outputpath);
+                return;
+            }
+
+            // With another size, what has been rendered is not a part of this image, even where the finished blocks would fit.
+            if (memcmp (hdr.sizeSig, RENDER_STATE_SIZE_SIG, sizeof (hdr.sizeSig)) == 0)
+            {
+                unsigned int size[2] = { 0, 0 };
+                for(int i = 0; i < 8; i++)
+                    size[i / 4] |= (unsigned int)(hdr.size[i / 4][i % 4]) << (8 * (i % 4));
+                if((size[0] != width) || (size[1] != height))
+                    throw POV_EXCEPTION(kCannotHandleRequestErr, "Cannot continue: the state file '" + UCS2toASCIIString(vd.imageBackupFile()) +
+                                        "' is of a render with a size of " + std::to_string(size[0]) + " x " + std::to_string(size[1]) + ", not " +
+                                        std::to_string(width) + " x " + std::to_string(height) +
+                                        ". Render with the size it was begun with, or without Continue_Trace (+C) to start again, which replaces the file.");
+            }
+
             while(pos < end && inbuffer->eof() == false)
             {
                 POVMS_Message msg;
+                bool inside = true;
 
                 try
                 {
                     msg.Read(*(inbuffer.get()));
 
-                    // do not render complete blocks again
+                    // Everything in a state file belongs to the image. A file written by v3.7 does not say so (the
+                    // attribute was introduced later), and without it the pixels it holds would be left out of the image.
+                    if(msg.Exist(kPOVAttrib_PixelFinal) == false)
+                        msg.SetVoid(kPOVAttrib_PixelFinal);
+
+                    const POVRect area(GetPixelArea(msg));
+                    inside = (area.right < width) && (area.bottom < height);
+                    if(inside == true)
+                        HandleImageMessage(vid, msg.GetIdentifier(), msg);
+
+                    // do not render complete blocks again (one that could not be drawn does not get here)
                     if(msg.Exist(kPOVAttrib_PixelId) == true)
                     {
                         POVMSInt pid = msg.GetInt(kPOVAttrib_PixelId);
@@ -854,20 +919,22 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                             skip.push_back(pid);
                         else
                             serial++;
+
+                        for(unsigned int number : { (unsigned int)pid, area.left, area.top, area.right, area.bottom })
+                            finished.push_back(number);
                     }
-
-                    // Everything in a state file belongs to the image. A file written by v3.7 does not say so (the
-                    // attribute was introduced later), and without it the pixels it holds would be left out of the image.
-                    if(msg.Exist(kPOVAttrib_PixelFinal) == false)
-                        msg.SetVoid(kPOVAttrib_PixelFinal);
-
-                    HandleImageMessage(vid, msg.GetIdentifier(), msg);
                 }
                 catch(pov_base::Exception&)
                 {
                     // ignore all problems, just assume file is broken from last message on
                     break;
                 }
+
+                // (this one is passed on, see StartRender())
+                if(inside == false)
+                    throw POV_EXCEPTION(kCannotHandleRequestErr, "Cannot continue: the state file '" + UCS2toASCIIString(vd.imageBackupFile()) +
+                                        "' is of a render with a larger width or height than " + std::to_string(width) + " x " + std::to_string(height) +
+                                        ". Render with the size it was begun with, or without Continue_Trace (+C) to start again, which replaces the file.");
                 pos = inbuffer->tellg();
             }
         }
@@ -895,7 +962,7 @@ void RenderFrontendBase::ContinueBackup(POVMS_Object& ropts, ViewData& vd, ViewI
                 throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot append to state output file.");
 
             vd.imageBackup->seekg(0, IOBase::seek_end);
-            vd.imageBackup->seekg(min((POV_OFF_T)pos, vd.imageBackup->tellg()), IOBase::seek_set);
+            vd.imageBackup->seekg(min(pos, vd.imageBackup->tellg()), IOBase::seek_set);
         }
         else
             throw POV_EXCEPTION(kCannotOpenFileErr, "Cannot create state output file stream.");

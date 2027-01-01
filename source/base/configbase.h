@@ -916,6 +916,30 @@
     #endif
 #endif
 
+/// @def POV_FSEEK(stream,offset,whence)
+/// Seek a particular absolute or relative location in a (large) file that is open as a `FILE`.
+///
+/// The default is `fseek()`, which is right where `long` has 64 bits. Where it has only 32, as on Windows, define this
+/// to `_fseeki64()` (Windows), `fseeko()` (POSIX), or an equivalent function supporting large files.
+///
+/// @note
+///     Without that a scene of more than 2 GiB can't be read, and a render that was interrupted can't be continued
+///     behind the first 2 GiB of its state file (approx. 100 Megapixels).
+///
+#ifndef POV_FSEEK
+    #define POV_FSEEK(stream,offset,whence) fseek(stream,offset,whence)
+#endif
+
+/// @def POV_FTELL(stream)
+/// Tell the current location in a (large) file that is open as a `FILE`.
+///
+/// The default is `ftell()`. Define this to `_ftelli64()` (Windows), `ftello()` (POSIX), or an equivalent function
+/// wherever @ref POV_FSEEK() has to be defined.
+///
+#ifndef POV_FTELL
+    #define POV_FTELL(stream) ftell(stream)
+#endif
+
 /// @def POV_OFF_T
 /// Type representing a particular absolute or relative location in a (large) file.
 ///

@@ -235,6 +235,47 @@ void ViewData::getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &
      }/* all values are covered */
 }
 
+POVRect ViewData::GetRectangle(unsigned int serial)
+{
+    unsigned int blockX;
+    unsigned int blockY;
+    getBlockXY(serial, blockX, blockY);
+
+    return POVRect(renderArea.left + (blockX * blockSize),
+                   renderArea.top + (blockY * blockSize),
+                   min(renderArea.left + ((blockX + 1) * blockSize) - 1, renderArea.right),
+                   min(renderArea.top + ((blockY + 1) * blockSize) - 1, renderArea.bottom));
+}
+
+void ViewData::CheckFinishedBlocks(const vector<POVMSInt>& blocks)
+{
+    for(size_t i = 0; i + 4 < blocks.size(); i += 5)
+    {
+        const unsigned int serial = blocks[i];
+        const POVRect finished(blocks[i + 1], blocks[i + 2], blocks[i + 3], blocks[i + 4]);
+        bool same = false;
+
+        if(serial < blockWidth * blockHeight)
+        {
+            const POVRect rect(GetRectangle(serial));
+
+            same = (finished.left == rect.left) && (finished.top == rect.top) && (finished.right == rect.right) && (finished.bottom == rect.bottom);
+
+            // The last pass of a preview leaves out the pixels that an earlier pass has drawn already. In a block of a single
+            // column or row, the first or last pixel can be one of them.
+            if((same == false) && ((rect.GetWidth() == 1) || (rect.GetHeight() == 1)))
+                same = (finished.left >= rect.left) && (finished.top >= rect.top) && (finished.right <= rect.right) && (finished.bottom <= rect.bottom);
+
+            pixelsRestored += rect.GetArea();
+        }
+
+        if(same == false)
+            throw POV_EXCEPTION(kParamErr, "Cannot continue: the state file is of a render with another size, another part of the image (start and end column or row), "
+                                "or other blocks (Render_Block_Size, Render_Pattern or Render_Block_Step). Render with the settings it was begun with, "
+                                "or without Continue_Trace (+C) to start again, which replaces the file.");
+    }
+}
+
 bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial)
 {
     boost::mutex::scoped_lock lock(nextBlockMutex);
@@ -253,14 +294,7 @@ bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial)
         nextBlock++;
     }
 
-    unsigned int blockX;
-    unsigned int blockY;
-    getBlockXY(nextBlock,blockX,blockY);
-
-    rect.left = renderArea.left + (blockX * blockSize);
-    rect.right = min(renderArea.left + ((blockX + 1) * blockSize) - 1, renderArea.right);
-    rect.top = renderArea.top + (blockY * blockSize);
-    rect.bottom = min(renderArea.top + ((blockY + 1) * blockSize) - 1, renderArea.bottom);
+    rect = GetRectangle(nextBlock);
 
     pixelsPending += rect.GetArea();
 
@@ -384,14 +418,7 @@ bool ViewData::GetNextRectangle(POVRect& rect, unsigned int& serial, BlockInfo*&
         }
     }
 
-    unsigned int blockX ;
-    unsigned int blockY ;
-    getBlockXY(serial,blockX,blockY);
-
-    rect.left = renderArea.left + (blockX * blockSize);
-    rect.right = min(renderArea.left + ((blockX + 1) * blockSize) - 1, renderArea.right);
-    rect.top = renderArea.top + (blockY * blockSize);
-    rect.bottom = min(renderArea.top + ((blockY + 1) * blockSize) - 1, renderArea.bottom);
+    rect = GetRectangle(serial);
 
     pixelsPending += rect.GetArea();
 
@@ -503,8 +530,8 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, cons
             RGBAFloat pixel = ToRGBAFloat(mailbox.GetWorkingGamma(), mailbox.GetGreyscale(), *c);
             unsigned int left = (unsigned int)(p->x());
             unsigned int top  = (unsigned int)(p->y());
-            for(unsigned int y = top; (y < top + size) && (y < height); y++)
-                for(unsigned int x = left; (x < left + size) && (x < width); x++)
+            for(unsigned int y = top; (y < top + size) && (y <= renderArea.bottom); y++)
+                for(unsigned int x = left; (x < left + size) && (x <= renderArea.right); x++)
                     frame[size_t(y) * width + x] = pixel;
         }
 
@@ -552,6 +579,13 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, cons
             // (used by continue-trace to identify blocks that do not need to be rendered again)
             pixelblockmsg.SetInt(kPOVAttrib_PixelId, serial);
         pixelblockmsg.SetInt(kPOVAttrib_PixelSize, size);
+        if ((size > 1) && !relevant)
+        {
+            // Squares that are only for the display may reach over the edge of what is rendered, and nothing would cover them there later.
+            // (Those that make up the image never do, see TraceTask::SimpleSamplingM0P().)
+            pixelblockmsg.SetInt(kPOVAttrib_Right, renderArea.right);
+            pixelblockmsg.SetInt(kPOVAttrib_Bottom, renderArea.bottom);
+        }
 
         pixelblockmsg.SetInt(kPOVAttrib_ViewId, viewId);
         pixelblockmsg.SetSourceAddress(sceneData->backendAddress);
@@ -592,6 +626,8 @@ void ViewData::CompletedRectangle(const POVRect& rect, unsigned int serial, floa
             obj.SetInt(kPOVAttrib_Pixels, renderArea.GetArea());
             obj.SetInt(kPOVAttrib_PixelsPending, pixelsPending - pixelsCompleted + rect.GetArea());
             obj.SetInt(kPOVAttrib_PixelsCompleted, pixelsCompleted);
+            if(pixelsRestored > 0)
+                obj.SetInt(kPOVAttrib_PixelsRestored, pixelsRestored);
             RenderBackend::SendViewOutput(viewId, sceneData->frontendAddress, kPOVMsgIdent_Progress, obj);
         }
 
@@ -907,8 +943,12 @@ void View::StartRender(POVMS_Object& renderOptions)
 
     viewData.pixelsPending = 0;
     viewData.pixelsCompleted = 0;
+    viewData.pixelsRestored = 0;
 
     // continue trace
+    if(renderOptions.Exist(kPOVAttrib_PixelBlockList) == true)
+        viewData.CheckFinishedBlocks(renderOptions.GetIntVector(kPOVAttrib_PixelBlockList));
+
     nextblock = renderOptions.TryGetInt(kPOVAttrib_PixelId, 0);
 
     if(renderOptions.Exist(kPOVAttrib_PixelSkipList) == true)
@@ -1597,7 +1637,10 @@ RTRData::RTRData(ViewData& v, int mrt, double frameRate, bool ra) :
     if (mailbox != nullptr)
         mailbox->Open();
     else
+    {
+        receipt = FrameReceipt::Find(viewData.GetViewId());
         rtrPixels.resize(size_t(width) * size_t(height) * 5);
+    }
 }
 
 RTRData::~RTRData()
@@ -1740,6 +1783,10 @@ const Camera *RTRData::CompletedFrame()
                 if (renderAhead && !HoldFrame(lock))
                     return (ca ? &cameras[numRTRframes % cameras.size()] : nullptr);
 
+                // without a mailbox, a frame is left out if the front end is too far behind: it would
+                // only wait, and so would all that follow it
+                const bool sendFrame = (mailbox == nullptr) && ((receipt == nullptr) || receipt->MaySend());
+
                 if (mailbox != nullptr)
                 {
                     // the frame just finished becomes the newest one in the mailbox, for the display
@@ -1747,7 +1794,7 @@ const Camera *RTRData::CompletedFrame()
                     // pixels are sent, so nothing can queue up however fast frames are finished.
                     mailbox->Publish();
                 }
-                else
+                else if (sendFrame)
                 {
                     POVMS_Message pixelblockmsg(kPOVObjectClass_PixelData, kPOVMsgClass_ViewImage, kPOVMsgIdent_PixelBlockSet);
                     POVMS_Attribute pixelattr(rtrPixels);
@@ -1779,18 +1826,19 @@ const Camera *RTRData::CompletedFrame()
                 numRTRframes++;
                 event.notify_all();
 
-                numPixelsCompleted += width * height;
+                numPixelsCompleted += static_cast<POV_LONG>(width) * height;
 
-                // with a mailbox, progress is reported a few times a second, not once per frame
+                // progress is reported with each frame that is sent, but with a mailbox, or while
+                // frames are left out, only a few times a second
                 // (the last test is for a clock that has been set back)
                 POV_LONG now = progressTimer.ElapsedRealTime();
-                if ((mailbox == nullptr) || (now - lastProgressTime >= 250) || (now < lastProgressTime))
+                if (sendFrame || (now - lastProgressTime >= 250) || (now < lastProgressTime))
                 {
                     lastProgressTime = now;
                     POVMS_Object obj(kPOVObjectClass_RenderProgress);
                     obj.SetInt(kPOVAttrib_Pixels, width * height);
                     obj.SetInt(kPOVAttrib_PixelsPending, 0);
-                    obj.SetInt(kPOVAttrib_PixelsCompleted, numPixelsCompleted);
+                    obj.SetLong(kPOVAttrib_PixelsCompleted, numPixelsCompleted); // (other renders send an int)
                     RenderBackend::SendViewOutput(viewData.GetViewId(), viewData.GetSceneData()->frontendAddress, kPOVMsgIdent_Progress, obj);
                 }
 

@@ -43,6 +43,7 @@
 ///
 //******************************************************************************
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <map>
@@ -103,6 +104,22 @@ class IniOptions : public ProcessRenderOptions
             va_end(marker);
         }
 
+        virtual void ParseWarning(const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record(format, marker);
+            va_end(marker);
+        }
+
+        virtual void ParseWarningAt(ITextStream *, const char *format, ...)
+        {
+            va_list marker;
+            va_start(marker, format);
+            Record(format, marker);
+            va_end(marker);
+        }
+
         virtual ITextStream *OpenFileForRead(const char *filename, POVMSObjectPtr)
         {
             if (std::string(filename) != "test.ini")
@@ -124,7 +141,7 @@ class IniOptions : public ProcessRenderOptions
 };
 
 /// Parse INI text into a render options object, as a user's INI file would be.
-std::shared_ptr<POVMS_Object> ParseIni(const std::string& content, bool expectOk = true)
+std::shared_ptr<POVMS_Object> ParseIni(const std::string& content, bool expectOk = true, std::vector<std::string> *messages = nullptr)
 {
     IniOptions options;
     options.content = content;
@@ -137,6 +154,8 @@ std::shared_ptr<POVMS_Object> ParseIni(const std::string& content, bool expectOk
         BOOST_CHECK_EQUAL(err, kNoErr);
         BOOST_CHECK(options.errors.empty());
     }
+    if (messages != nullptr)
+        *messages = options.errors;
     return result;
 }
 
@@ -688,13 +707,30 @@ BOOST_AUTO_TEST_SUITE( Shellout )
             StandIn d(*none);
             BOOST_CHECK(d.ReturnAction(SP::preScene) == ShelloutAction::ignore);
 
-            // pins current behaviour, no documented rule: a letter that is not an action drops
-            // the command itself, which then never runs
-            std::shared_ptr<POVMS_Object> unknown = ParseIni("Pre_Scene_Command=pre\nPre_Scene_Return=X\n");
-            StandIn x(*unknown);
-            BOOST_CHECK(!x.IsSet(SP::preScene));
-            BOOST_CHECK(!x.ProcessEvent(SP::preScene));
-            BOOST_CHECK(x.ran.empty());
+            // which also holds if no action is given, or one that does not exist: the command runs, and nothing
+            // depends on its result; only the latter draws a message
+            for (const std::string action : { "", "X", "-", "-x", "!" })
+            {
+                BOOST_TEST_CONTEXT("Pre_Scene_Return=" << action)
+                {
+                    std::vector<std::string> messages;
+                    std::shared_ptr<POVMS_Object> opts = ParseIni("Pre_Scene_Command=pre\nPre_Scene_Return=" + action + "\n", action.empty(), &messages);
+                    BOOST_CHECK_EQUAL(messages.size(), action.empty() ? 0u : 1u);
+                    if (!messages.empty())
+                        BOOST_CHECK(messages[0].find("'" + action + "' for option 'Pre_Scene_Return'") != std::string::npos);
+                    for (int code : { 0, 1 })
+                    {
+                        StandIn x(*opts);
+                        x.defaultCode["pre"] = code;
+                        BOOST_CHECK(x.IsSet(SP::preScene));
+                        BOOST_CHECK(x.ReturnAction(SP::preScene) == ShelloutAction::ignore);
+                        BOOST_CHECK(!x.ProcessEvent(SP::preScene));
+                        BOOST_CHECK_EQUAL(x.ran.size(), 1u);
+                        BOOST_CHECK(!x.ShelloutRunning());
+                        BOOST_CHECK(!x.RenderCancelled());
+                    }
+                }
+            }
         }
 
     BOOST_AUTO_TEST_SUITE_END()
@@ -703,28 +739,30 @@ BOOST_AUTO_TEST_SUITE( Shellout )
     // The substitution table of 3.2.6.1, in a parameter string. The class is given the scene
     // name and the output file name by its caller (vfe.cpp decides their form), so %s and %o
     // are checked to give what the class was given.
-    // NB: no case may end in a lone `%` (ExpandParameters reads past the end of the string).
     BOOST_AUTO_TEST_CASE( Substitutions )
     {
         struct Case
         {
             const char *params;
             const char *expected;
-            const char *defect;     // known defect, or nullptr
         };
         static const Case cases[] = {
-            { "%o",             "mysce012.tga",                 nullptr },  // "Output file name with extension and embedded frame number if any"
-            { "%s",             "myscene",                      nullptr },  // "Scene name derived by stripping path and ext from input name"
-            { "%n",             "12",                           nullptr },  // "Frame number of this frame"
-            { "%k",             "0.250000",                     nullptr },  // "Clock value of this frame"; the number format pins current behaviour, no documented rule
-            { "%h",             "240",                          nullptr },  // "Height of image in pixels"
-            { "%w",             "320",                          nullptr },  // "Width of image in pixels"
-            { "-m %s %o",       "-m myscene mysce012.tga",      nullptr },  // the manual's pkzip example
-            { "%s%n.%w",        "myscene12.320",                nullptr },
-            { "a 'b c' \"d\"",  "a 'b c' \"d\"",                nullptr },  // text without a % passes unchanged
-            { "%x %O",          "%x %O",                        nullptr },  // pins current behaviour, no documented rule: other letters pass unchanged
-            { "%%",             "%",        "%% gives two percent characters; the manual's table says \"A single % sign\"" },
-            { "100%% of %w",    "100% of 320", "%% gives two percent characters; the manual's table says \"A single % sign\"" },
+            { "%o",             "mysce012.tga" },               // "Output file name with extension and embedded frame number if any"
+            { "%s",             "myscene" },                    // "Scene name derived by stripping path and ext from input name"
+            { "%n",             "12" },                         // "Frame number of this frame"
+            { "%k",             "0.250000" },                   // "Clock value of this frame"; the number format pins current behaviour, no documented rule
+            { "%h",             "240" },                        // "Height of image in pixels"
+            { "%w",             "320" },                        // "Width of image in pixels"
+            { "-m %s %o",       "-m myscene mysce012.tga" },    // the manual's pkzip example
+            { "%s%n.%w",        "myscene12.320" },
+            { "a 'b c' \"d\"",  "a 'b c' \"d\"" },              // text without a % passes unchanged
+            { "%x %O",          "%x %O" },                      // pins current behaviour, no documented rule: other letters pass unchanged
+            { "%%",             "%" },                          // "A single % sign"
+            { "100%% of %w",    "100% of 320" },
+            { "%%s %%%s %%%%",  "%s %myscene %%" },
+            { "100%",           "100%" },                       // one at the very end stands for itself
+            { "%",              "%" },
+            { "%s%",            "myscene%" },
         };
         for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
         {
@@ -739,10 +777,7 @@ BOOST_AUTO_TEST_SUITE( Shellout )
                 sp.ProcessEvent(SP::preFrame);
                 BOOST_REQUIRE_EQUAL(sp.params.size(), 1u);
                 BOOST_CHECK_EQUAL(sp.RawParameters(SP::preFrame), c.params);
-                if (c.defect)
-                    KNOWN_DEFECT_EQUAL(c.defect, sp.params[0], std::string(c.expected));
-                else
-                    BOOST_CHECK_EQUAL(sp.params[0], c.expected);
+                BOOST_CHECK_EQUAL(sp.params[0], c.expected);
             }
         }
     }
@@ -790,6 +825,14 @@ BOOST_AUTO_TEST_SUITE( Shellout )
                     BOOST_CHECK_EQUAL(sp.RawParameters(SP::preScene), c.parameters);
                 }
             }
+        }
+        // the longest command that there is room for, and what is longer; the next line is read as usual
+        for (size_t length : { 65534, 65535, 65536, 70000 })
+        {
+            std::shared_ptr<POVMS_Object> opts = ParseIni("Pre_Scene_Command=" + std::string(length, 'x') + "\nWidth=320\n");
+            StandIn sp(*opts);
+            BOOST_CHECK_EQUAL(sp.Command(SP::preScene).size(), std::min(length, size_t(65535)));
+            BOOST_CHECK_EQUAL(opts->TryGetInt(kPOVAttrib_Width, -1), 320);
         }
         // no command given at all
         std::shared_ptr<POVMS_Object> none = ParseIni("Width=320\n");

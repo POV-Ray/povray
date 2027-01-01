@@ -104,6 +104,9 @@ class RTRData
         /// the mailbox the display takes finished frames from, if it has registered one;
         /// the frames are then written straight into it, and no pixels are sent as messages
         shared_ptr<FrameMailbox> mailbox;
+        /// without a mailbox: tells whether the front end has dealt with the frames sent to it,
+        /// if it has registered one
+        shared_ptr<FrameReceipt> receipt;
         /// the number of render threads to wait for
         int numRenderThreads;
         /// the number of render threads that have completed the current RTR frame
@@ -116,7 +119,8 @@ class RTRData
         boost::condition event;
         int width;
         int height;
-        unsigned int numPixelsCompleted;
+        /// the pixels of all frames so far, which soon are more than 32 bits can count
+        POV_LONG numPixelsCompleted;
         /// set once the render is being stopped
         bool stopping;
         /// used to limit the rate of progress messages when a mailbox is used
@@ -338,6 +342,8 @@ class ViewData
         volatile unsigned int pixelsPending;
         /// pixels completed
         volatile unsigned int pixelsCompleted;
+        /// pixels of the finished blocks of a render that is continued, which are not rendered again
+        unsigned int pixelsRestored;
         /// Next block counter for algorithm to distribute parts of the scene to render threads.
         /// @note   Blocks with higher serial numbers may be dispatched out-of-order for certain reasons;
         ///         in that case, the dispatched block must be entered into @ref blockSkipList instead of
@@ -392,6 +398,15 @@ class ViewData
 
         /// functions to compute the X & Y block
         void getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &y);
+
+        /// The pixels of the block with the given serial number.
+        POVRect GetRectangle(unsigned int serial);
+
+        /// Makes sure that the blocks of an unfinished render that is to be continued are where this render has the blocks
+        /// with the same serial numbers. If they are not, the render was begun with other settings, and to continue it
+        /// would leave some parts of the image out and render others twice. Also counts their pixels.
+        /// @param  blocks  Serial number, left, top, right and bottom of each finished block.
+        void CheckFinishedBlocks(const vector<POVMSInt>& blocks);
 
         /// pattern number to use for rendering
         unsigned int renderPattern;

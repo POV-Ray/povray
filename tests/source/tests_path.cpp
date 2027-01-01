@@ -152,18 +152,13 @@ const PathCase kParseCases[] =
     { "/dir/x.pov",                 "\\",           "dir",              "x.pov",        "\\dir\\x.pov" },
     { "/mnt/k/x.pov",               "\\",           "mnt|k",            "x.pov",        "\\mnt\\k\\x.pov" },
 
-    // UNC. The rule, stated in the parser's own comment (syspovpath.cpp, Path::ParsePathString):
-    // "If the path starts with two identical path separator characters, we presume the string to
-    // be a UNC path". The code compares the second separator with the canonical backslash instead
-    // of with the first, so `//` is missed and `/\` is taken. (Win32 itself takes any two leading
-    // separators as UNC, so the rule as stated may want revisiting for the mixed forms.)
+    // UNC: two leading separators of either kind, as in Win32 itself
     { "\\\\server\\share\\x.pov",   "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov" },
     { "\\\\server\\",               "\\\\server\\", "",                 "",             "\\\\server\\" },
-    { "//server/share/x.pov",       "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov",
-      "`//` is not taken as UNC; the parser's comment says two identical leading separators make a UNC path" },
-    { "/\\server\\share\\x.pov",    "\\",           "server|share",     "x.pov",        "\\server\\share\\x.pov",
-      "`/\\` is taken as UNC; the parser's comment says only two identical leading separators make a UNC path" },
-    { "\\/server/share/x.pov",      "\\",           "server|share",     "x.pov",        "\\server\\share\\x.pov" },
+    { "//server/share/x.pov",       "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov" },
+    { "//server/share/dir/",        "\\\\server\\", "share|dir",        "",             "\\\\server\\share\\dir\\" },
+    { "/\\server\\share\\x.pov",    "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov" },
+    { "\\/server/share/x.pov",      "\\\\server\\", "share",            "x.pov",        "\\\\server\\share\\x.pov" },
 
     // `.` and `..` are resolved lexically, as far as the folders given allow
     { "a\\.\\b\\x",                 "",             "a|b",              "x",            "a\\b\\x" },
@@ -205,8 +200,7 @@ const InvalidPathCase kInvalidPaths[] =
     // a UNC server name without a trailing separator; the parser's comment: "we don't support bare
     // UNC share names without trailing separator character"
     { "\\\\server",     "Invalid path '\\\\server'." },
-    { "//server",       "Invalid path '//server'.",
-      "`//server` is taken as the file `server` at the root; by the parser's comment it is a UNC server name without a trailing separator, which is not supported" },
+    { "//server",       "Invalid path '//server'." },
 };
 
 #else // POV_USE_DEFAULT_PATH_PARSER

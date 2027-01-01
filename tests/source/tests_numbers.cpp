@@ -46,6 +46,7 @@
 #include "base/mathutil.h"
 
 #include "core/coretypes.h"
+#include "core/lighting/subsurface.h"
 #include "core/material/noise.h"
 #include "core/material/pattern.h"
 #include "core/scene/scenedata.h"
@@ -276,6 +277,32 @@ BOOST_AUTO_TEST_SUITE( CrackleCache )
             BOOST_TEST_CONTEXT(Name(setting))
                 BOOST_CHECK_SMALL(largest, 1e-4);
         }
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE( SubsurfaceTables )
+
+    BOOST_AUTO_TEST_CASE( ReducedAlbedo )
+    {
+        // changes.txt: "With subsurface light transport, a pigment colour times `diffuse` outside the range 0 to 1 (e.g. a `diffuse` above 1) read
+        // outside a table ... Such a value is now treated as 0 or 1 in that lookup."
+        const SubsurfaceInterior interior(1.3f);
+        const auto albedo = [&](double reflectance) { return double(interior.GetReducedAlbedo(MathColour(ColourChannel(reflectance)))[0]); };
+        const double none = albedo(0.0), all = albedo(1.0);
+        BOOST_CHECK_SMALL(none, 0.01);
+        BOOST_CHECK_CLOSE(all, 1.0, 1.0);
+        for (double value : { -0.001, -0.25, -1.0, -20.0, -1e6 })
+            BOOST_TEST_CONTEXT(value)
+                BOOST_CHECK_EQUAL(albedo(value), none);
+        for (double value : { 1.001, 1.25, 2.0, 20.0, 1e6 })
+            BOOST_TEST_CONTEXT(value)
+                BOOST_CHECK_EQUAL(albedo(value), all);
+        BOOST_CHECK_EQUAL(albedo(std::numeric_limits<double>::quiet_NaN()), none);
+
+        // between them it grows
+        for (int i = 1; i <= 1000; ++i)
+            BOOST_CHECK_GE(albedo(i / 1000.0), albedo((i - 1) / 1000.0));
     }
 
 BOOST_AUTO_TEST_SUITE_END()

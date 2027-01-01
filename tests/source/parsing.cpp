@@ -110,9 +110,12 @@ public:
             std::remove(path.second.c_str());
     }
 
-    /// Where the file is; empty if there is none of that name.
+    /// Where the file is; empty if there is none of that name. (The parser may also ask for the file by the path it has been given.)
     std::string Path(const std::string& name) const
     {
+        for (const Files::value_type& path : mPaths)
+            if (path.second == name)
+                return name;
         const Files::const_iterator i = mPaths.find(name);
         return (i == mPaths.end()) ? std::string() : i->second;
     }
@@ -176,7 +179,8 @@ private:
 
 }
 
-Outcome Parse(const std::string& scene, Files files)
+Outcome Parse(const std::string& scene, Files files, const std::function<void(pov::Scene&, void *)>& then, const std::function<void(POVMS_Object&)>& more,
+              const std::string& name)
 {
     static const bool ready = (pov::Initialize_Noise(), pov::InitializePatternGenerators(), true);
     (void)ready;
@@ -197,11 +201,15 @@ Outcome Parse(const std::string& scene, Files files)
         pov_tests::gPovmsMeanwhile = [&] { frontEnd.HandleMessages(); };
         {
             POVMS_Object options;
-            options.SetUCS2String(kPOVAttrib_InputFile, ASCIItoUCS2String("scene.pov").c_str());
+            options.SetUCS2String(kPOVAttrib_InputFile, ASCIItoUCS2String(name.c_str()).c_str());
+            if (more)
+                more(options);
             pov::Scene parsing(address, address, 1);
             parsing.StartParser(options);
             while (parsing.IsParsing() && !parsing.Failed())
                 Delay(1);
+            if (then && !parsing.Failed())
+                then(parsing, context);
         }
         frontEnd.HandleMessages();
         pov_tests::gPovmsMeanwhile = nullptr;

@@ -301,6 +301,36 @@ static bool LooksLikeUnescapedFileName(const std::string& text, char& escape)
     return false;
 }
 
+/// Gives an object, and the objects it is made of, the subsurface light transport data they lack.
+///
+/// @ref Parser::Post_Process() precomputes that data only for objects it handles when the scene is
+/// already known to use subsurface light transport, that is, for objects that follow the `subsurface`
+/// block of `global_settings`. This function does the same for the objects that came before it, and
+/// must be called for each object of the scene once the whole scene has been parsed.
+///
+/// @param[in,out]  object  The object to examine; its children are examined as well.
+///
+static void AddMissingSubsurfaceInterior(ObjectPtr object)
+{
+    if (object == nullptr)
+        return;
+
+    // Like `Post_Process()`, leave alone light sources and unions of light sources,
+    // which are given no interior of their own.
+    if (!(object->Type & (LIGHT_SOURCE_OBJECT | LT_SRC_UNION_OBJECT)) &&
+        (object->interior != nullptr) && (object->interior->subsurface == nullptr))
+    {
+        object->interior->subsurface = shared_ptr<SubsurfaceInterior>(new SubsurfaceInterior(object->interior->IOR));
+    }
+
+    if (object->Type & IS_COMPOUND_OBJECT)
+    {
+        vector<ObjectPtr>& children = static_cast<CompoundObject *>(object)->children;
+        for (vector<ObjectPtr>::iterator sib = children.begin(); sib != children.end(); sib++)
+            AddMissingSubsurfaceInterior(*sib);
+    }
+}
+
 /* Parse the file. */
 void Parser::Run()
 {
@@ -348,6 +378,17 @@ void Parser::Run()
             Temp_Entry->Data = String_Literal_To_UCS2(const_cast<char *>(i->second.c_str()), false);
         }
 
+        // text such as the input file name, which is taken as it is: not decoded or searched for escape sequences
+        for (SceneData::DeclaredTextMap::const_iterator i(sceneData->declaredText.begin()); i != sceneData->declaredText.end(); i++)
+        {
+            // a value that the user has given to the same name with the `Declare` option goes first
+            if ((sceneData->declaredStrings.count(i->first) > 0) || (sceneData->declaredNumbers.count(i->first) > 0))
+                continue;
+
+            SYM_ENTRY *Temp_Entry = Add_Symbol(SYM_TABLE_GLOBAL, const_cast<char *>(i->first.c_str()), STRING_ID_TOKEN);
+            Temp_Entry->Data = UCS2_strdup(i->second.c_str());
+        }
+
         for (SceneData::DeclaredNumbersMap::const_iterator i(sceneData->declaredNumbers.begin()); i != sceneData->declaredNumbers.end(); i++)
         {
             SYM_ENTRY *Temp_Entry = nullptr;
@@ -369,6 +410,13 @@ void Parser::Run()
         mReadingHeader = (Include_File_Index > 0);
 
         Parse_Frame();
+
+        // post process objects that were parsed before the scene turned out to use subsurface light transport
+        if (sceneData->useSubsurface)
+        {
+            for(vector<ObjectPtr>::iterator i(sceneData->objects.begin()); i != sceneData->objects.end(); i++)
+                AddMissingSubsurfaceInterior(*i);
+        }
 
         // post process atmospheric media
         for(vector<Media>::iterator i(sceneData->atmosphere.begin()); i != sceneData->atmosphere.end(); i++)
@@ -1684,20 +1732,10 @@ void Parser::Parse_Camera (Camera& Cam)
          * VERIFY: Is there a need to modify angle to consider direction??? [trf]
          */
 
-        bool had_angle = false, had_up = false, had_right = false;
-        Vector3d old_look_at, old_up, old_right, old_focal_point;
-        DBL old_angle;
-
-        old_look_at     = New.Look_At;
-        New.Look_At     = Vector3d(HUGE_VAL);
-        old_up          = New.Up;
-        New.Up          = Vector3d(HUGE_VAL);
-        old_right       = New.Right;
-        New.Right       = Vector3d(HUGE_VAL);
-        old_focal_point = New.Focal_Point;
-        New.Focal_Point = Vector3d(HUGE_VAL);
-        old_angle       = New.Angle;
-        New.Angle       = HUGE_VAL;
+        // Which of the modifiers handled below were given is recorded as they are parsed;
+        // those not given keep the values the camera had before this statement.
+        bool had_angle = false;
+        CameraModsGiven given;
 
         EXPECT
             CASE (PERSPECTIVE_TOKEN)
@@ -1765,6 +1803,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1774,7 +1813,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1785,6 +1824,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Allow_Float(0.0);
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1794,7 +1834,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1805,6 +1845,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1814,7 +1855,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1825,6 +1866,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1834,7 +1876,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1845,6 +1887,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, PANORAMIC_TOKEN)
@@ -1854,7 +1897,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1865,6 +1908,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE5(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN)
@@ -1874,7 +1918,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1888,6 +1932,7 @@ void Parser::Parse_Camera (Camera& Cam)
                         New.Angle = Parse_Float();
                         if (New.Angle < 0.0)
                             Error("Negative viewing angle.");
+                        had_angle = true;
                     END_CASE
 
                     CASE6(PERSPECTIVE_TOKEN, ORTHOGRAPHIC_TOKEN, FISHEYE_TOKEN, ULTRA_WIDE_ANGLE_TOKEN, OMNIMAX_TOKEN, PANORAMIC_TOKEN)
@@ -1897,7 +1942,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1921,7 +1966,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1935,7 +1980,7 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
@@ -1950,31 +1995,15 @@ void Parser::Parse_Camera (Camera& Cam)
 
                     OTHERWISE
                         UNGET
-                        if(Parse_Camera_Mods(New) == false)
+                        if(Parse_Camera_Mods(New, given) == false)
                             EXIT
                     END_CASE
                 END_EXPECT
                 break;
         }
 
-        // handle "up"
-        if (New.Up[X] == HUGE_VAL)
-        {
-            New.Up = old_up; // restore default up
-        }
-        else
-            had_up = true;
-
-        // handle "right"
-        if (New.Right[X] == HUGE_VAL)
-        {
-            New.Right = old_right; // restore default right
-        }
-        else
-            had_right = true;
-
         // apply "angle"
-        if (New.Angle != HUGE_VAL)
+        if (had_angle)
         {
             if ((New.Type == PERSPECTIVE_CAMERA) || (New.Type == ORTHOGRAPHIC_CAMERA))
             {
@@ -1989,14 +2018,10 @@ void Parser::Parse_Camera (Camera& Cam)
                     New.Direction *= Direction_Length;
                 }
             }
-
-            had_angle = true;
         }
-        else
-            New.Angle = old_angle; // restore default angle
 
         // apply "look_at"
-        if (New.Look_At[X] != HUGE_VAL)
+        if (given.lookAt)
         {
             Direction_Length = New.Direction.length();
             Up_Length        = New.Up.length();
@@ -2044,15 +2069,13 @@ void Parser::Parse_Camera (Camera& Cam)
 
             New.Up *= Up_Length;
         }
-        else
-            New.Look_At = old_look_at; // restore default look_at
 
         // apply "orthographic"
         if (New.Type == ORTHOGRAPHIC_CAMERA)
         {
             // only if neither up nor right have been specified
             // or if angle has been specified regardless if up or right have been specified
-            if (((had_up == false) && (had_right == false)) || (had_angle == true))
+            if (((given.up == false) && (given.right == false)) || (had_angle == true))
             {
                 // resize right and up vector to get the same image
                 // area as we get with the perspective camera
@@ -2068,13 +2091,11 @@ void Parser::Parse_Camera (Camera& Cam)
         }
 
         // apply "focal_point"
-        if (New.Focal_Point[X] != HUGE_VAL)
+        if (given.focalPoint)
         {
             tempv = New.Focal_Point - New.Location;
             New.Focal_Distance = tempv.length();
         }
-        else
-            New.Focal_Point = old_focal_point; // restore default focal_point
 
         // apply camera transformations
         New.Transform(New.Trans);
@@ -2306,7 +2327,7 @@ void Parser::Parse_Camera (Camera& Cam)
     }
 }
 
-bool Parser::Parse_Camera_Mods(Camera& New)
+bool Parser::Parse_Camera_Mods(Camera& New, CameraModsGiven& given)
 {
     TRANSFORM Local_Trans;
     PIGMENT *Local_Pigment;
@@ -2352,6 +2373,7 @@ bool Parser::Parse_Camera_Mods(Camera& New)
 
         CASE (LOOK_AT_TOKEN)
             Parse_Vector(New.Look_At);
+            given.lookAt = true;
         END_CASE
 
         CASE (LOCATION_TOKEN)
@@ -2364,10 +2386,12 @@ bool Parser::Parse_Camera_Mods(Camera& New)
 
         CASE (UP_TOKEN)
             Parse_Vector(New.Up);
+            given.up = true;
         END_CASE
 
         CASE (RIGHT_TOKEN)
             Parse_Vector(New.Right);
+            given.right = true;
         END_CASE
 
         CASE (SKY_TOKEN)
@@ -2412,6 +2436,7 @@ bool Parser::Parse_Camera_Mods(Camera& New)
 
         CASE (FOCAL_POINT_TOKEN)
             Parse_Vector(New.Focal_Point);
+            given.focalPoint = true;
         END_CASE
 
         CASE (BOKEH_TOKEN)
@@ -2425,6 +2450,9 @@ bool Parser::Parse_Camera_Mods(Camera& New)
                     Parse_End();
                     Destroy_Pigment(New.Bokeh);
                     New.Bokeh = Local_Pigment;
+                    // The camera's pigment is not part of any texture, so nothing else will post-process it;
+                    // without this, a pattern without a map would be left without its default blend map.
+                    Post_Pigment(New.Bokeh);
                 END_CASE
                 OTHERWISE
                     UNGET
@@ -4083,9 +4111,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
     UVCoords = reinterpret_cast<MeshUVVector *>(POV_MALLOC(max_uvcoords*sizeof(MeshUVVector), "temporary triangle mesh data"));
     number_of_uvcoords = 0;
 
-    /* Create hash tables. */
+    /* Create hash tables. (An `#declare` in this mesh can create another mesh, so they can't be shared.) */
 
-    Object->Create_Mesh_Hash_Tables();
+    MeshHashTables tables;
 
     EXPECT
         CASE(TRIANGLE_TOKEN)
@@ -4113,15 +4141,15 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 Object->Init_Mesh_Triangle(&Triangles[number_of_triangles]);
 
-                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P1);
-                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P2);
-                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P3);
+                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P1);
+                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P2);
+                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P3);
 
                 /* NK 1998 */
                 Parse_Three_UVCoords(UV1,UV2,UV3);
-                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
-                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
-                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
+                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
+                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
+                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
                 /* NK ---- */
 
                 /* NK */
@@ -4135,7 +4163,7 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 Object->Compute_Mesh_Triangle(&Triangles[number_of_triangles], false, P1, P2, P3, N);
 
-                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N);
+                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N);
 
                 if(Triangles[number_of_triangles].Texture < 0)
                     fully_textured = false;
@@ -4213,9 +4241,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 Object->Init_Mesh_Triangle(&Triangles[number_of_triangles]);
 
-                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P1);
-                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P2);
-                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(&number_of_vertices, &max_vertices, &Vertices, P3);
+                Triangles[number_of_triangles].P1 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P1);
+                Triangles[number_of_triangles].P2 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P2);
+                Triangles[number_of_triangles].P3 = Object->Mesh_Hash_Vertex(tables, &number_of_vertices, &max_vertices, &Vertices, P3);
 
                 /* Check for equal normals. */
 
@@ -4227,9 +4255,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
 
                 /* NK 1998 */
                 Parse_Three_UVCoords(UV1,UV2,UV3);
-                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
-                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
-                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(&number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
+                Triangles[number_of_triangles].UV1 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV1);
+                Triangles[number_of_triangles].UV2 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV2);
+                Triangles[number_of_triangles].UV3 = Object->Mesh_Hash_UV(tables, &number_of_uvcoords, &max_uvcoords, &UVCoords, UV3);
 
                 /* read possibly three instead of only one texture */
                 /* read these before compute!!! */
@@ -4243,9 +4271,9 @@ void Parser::Parse_Mesh1 (Mesh* Object)
                 {
                     /* Smooth triangle. */
 
-                    Triangles[number_of_triangles].N1 = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N1);
-                    Triangles[number_of_triangles].N2 = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N2);
-                    Triangles[number_of_triangles].N3 = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N3);
+                    Triangles[number_of_triangles].N1 = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N1);
+                    Triangles[number_of_triangles].N2 = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N2);
+                    Triangles[number_of_triangles].N3 = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N3);
 
                     Object->Compute_Mesh_Triangle(&Triangles[number_of_triangles], true, P1, P2, P3, N);
                 }
@@ -4256,7 +4284,7 @@ void Parser::Parse_Mesh1 (Mesh* Object)
                     Object->Compute_Mesh_Triangle(&Triangles[number_of_triangles], false, P1, P2, P3, N);
                 }
 
-                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(&number_of_normals, &max_normals, &Normals, N);
+                Triangles[number_of_triangles].Normal_Ind = Object->Mesh_Hash_Normal(tables, &number_of_normals, &max_normals, &Normals, N);
 
                 if (Triangles[number_of_triangles].Texture < 0)
                 {
@@ -4291,10 +4319,6 @@ void Parser::Parse_Mesh1 (Mesh* Object)
             EXIT
         END_CASE
     END_EXPECT
-
-    /* Destroy hash tables. */
-
-    Object->Destroy_Mesh_Hash_Tables();
 
     /* If there are no triangles something went wrong. */
 
@@ -5581,7 +5605,7 @@ ObjectPtr Parser::Parse_Poly (int order)
 ObjectPtr Parser::Parse_Polynom ()
 {
     Poly *Object;
-    unsigned int x,y,z;
+    unsigned int exponent[3];
     int order;
     DBL value;
 
@@ -5602,15 +5626,26 @@ ObjectPtr Parser::Parse_Polynom ()
     EXPECT
         CASE (XYZ_TOKEN)
             Parse_Paren_Begin();
-            x = (unsigned int)Parse_Float();
-            Parse_Comma();
-            y = (unsigned int)Parse_Float();
-            Parse_Comma();
-            z = (unsigned int)Parse_Float();
+            for (int i = 0; i < 3; i++)
+            {
+                if (i > 0)
+                    Parse_Comma();
+                DBL rawValue = Parse_Float();
+                // the range test comes first, so that the conversion to an integer below is defined
+                if (!((rawValue > -EPSILON) && (rawValue < order + 1)))
+                {
+                    Error("Exponent of polynom is out of range: %g is not from 0 to %d.", rawValue, order);
+                }
+                exponent[i] = int(rawValue);
+                if (rawValue - exponent[i] >= EPSILON)
+                {
+                    Warning("Exponent of polynom: Expected integer; rounding down fractional value %lf to %u.", rawValue, exponent[i]);
+                }
+            }
             Parse_Paren_End();
             GET (COLON_TOKEN);
             value = Parse_Float();
-            if (!Object->Set_Coeff(x,y,z,value))
+            if (!Object->Set_Coeff(exponent[0],exponent[1],exponent[2],value))
             {
                 Error("Coefficient of polynom is out of range.");
             }
@@ -7354,16 +7389,8 @@ void Parser::Parse_Frame ()
                                   "Future versions may not support 'max_trace_level' outside global_settings.");
                 }
                 Global_Setting_Warn();
-                Max_Trace_Level = (int)Parse_Float();
-                Max_Trace_Level = max(1, Max_Trace_Level);
+                Max_Trace_Level = Parse_Max_Trace_Level();
                 Had_Max_Trace_Level = true;
-                if(Max_Trace_Level > MAX_TRACE_LEVEL_LIMIT)
-                {
-                    Warning("Maximum max_trace_level is %d but %d was specified.\n"
-                               "Going to use max_trace_level %d.",
-                               MAX_TRACE_LEVEL_LIMIT, Max_Trace_Level, MAX_TRACE_LEVEL_LIMIT);
-                    Max_Trace_Level = MAX_TRACE_LEVEL_LIMIT;
-                }
             END_CASE
 
             CASE (MAX_INTERSECTIONS_TOKEN)
@@ -7478,18 +7505,8 @@ void Parser::Parse_Global_Settings()
         END_CASE
 
         CASE (MAX_TRACE_LEVEL_TOKEN)
-        {
-            int Trace_Level = (int)Parse_Float();
-            Max_Trace_Level = max(1, Trace_Level);
+            Max_Trace_Level = Parse_Max_Trace_Level();
             Had_Max_Trace_Level = true;
-            if(Max_Trace_Level > MAX_TRACE_LEVEL_LIMIT)
-            {
-                Warning("Maximum max_trace_level is %d but %d was specified.\n"
-                        "Going to use max_trace_level %d.",
-                        MAX_TRACE_LEVEL_LIMIT, Max_Trace_Level, MAX_TRACE_LEVEL_LIMIT);
-                Max_Trace_Level = MAX_TRACE_LEVEL_LIMIT;
-            }
-        }
         END_CASE
 
         CASE (ADC_BAILOUT_TOKEN)
@@ -8337,7 +8354,7 @@ ObjectPtr Parser::Parse_Object_Mods (ObjectPtr Object)
 
         for(vector<ObjectPtr>::iterator Sib = Object->Bound.begin(); Sib != Object->Bound.end(); Sib++)
         {
-            if(!Test_Flag((*Sib), INVERTED_FLAG))
+            if(!Inside_Exceeds_BBox(*Sib, false))
             {
                 Min[X] = max(Min[X], (DBL)((*Sib)->BBox.pmin[X]));
                 Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.pmin[Y]));
@@ -8377,7 +8394,7 @@ ObjectPtr Parser::Parse_Object_Mods (ObjectPtr Object)
 
         for(vector<ObjectPtr>::iterator Sib = Object->Clip.begin(); Sib != Object->Clip.end(); Sib++)
         {
-            if(!Test_Flag((*Sib), INVERTED_FLAG))
+            if(!Inside_Exceeds_BBox(*Sib, false))
             {
                 Min[X] = max(Min[X], (DBL)((*Sib)->BBox.pmin[X]));
                 Min[Y] = max(Min[Y], (DBL)((*Sib)->BBox.pmin[Y]));
@@ -8978,6 +8995,11 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     };
     LValueClaims claims(*this);
     vector<ArrayHold> arrays; // likewise the arrays that elements to be assigned to belong to
+    const auto lost = [&claims, &arrays]
+    {
+        return (claims.Lost() != nullptr) || std::any_of(arrays.begin(), arrays.end(), [](const ArrayHold& array) { return array.Lost(); });
+    };
+    RValueTarget target = { lost, false };
     bool deprecated = false;
     bool deprecated_once = false;
     int Previous;
@@ -9302,6 +9324,7 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
         if (!Parse_RValue (IDENTIFIER_TOKEN, &(rvalue->Token_Number), &(rvalue->Data), nullptr, false, false, true, true, false, MAX_NUMBER_OF_TABLES) ||
             (rvalue->Token_Number != ARRAY_ID_TOKEN))
             Expectation_Error("array RValue");
+        Skip_Stray_Comma();
         POV_ARRAY *a = reinterpret_cast<POV_ARRAY *>(rvalue->Data);
         if (a->maxDim != 0)
             Error ("cannot bulk-assign from multi-dimensional array");
@@ -9342,7 +9365,8 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
                 GET (COMMA_TOKEN)
             }
             bool finalParameter = (i == lvalues.size()-1);
-            if (Parse_RValue (Previous, &newType, &newData, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES))
+            target.complete = false;
+            if (Parse_RValue (Previous, &newType, &newData, Temp_Entry, false, !tupleDeclare, is_local, allow_redefine, true, MAX_NUMBER_OF_TABLES, &target))
                 Assign_LValue(lvalues[i], newType, newData);
             else
             {
@@ -9383,12 +9407,14 @@ void Parser::Parse_Declare(bool is_local, bool after_hash)
     }
 
     // A symbol that left its table while its value was being read has been assigned to all the same, into an
-    // entry that nothing refers to any more. Say so, rather than let the value vanish.
-    if (const SYM_ENTRY* lost = claims.Lost())
-        Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lost->Token_Name);
+    // entry that nothing refers to any more. Say so, rather than let the value vanish. (If the value was complete before,
+    // the statement is all right: it is the last one of a macro or an include file.)
+    const SYM_ENTRY* lostEntry = claims.Lost();
+    if ((lostEntry != nullptr) && !target.complete)
+        Error("Cannot assign to '%s': the identifier was undefined, or went out of scope, while its new value was being read.", lostEntry->Token_Name);
     for (vector<ArrayHold>::const_iterator i = arrays.begin(); i != arrays.end(); ++i)
     {
-        if (i->Lost())
+        if (i->Lost() && !target.complete)
             Error("Cannot assign to an array element: the array was undefined or replaced while the element's new value was being read.");
     }
 
@@ -9433,8 +9459,10 @@ void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
     Test_Redefine(previous, numberPtr, *lvalue.dataPtr, lvalue.allowRedefine || ((lvalue.array != nullptr) && lvalue.array->mixedType));
     *lvalue.dataPtr = data;
 
-    // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one.
-    if (Token.Unget_Token && CurrentTokenRefersToValue() && (Token.DataPtr == lvalue.dataPtr))
+    // If the token that was read too early is the very thing that has just been given the value, it still refers to the old one, or to none.
+    // (A name that is in no table leaves the token's `DataPtr` as it was.)
+    const bool hadNoValue = (Token.Token_Id == IDENTIFIER_TOKEN) && (Token.table != nullptr);
+    if (Token.Unget_Token && (CurrentTokenRefersToValue() || hadNoValue) && (Token.DataPtr == lvalue.dataPtr))
     {
         Token.Token_Id = Conversion_Util_Table[type];
         Token.Function_Id = type;
@@ -9444,30 +9472,47 @@ void Parser::Assign_LValue(const LValue& lvalue, TOKEN type, void *data)
     }
 }
 
-bool Parser::PassParameterByReference (int callingContext)
+bool Parser::PassParameterByReference (const Reference& value, int callingContext)
 {
-    if (Token.is_dictionary_elem)
+    if (value.isDictionaryElement)
     {
         return true;
     }
     else
     {
-        return (Token.context <= callingContext);
+        return (value.context <= callingContext);
     }
 }
 
-/// Makes a macro parameter that refers to the value the current token refers to.
+Parser::ValueHold::ValueHold(Parser& p, const Reference& r) :
+    parser(p), reference(r), arrayHold((r.array != nullptr) ? new ArrayHold(p, r.array) : nullptr)
+{
+    parser.Acquire_Entry_Reference(reference.entry);
+}
+
+Parser::ValueHold::~ValueHold()
+{
+    try { parser.Release_Entry_Reference(reference.entry, true); }
+    catch (...) {}
+}
+
+int Parser::ValueHold::Type() const
+{
+    return ((reference.array != nullptr) ? reference.array->ElementType(reference.arrayIndex) : *reference.NumberPtr);
+}
+
+/// Makes a macro parameter that refers to a value of the caller's.
 ///
 /// The macro may undefine or replace that value while it runs, so the parameter keeps alive what it points into.
-Parser::POV_PARAM *Parser::Create_Parameter ()
+Parser::POV_PARAM *Parser::Create_Parameter (const Reference& value)
 {
     POV_PARAM *New = reinterpret_cast<POV_PARAM *>(POV_MALLOC(sizeof(POV_PARAM),"parameter"));
 
-    New->NumberPtr = Token.NumberPtr;
-    New->DataPtr   = Token.DataPtr;
-    New->entry     = Token.entry;
-    New->array     = Token.array;
-    New->arrayIndex = Token.arrayIndex;
+    New->NumberPtr = value.NumberPtr;
+    New->DataPtr   = value.DataPtr;
+    New->entry     = value.entry;
+    New->array     = value.array;
+    New->arrayIndex = value.arrayIndex;
     Acquire_Entry_Reference (New->entry);
     if (New->array != nullptr)
         ++New->array->holders;
@@ -9475,7 +9520,7 @@ Parser::POV_PARAM *Parser::Create_Parameter ()
     return New;
 }
 
-bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index)
+bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENTRY *sym, bool ParFlag, bool SemiFlag, bool is_local, bool allow_redefine, bool allowUndefined, int old_table_index, RValueTarget *target)
 {
     EXPRESS Local_Express;
     RGBFTColour *Local_Colour;
@@ -9491,6 +9536,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
     InteriorPtr* Local_Interior;
     MATERIAL *Local_Material;
     void *Temp_Data;
+    Reference first;
     bool Found=true;
     int Temp_Count=3000000;
     bool Old_Ok=Ok_To_Declare;
@@ -9511,11 +9557,11 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
         CASE4 (PIGMENT_MAP_ID_TOKEN, MEDIA_ID_TOKEN,INTERIOR_ID_TOKEN,DENSITY_ID_TOKEN)
         CASE4 (DENSITY_MAP_ID_TOKEN, RAINBOW_ID_TOKEN, FOG_ID_TOKEN, SKYSPHERE_ID_TOKEN)
         CASE3 (MATERIAL_ID_TOKEN, STRING_ID_TOKEN, DICTIONARY_ID_TOKEN)
-            if ((ParFlag) && PassParameterByReference (old_table_index))
+            if ((ParFlag) && PassParameterByReference (Token, old_table_index))
             {
                 // pass by reference
                 *NumberPtr = PARAMETER_ID_TOKEN;
-                *DataPtr   = reinterpret_cast<void *>(Create_Parameter());
+                *DataPtr   = reinterpret_cast<void *>(Create_Parameter(Token));
             }
             else
             {
@@ -9605,6 +9651,10 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 symbol_entry = nullptr;
             }
 
+            // To see where the expression ends, the parser reads one token too many. So if it is a single identifier, what that refers to
+            // has to be taken from here.
+            first = Token;
+
             // parse the expression and determine if it was a callable identifier
             Terms = Parse_Unknown_Vector (Local_Express, true, &had_callable_identifier);
 
@@ -9620,14 +9670,14 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 Error("Identifier expected, incomplete function call or spline call found instead.");
 
             // only one identifier token has been found so pass it by reference
-            if (((Temp_Count==-1) || (Temp_Count==TOKEN_OVERFLOW_RESET_COUNT)) && PassParameterByReference (old_table_index))
+            if (((Temp_Count==-1) || (Temp_Count==TOKEN_OVERFLOW_RESET_COUNT)) && PassParameterByReference (first, old_table_index))
             {
                 // It is important that functions are passed by value and not by reference! [trf]
                 if(!(ParFlag) || (ParFlag && function_identifier))
                 {
                     // pass by value
-                    Temp_Data  = reinterpret_cast<void *>(Copy_Identifier(reinterpret_cast<void *>(*Token.DataPtr),*Token.NumberPtr));
-                    *NumberPtr = *Token.NumberPtr;
+                    Temp_Data  = reinterpret_cast<void *>(Copy_Identifier(reinterpret_cast<void *>(*first.DataPtr),*first.NumberPtr));
+                    *NumberPtr = *first.NumberPtr;
                     Test_Redefine(Previous,NumberPtr,*DataPtr, allow_redefine);
                     *DataPtr   = Temp_Data;
                 }
@@ -9635,7 +9685,7 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
                 {
                     // pass by reference
                     *NumberPtr = PARAMETER_ID_TOKEN;
-                    *DataPtr   = reinterpret_cast<void *>(Create_Parameter());
+                    *DataPtr   = reinterpret_cast<void *>(Create_Parameter(first));
                 }
             }
             else // an expression has been found, so create a new identifier
@@ -9725,13 +9775,27 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
             Parse_End ();
             Temp_Texture = nullptr;
             Link_Textures(&Temp_Texture, Local_Texture);
+            // The parser has to read on to see whether there is another layer. If that ends the macro or the include file that the
+            // texture's name is local to, the texture was complete all the same, and what follows is no layer of it.
+            if (target != nullptr)
+                target->complete = !target->lost();
             Ok_To_Declare = false;
             EXPECT
                 CASE (TEXTURE_TOKEN)
-                    Parse_Begin ();
-                    Local_Texture = Parse_Texture ();
-                    Parse_End ();
-                    Link_Textures(&Temp_Texture, Local_Texture);
+                    if ((target != nullptr) && target->complete && target->lost())
+                    {
+                        UNGET
+                        EXIT
+                    }
+                    else
+                    {
+                        Parse_Begin ();
+                        Local_Texture = Parse_Texture ();
+                        Parse_End ();
+                        Link_Textures(&Temp_Texture, Local_Texture);
+                        if (target != nullptr)
+                            target->complete = !target->lost();
+                    }
                 END_CASE
 
                 OTHERWISE
@@ -9894,6 +9958,8 @@ bool Parser::Parse_RValue (int Previous, int *NumberPtr, void **DataPtr, SYM_ENT
 
         CASE (ARRAY_TOKEN)
             Temp_Data  = reinterpret_cast<void *>(Parse_Array_Declare());
+            if (SemiFlag)
+                Skip_Stray_Comma();
             *NumberPtr = ARRAY_ID_TOKEN;
             Test_Redefine(Previous,NumberPtr,*DataPtr, allow_redefine);
             *DataPtr   = Temp_Data;
@@ -10890,6 +10956,24 @@ void Parser::Global_Setting_Warn()
     POV_FREE(str);
 }
 
+
+
+/*****************************************************************************/
+
+int Parser::Parse_Max_Trace_Level()
+{
+    // This has to be compared before it is converted, as it may be too large for an integer.
+    DBL level = max(1.0, trunc(Parse_Float()));
+    if (level > MAX_TRACE_LEVEL_LIMIT)
+    {
+        Warning("Maximum max_trace_level is %d but %.10g was specified.\n"
+                "Going to use max_trace_level %d.",
+                MAX_TRACE_LEVEL_LIMIT, level, MAX_TRACE_LEVEL_LIMIT);
+        level = MAX_TRACE_LEVEL_LIMIT;
+    }
+    return (int)level;
+}
+
 /*****************************************************************************
 *
 * FUNCTION
@@ -11043,7 +11127,7 @@ void *Parser::Copy_Identifier (void *Data, int Type)
             New = reinterpret_cast<void *>(new Media(*(reinterpret_cast<Media *>(Data))));
             break;
         case INTERIOR_ID_TOKEN:
-            New = reinterpret_cast<void *>(new Interior(*(reinterpret_cast<Interior *>(Data))));
+            New = reinterpret_cast<void *>(new InteriorPtr(new Interior(**reinterpret_cast<InteriorPtr *>(Data))));
             break;
         case MATERIAL_ID_TOKEN:
             New = reinterpret_cast<void *>(Copy_Material(reinterpret_cast<MATERIAL *>(Data)));
