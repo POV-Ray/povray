@@ -223,7 +223,7 @@ class ViewData final
 
         /**
          *  Called by the render threads when they have rendered all rows of a part.
-         *  Once all parts of a block are completed, the block is passed on to @ref CompletedRectangle.
+         *  Once all parts of a block are completed, its pixels and the progress are sent to the frontend.
          */
         void CompletedPart(const std::shared_ptr<BlockPart>& part, bool relevant, bool complete);
 
@@ -423,7 +423,7 @@ class ViewData final
         /// This list holds the serial numbers of all blocks ahead of nextBlock
         /// that have already been rendered in a previous aborted render now being continued.
         BlockIdSet blockSkipList;
-        /// list of blocks currently rendering
+        /// list of blocks currently rendering, except those obtained from @ref GetNextPart
         BlockIdSet blockBusyList;
         /// list of block parts currently rendering
         std::list<std::shared_ptr<BlockPart>> activeParts;
@@ -449,6 +449,13 @@ class ViewData final
 
         /// Get the next block to render, if any. @ref nextBlockMutex must be locked by the caller.
         bool DispatchNextBlock(POVRect& rect, unsigned int& serial);
+
+        /// Pass the pixels of a rectangle on to the frontend, or put them into the current real-time frame.
+        void SendPixels(const POVRect& rect, unsigned int serial, const std::vector<RGBTColour>& pixels,
+                        unsigned int size, bool relevant, bool complete);
+
+        /// Send the progress of the render to the frontend, except in real-time rendering.
+        void SendProgress(const POVRect& rect, float completion);
 
         /// functions to compute the X & Y block
         void getBlockXY(const unsigned int nb, unsigned int &x, unsigned int &y);
