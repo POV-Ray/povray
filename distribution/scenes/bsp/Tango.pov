@@ -4,7 +4,7 @@
 
 // Persistence Of Vision Raytracer sample file.
 // BSP test scene by Lance Birch - thezone.firewave.com.au
-// Render with +BM2 to enable BSP tree bounding (POV-Ray v3.7 beta 12 or later).
+// BSP tree bounding is the default since v3.8.0-beta.3. Render with +BM1 to compare it with the older method.
 
 /***************************************************************
  * $File: //depot/povray/smp/distribution/scenes/bsp/Tango.pov $

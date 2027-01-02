@@ -103,8 +103,9 @@ const DBL DEPTH_TOLERANCE       = 1.0e-6;
 const DBL ZERO_TOLERANCE        = 1.0e-4;
 const DBL RADIUS_TOLERANCE      = 1.0e-6;
 
-// TODO - Technically this should be `(Num_Spheres + Num_Segments * order) * 2` [CLi]
-#define SPHSWEEP_MAX_ISECT  ((Num_Spheres + Num_Segments) * 2 + 64)
+/// The most intersections that a ray can have with one segment: one with each of the two closing discs, and up to two for each root
+/// of the polynomial, which is of 10th order at most.
+const int SEGMENT_MAX_ISECT     = 2 + 2 * 10;
 
 
 
@@ -165,15 +166,13 @@ const MATRIX B_Matrix =
 bool SphereSweep::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceThreadData *Thread)
 {
     // TODO - To improve performance, we might use thread-local buffers for all sphere sweeps.
-    SPHSWEEP_INT    *Isect = reinterpret_cast<SPHSWEEP_INT *>(POV_MALLOC(sizeof(SPHSWEEP_INT) * SPHSWEEP_MAX_ISECT, "sphere sweep intersections"));
-    SPHSWEEP_INT    *Sphere_Isect = reinterpret_cast<SPHSWEEP_INT *>(POV_MALLOC(sizeof(SPHSWEEP_INT) * 2 * Num_Spheres, "Sphere sweep sphere intersections"));
-    SPHSWEEP_INT    *Segment_Isect = reinterpret_cast<SPHSWEEP_INT *>(POV_MALLOC(sizeof(SPHSWEEP_INT) * 12 * Num_Segments, "Sphere sweep segment intersections"));
+    int             Max_Isect = (Num_Spheres + Num_Segments) * 2 + 64; // enough for nearly all rays; more is allocated below if need be
+    SPHSWEEP_INT    *Isect = reinterpret_cast<SPHSWEEP_INT *>(POV_MALLOC(sizeof(SPHSWEEP_INT) * Max_Isect, "sphere sweep intersections"));
     BasicRay        New_Ray;
     DBL             len;
     bool            Intersection_Found = false;
     int             Num_Isect = 0;
-    int             Num_Seg_Isect;
-    int             i, j;
+    int             i;
 
     Thread->Stats()[Ray_Sphere_Sweep_Tests]++;
 
@@ -190,34 +189,26 @@ bool SphereSweep::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceTh
         New_Ray.Direction /= len;
     }
 
-    // Intersections with single spheres
+    // Intersections with single spheres (there is always room for two with each)
     for(i = 0; i < Num_Spheres; i++)
     {
-        // Test for end of vector
-        if (Num_Isect + 2 <= SPHSWEEP_MAX_ISECT)
-        {
-            // Are there intersections with this sphere?
-            if (Intersect_Sphere(New_Ray, &Sphere[i], Isect + Num_Isect))
-                Num_Isect += 2;
-        }
+        // Are there intersections with this sphere?
+        if (Intersect_Sphere(New_Ray, &Sphere[i], Isect + Num_Isect))
+            Num_Isect += 2;
     }
 
     // Intersections with segments
     for(i = 0; i < Num_Segments; i++)
     {
-        // Are there intersections with this segment?
-        Num_Seg_Isect = Intersect_Segment(New_Ray, &Segment[i], Segment_Isect, Thread);
-
-        // Test for end of vector
-        if(Num_Isect + Num_Seg_Isect <= SPHSWEEP_MAX_ISECT)
+        // Make sure that there is room for all intersections with this segment
+        if (Num_Isect + SEGMENT_MAX_ISECT > Max_Isect)
         {
-            for (j = 0; j < Num_Seg_Isect; j++)
-            {
-                // Add intersection
-                Isect[Num_Isect] = Segment_Isect[j];
-                Num_Isect++;
-            }
+            Max_Isect = 2 * Max_Isect;
+            Isect = reinterpret_cast<SPHSWEEP_INT *>(POV_REALLOC(Isect, sizeof(SPHSWEEP_INT) * Max_Isect, "sphere sweep intersections"));
         }
+
+        // Are there intersections with this segment?
+        Num_Isect += Intersect_Segment(New_Ray, &Segment[i], Isect + Num_Isect, Thread);
     }
 
     // Any intersections?
@@ -259,8 +250,6 @@ bool SphereSweep::All_Intersections(const Ray& ray, IStack& Depth_Stack, TraceTh
     }
 
     POV_FREE(Isect);
-    POV_FREE(Sphere_Isect);
-    POV_FREE(Segment_Isect);
 
     return Intersection_Found;
 }

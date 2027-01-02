@@ -1463,8 +1463,9 @@ void ShootingDirection::recomputeForAreaLight(Ray& ray, int area_x, int area_y)
     }
 }
 
-void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
+void ShootingDirection::compute(TraceThreadData* threadData, const BoundingBox* finiteSceneBounds)
 {
+    const bool infinite = IsInfinitePhotonTarget(*target);
     BoundingBox box = target->BBox;
 
     // An infinite target (an unclipped plane, say) has a bounding box about 2e10 on a side; under a parallel light
@@ -1473,7 +1474,7 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     // use the part of the target's box within them.
     // (The corners are stored values, already rounded outwards, so taking the larger minimum and the smaller maximum
     // needs no further rounding.)
-    if ((finiteSceneBounds != nullptr) && IsInfinitePhotonTarget(*target))
+    if ((finiteSceneBounds != nullptr) && infinite)
     {
         for (int i = 0; i < 3; i ++)
         {
@@ -1493,11 +1494,8 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
     toctr = ctr - light->Center;
     dist = toctr.length();
 
-    // The surface of the target is about as far away as its center. Only a light inside can be nearer to the center than to
-    // any side of the box, and in the center itself there would be no separation to speak of.
-    reach = max(dist, min3(v[X] - fabs(toctr[X]), v[Y] - fabs(toctr[Y]), v[Z] - fabs(toctr[Z])));
-    if (reach < EPSILON)
-        reach = rad; // in the center of a flat target
+    // distance from the light to the nearest side of the box; negative for a light outside
+    const DBL side = min3(v[X] - fabs(toctr[X]), v[Y] - fabs(toctr[Y]), v[Z] - fabs(toctr[Z]));
 
     toctr.normalize(); // TODO - toctr /= dist  should do the job
     if ( fabs(fabs(toctr[Z])- 1.) < .1 )
@@ -1537,6 +1535,27 @@ void ShootingDirection::compute(const BoundingBox* finiteSceneBounds)
             toctr = Vector3d(0.0, 0.0, 1.0);
         }
     }
+
+    // The surface of the target is about as far away as its center. Only a light inside the box can be nearer to the center
+    // than to any side, and in the center itself there would be no separation to speak of.
+    reach = dist;
+    if (infinite && (finiteSceneBounds == nullptr))
+    {
+        // The sides are about 1e10 away, and with that distance the photon pass would never end.
+        if (reach < EPSILON)
+            reach = 1.0;
+    }
+    else if ((side > dist) && !light->Parallel)
+    {
+        // The nearest side is a good measure for a lamp in a glass ball. But the surface can be nearer if it fills only a
+        // part of the box, as that of a tilted mirror does.
+        TraceTicket ticket(1, 0.0);
+        const Ray ray(ticket, light->Center, toctr);
+        Intersection isect;
+        reach = Find_Intersection(&isect, target, ray, threadData) ? clip(isect.Depth, dist, side) : side;
+    }
+    if (reach < EPSILON)
+        reach = rad; // in the center of a flat target
 
 
     /*
@@ -2708,7 +2727,7 @@ bool ComputeFiniteSceneBounds(const vector<ObjectPtr>& objects, BoundingBox& bou
     return found;
 }
 
-void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
+void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData, TraceThreadData* threadData)
 {
     // A parallel light's photons at an infinite target are shot only over the bounds of the scene's finite objects
     // (see ShootingDirection::compute); the photon strategy does not shoot at all when there are none. So are a point
@@ -2718,7 +2737,7 @@ void LightTargetCombo::computeAnglesAndDeltas(shared_ptr<SceneData> sceneData)
     haveFiniteSceneBounds = (light->Parallel || (sceneData->photonSettings.surfaceCount > 0)) &&
                             IsInfinitePhotonTarget(*target) &&
                             ComputeFiniteSceneBounds(sceneData->objects, finiteSceneBounds);
-    shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
+    shootingDirection.compute(threadData, haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
     // calculate the spacial separation (spread)
     photonSpread = target->Ph_Density*sceneData->photonSettings.surfaceSeparation;

@@ -207,7 +207,7 @@ void PhotonStrategyTask::SearchThroughObjectsCreateUnits(vector<ObjectPtr>& Obje
             /* do not shoot photons if global lights are turned off for ObjectPtr */
             if(shoot && !Test_Flag((*Sib), NO_GLOBAL_LIGHTS_FLAG))
             {
-                strategy->createUnitsForCombo((*Sib), Light, sceneData);
+                strategy->createUnitsForCombo((*Sib), Light, sceneData, GetViewDataPtr());
             }
 
             Cooperate();

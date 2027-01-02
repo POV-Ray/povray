@@ -1178,10 +1178,13 @@ void View::StartRender(POVMS_Object& renderOptions)
             //         "stopped early, corresponding to a value of %lf.\n"
             //         "To avoid this warning, increase pretrace_end.", endSize / maxWidthHeight);
         }
-        int steps = (int)floor(log(startSize/endSize)/log(2.0) + (1.0 - EPSILON)) + 1;
-        if (steps > RadiosityFunction::PRETRACE_MAX - RadiosityFunction::PRETRACE_FIRST - 1)
+        // If startSize is less than a quarter of a pixel, as in a picture of 3x3 pixels, this is negative: then there is no pretrace.
+        // (The constants are unsigned, so a negative number must not be compared with them, nor added to them.)
+        const int maxSteps = RadiosityFunction::PRETRACE_MAX - RadiosityFunction::PRETRACE_FIRST - 1;
+        int steps = max(0, (int)floor(log(startSize/endSize)/log(2.0) + (1.0 - EPSILON)) + 1);
+        if (steps > maxSteps)
         {
-            steps = RadiosityFunction::PRETRACE_MAX - RadiosityFunction::PRETRACE_FIRST - 1;
+            steps = maxSteps;
             startSize = endSize * pow(2.0, (double)steps);
             // Warning("Too many radiosity pretrace steps. Pretrace will be started late,\n"
             //         "corresponding to a value of %lf", startSize);

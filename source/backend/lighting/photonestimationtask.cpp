@@ -189,7 +189,7 @@ void PhotonEstimationTask::EstimatePhotonsForObjectAndLight(ObjectPtr Object, Li
         return;
 
     ShootingDirection shootingDirection(Light,Object);
-    shootingDirection.compute(haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
+    shootingDirection.compute(renderDataPtr, haveFiniteSceneBounds ? &finiteSceneBounds : nullptr);
 
     /* calculate the spacial separation (spread) */
     renderDataPtr->photonSpread = combo.target->Ph_Density*GetSceneData()->photonSettings.surfaceSeparation;

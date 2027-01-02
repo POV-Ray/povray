@@ -44,6 +44,7 @@
 
 #include <cctype>
 
+#include <algorithm>
 #include <limits>
 
 #include "base/builtinfiles.h"
@@ -3772,6 +3773,7 @@ void Parser::Invoke_Macro()
     int i,Local_Index;
 
     Inc_CS_Index();
+    const int entryIndex = CS_Index;
 
     if (PMac == nullptr)
     {
@@ -3844,6 +3846,10 @@ void Parser::Invoke_Macro()
     }
 
     Parse_Paren_End();
+
+    // A directive may have begun behind the name of the macro and still be open, as in `M #if (1) () #end`. The macro ends before it
+    // does, so its entry has to lie on top.
+    std::rotate(Cond_Stack + entryIndex, Cond_Stack + entryIndex + 1, Cond_Stack + CS_Index + 1);
 
     Cond_Stack[CS_Index].Cond_Type = INVOKING_MACRO_COND;
 

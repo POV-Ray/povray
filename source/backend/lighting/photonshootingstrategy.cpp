@@ -78,10 +78,10 @@ PhotonShootingUnit* PhotonShootingStrategy::getNextUnit()
     return unit;
 }
 
-void PhotonShootingStrategy::createUnitsForCombo(ObjectPtr obj, LightSource* light, shared_ptr<SceneData> sceneData)
+void PhotonShootingStrategy::createUnitsForCombo(ObjectPtr obj, LightSource* light, shared_ptr<SceneData> sceneData, TraceThreadData* threadData)
 {
     PhotonShootingUnit* unit = new PhotonShootingUnit(light, obj);
-    unit->lightAndObject.computeAnglesAndDeltas(sceneData);
+    unit->lightAndObject.computeAnglesAndDeltas(sceneData, threadData);
     units.push_back(unit);
 }
 

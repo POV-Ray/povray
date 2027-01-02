@@ -215,6 +215,26 @@ Changed Behaviour
     result depends on the order in which coincident surfaces are tested may
     render differently, with either bounding method.
 
+  - BSP is now the default bounding method, as if `Bounding_Method=2` or
+    `+BM2` were given. Scenes with many objects render faster with it: the
+    sample scenes with a thousand objects or more take 7 to 43 percent less
+    time. With fewer objects the time is about the same, and a few scenes take
+    10 to 25 percent longer. `Bounding_Method=1` in an INI file, or `+BM1`,
+    gives the method of earlier versions. `Bounding_Threshold` works as
+    before.
+
+    Where two surfaces lie exactly on each other, you may now see the other
+    one, as the two methods test the objects in a different order. BSP mostly
+    shows the same there as a render without any bounding (`-MB`). Of the
+    sample scenes, `pawns.pov`, `grenadine.pov` and `optics.pov` change
+    visibly.
+
+    The tree is built on all threads of the render. On one thread (`+WT1`)
+    this takes longer than the preparation of the older method, about 4
+    seconds more for a million objects. The statistics of a render have some
+    more lines, about the tree. The built-in benchmark sets the older method
+    itself, so its times can still be compared with those of earlier versions.
+
   - BSP bounding (`+BM2`) builds its tree by a changed rule, so the trees,
     their statistics and the render times differ from earlier versions. Each
     object is now counted once when a split is weighed. Unless `BSP_MaxDepth`
@@ -236,6 +256,23 @@ Changed Behaviour
     pigment. A pattern type that sets a wave of its own, such as `marble` or
     `wood`, keeps it. Scenes written with a v3.8 beta that relied on these
     settings being dropped need them undone by hand.
+
+  - `marble` and `wood` patterns with `turbulence` look as in v3.7 again. In
+    the earlier betas of v3.8 the turbulence was applied twice to these two
+    patterns, so pictures made with those betas look different. Scenes from
+    v3.7 look as they did there. If you have chosen the turbulence of such a
+    pattern with a beta, it may need another value now. This goes for
+    pigments, normals, textures, media densities and functions.
+    `warp { turbulence ... }` and all other patterns are as they were.
+
+  - The `inside_vector` of a mesh now goes with the mesh when it is
+    transformed. Until now, in v3.7 as well, it kept its direction in the
+    scene. So turning a mesh, or scaling it unevenly, changed how its inside
+    was tested, and parts of it could count as outside. A transformed mesh in
+    an intersection, a difference or a merge, or one with media in it, can
+    look different from before, and should now be right if the mesh itself
+    is. If you have chosen the vector for a mesh in its final position, it may
+    need another one.
 
   - A command-line or INI-file switch that no option can take is refused with
     an error again ("Unknown switch"), as in v3.7. The v3.8 betas ignored such
@@ -944,6 +981,14 @@ Miscellaneous:
   - Targa pictures whose rows are stored from right to left are no longer
     mirrored.
 
+  - Targa output with `+UA` has its alpha channel. In the alpha versions of
+    v3.7.1 and v3.8 it was left out, and pictures without `+UA` had one. This
+    has been right since v3.8.0-beta.1, but was not in this list.
+
+  - POV-Ray can be built with version 3 of the OpenEXR library (#423). This
+    came with v3.8.0-beta.1, too, and was not in this list. Contributed by Ton
+    van den Broek.
+
   - GIF pictures whose colour table is marked as sorted can now be read.
 
   - A `material_map` with `interpolate 3` or `4` no longer shows specks of the
@@ -1466,6 +1511,10 @@ Miscellaneous:
   - A fog used through an identifier (`#declare F = fog {...}` ...
     `fog { F }`) lost its turbulence. It is kept again, as in v3.7.
 
+  - A declared `density_map` can be used in a `density_map` statement. This
+    was a parse error ("Must have at least one entry in map"), in v3.7 as
+    well.
+
   - A rainbow used through an identifier crashed the program (also in v3.7),
     and its angle and width would have been wrong. Declared rainbows now work.
 
@@ -1479,6 +1528,13 @@ Miscellaneous:
     (e.g. `+RFoutput.rad`) had no effect. They work again as in v3.7. A switch
     that no option accepts (e.g. `+B5`) is reported as an error again instead
     of being ignored.
+
+  - `Subset_Start_Frame` and `Subset_End_Frame` (`+SF`, `+EF`) with a fraction
+    now count from the first frame of the animation, as in v3.6. The number of
+    that frame was left out: `+KFI100 +KFF199 +SF0.5 +EF0.55` rendered frame
+    100 alone, and now renders frames 150 to 154. In an animation that begins
+    with frame 1, a fraction usually means the next frame now, such as 51
+    instead of 50 for 0.5. Frame numbers work as before.
 
   - An RGB TIFF input file with ordinary (unassociated) alpha was shown too
     dark wherever it was partly transparent (the colour was multiplied by
@@ -1554,6 +1610,10 @@ Miscellaneous:
     for `tree.pov`). POV-Ray could not find the macro's file, or it read an
     include file of the same name (`tree.inc`) in its place. Such scenes worked
     in v3.7. Messages now show the name of the scene file as it was found.
+
+  - A directive can stand between the name of a macro and its brackets again,
+    as in `M #if (A) (1) #else (2) #end`. In the earlier v3.8 betas this ended
+    with "Mis-matched '#end'".
 
   - If the comma between two parameters of a macro, or between two values of an
     array, was left out and both were identifiers, the second one was taken
@@ -1654,6 +1714,11 @@ Miscellaneous:
 
   - A `sphere_sweep` no longer reports points inside a short, thick segment as
     outside, which made holes appear in CSG cuts through such sweeps.
+
+  - A `sphere_sweep` with a `b_spline` or `cubic_spline` of only four spheres
+    could crash POV-Ray if its curve runs to and fro, in v3.7 as well. Parts
+    of a very long sweep are no longer missing if it is seen along its length,
+    for example a chain with more than 30 thin places.
 
   - A mesh clipped by another mesh no longer loses its triangles.
 

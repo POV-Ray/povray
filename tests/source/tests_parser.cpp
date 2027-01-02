@@ -42,6 +42,9 @@
 #include "tests.h"
 #include "parsing.h"
 
+#include <cmath>
+#include <sstream>
+
 #include "base/stringutilities.h"
 
 #include "povms/povmscpp.h"
@@ -822,6 +825,118 @@ BOOST_AUTO_TEST_SUITE( Parser )
 
     BOOST_AUTO_TEST_SUITE_END()
 
+    BOOST_AUTO_TEST_SUITE( Turbulence )
+
+        // changes.txt: "`marble` and `wood` patterns with `turbulence` look as in v3.7 again."
+
+        BOOST_AUTO_TEST_CASE( AsInVersion37 )
+        {
+            // what v3.7.0 gives at three points
+            struct Row { const char *pattern; double values[3]; };
+            const Row patterns[] = {
+                { "marble turbulence 0.5",                                                          { 0.363576, 0.375790, 0.000047 } },
+                { "marble turbulence <0.3,0.6,0.9> octaves 3 lambda 1.7 omega 0.7",                 { 0.654313, 0.601793, 0.381357 } },
+                { "marble turbulence 0.5 scale 0.4 rotate 30*y translate <1,2,3>",                  { 0.837744, 0.074756, 0.628477 } },
+                { "marble turbulence 0.3 warp { turbulence 0.5 }",                                  { 0.821893, 0.856312, 0.265885 } },
+                { "wood turbulence 0.3",                                                            { 0.482914, 0.346232, 0.816717 } },
+                { "wood turbulence <0.1,0.4,0.2> octaves 4 lambda 2.5 omega 0.6 scale 0.7",         { 0.103753, 0.406283, 0.812685 } },
+                // these never were different
+                { "marble",                                                                         { 0.600000, 0.599900, 0.800060 } },
+                { "marble octaves 3",                                                               { 0.600000, 0.599900, 0.800060 } },
+                { "marble warp { turbulence 0.5 }",                                                 { 0.590695, 0.578230, 0.957726 } },
+                { "wood",                                                                           { 0.476845, 0.058157, 0.378380 } },
+                { "wood warp { turbulence 0.3 }",                                                   { 0.564588, 0.049000, 0.526399 } },
+                { "agate",                                                                          { 0.317194, 0.533615, 0.614597 } },
+                { "agate agate_turb 0.7 turbulence 0.5",                                            { 0.850305, 0.789871, 0.069792 } },
+                { "spiral1 3 turbulence 0.4",                                                       { 0.088951, 0.608203, 0.248594 } },
+                { "spiral2 3 turbulence 0.4",                                                       { 0.634803, 0.691655, 0.353283 } },
+                { "bozo turbulence 0.5",                                                            { 0.426713, 0.575813, 0.750629 } },
+                { "onion turbulence 0.5",                                                           { 0.823848, 0.145413, 0.246521 } },
+            };
+            // a pigment can get its turbulence before it gets its pattern
+            const std::string declared =
+                "#declare Grey = color_map { [0 rgb 0] [1 rgb 1] }\n"
+                "#declare Marble = pigment { marble turbulence 0.5 color_map { Grey } }\n"
+                "#declare Wood = pigment { wood turbulence 0.3 color_map { Grey } }\n"
+                "#declare Bozo = pigment { bozo turbulence 0.5 color_map { Grey } }\n"
+                "#declare Plain = pigment { rgb 0.3 turbulence 0.5 }\n";
+            const Row pigments[] = {
+                { "Marble",                                                                         { 0.363576, 0.375790, 0.000047 } },
+                { "Marble marble color_map { Grey }",                                               { 0.363576, 0.375790, 0.000047 } },
+                { "Marble turbulence 0.2",                                                          { 0.985431, 0.990376, 0.719937 } },
+                { "Bozo marble color_map { Grey }",                                                 { 0.363576, 0.375790, 0.000047 } },
+                { "Bozo wood color_map { Grey }",                                                   { 0.024207, 0.817398, 0.044885 } },
+                { "Marble wood color_map { Grey }",                                                 { 0.024207, 0.817398, 0.044885 } },
+                { "Plain marble color_map { Grey }",                                                { 0.363576, 0.375790, 0.000047 } },
+                { "average pigment_map { [1 Marble] [2 Wood] }",                                    { 0.443135, 0.356084, 0.544494 } },
+                { "marble turbulence 0.5 pigment_map { [0 Wood] [1 bozo color_map { Grey }] }",     { 0.467783, 0.441922, 0.816711 } },
+                { "bozo turbulence 0.5 pigment_map { [0 Marble] [1 gradient y color_map { Grey }] }", { 0.512146, 0.325821, 0.136004 } },
+                { "pigment_pattern { Marble } turbulence 0.5 color_map { Grey }",                   { 0.430284, 0.479340, 0.251687 } },
+                // a pattern that does not use the turbulence itself must be moved by it, also if it had another type before
+                { "Marble bozo color_map { Grey }",                                                 { 0.853426, 0.848373, 0.498742 } },
+                { "Wood onion color_map { Grey }",                                                  { 0.325340, 0.299404, 0.483730 } },
+                { "Wood agate color_map { Grey }",                                                  { 0.187248, 0.197444, 0.250384 } },
+                { "Plain bozo color_map { Grey }",                                                  { 0.426713, 0.575813, 0.750629 } },
+            };
+            const auto check = [](const std::string& function, const std::string& component, const double (&values)[3])
+            {
+                std::istringstream text(Debug(function + "#macro Say(P) #debug concat(str(F(P.x, P.y, P.z)" + component + ", 0, 6), \" \") #end\n"
+                                              "Say(<0.3, 0.7, -0.4>) Say(<5.3, -2.75, 1.5>) Say(<-3.6, 1.25, 9.5>)"));
+                for (double expected : values)
+                {
+                    double value = -1.0;
+                    text >> value;
+                    BOOST_CHECK_MESSAGE(std::fabs(value - expected) < 1e-5, value << " instead of " << expected);
+                }
+            };
+            for (const Row& row : patterns)
+                BOOST_TEST_CONTEXT(row.pattern)
+                    check(std::string("#declare F = function { pattern { ") + row.pattern + " } }\n", "", row.values);
+            for (const Row& row : pigments)
+                BOOST_TEST_CONTEXT("pigment { " << row.pattern << " }")
+                    check(declared + "#declare P = pigment { " + row.pattern + " }\n#declare F = function { pigment { P } }\n", ".red", row.values);
+            // ... and from the default texture
+            const Row last = { "wood color_map { Grey }", { 0.024207, 0.817398, 0.044885 } };
+            check(declared + "#default { pigment { Marble } } #declare P = pigment { " + last.pattern + " }\n#declare F = function { pigment { P } }\n", ".red", last.values);
+        }
+    BOOST_AUTO_TEST_SUITE_END()
+
+    BOOST_AUTO_TEST_SUITE( Maps )
+
+        BOOST_AUTO_TEST_CASE( Declared )
+        {
+            // changes.txt: "A declared `density_map` can be used in a `density_map` statement."
+            const std::string maps =
+                "#declare Density = density_map { [0 rgb 0] [1 rgb 1] }\n"
+                "#declare Pigment = pigment_map { [0 rgb 0] [1 rgb 1] }\n"
+                "#declare Normal = normal_map { [0 bumps 1] [1 dents 1] }\n"
+                "#declare Slope = slope_map { [0 <0, 1>] [1 <1, 1>] }\n"
+                "#declare Texture = texture_map { [0 pigment { rgb 0 }] [1 pigment { rgb 1 }] }\n";
+            const std::string density = maps + "sphere { 0, 1 hollow interior { media { density { gradient y density_map { ";
+            BOOST_CHECK_EQUAL(Debug(density + "Density } } } } } #debug \"parsed\""), "parsed");
+            BOOST_CHECK_EQUAL(Debug(density + "Density } scale 2 } density { spherical density_map { Density } } } } } #debug \"parsed\""), "parsed");
+
+            // each of them in a place of its own, and in those of the others
+            const struct { const char *name, *before, *after; } places[] = {
+                { "Density", "sphere { 0, 1 hollow interior { media { density { gradient y density_map { ", " } } } } }" },
+                { "Pigment", "sphere { 0, 1 pigment { gradient y pigment_map { ",                            " } } }" },
+                { "Normal",  "sphere { 0, 1 normal { gradient y normal_map { ",                              " } } }" },
+                { "Slope",   "sphere { 0, 1 normal { gradient y slope_map { ",                               " } } }" },
+                { "Texture", "sphere { 0, 1 texture { gradient y texture_map { ",                            " } } }" },
+            };
+            for (const auto& place : places)
+                for (const auto& map : places)
+                {
+                    const std::string object = std::string(place.before) + map.name + place.after;
+                    BOOST_TEST_CONTEXT(object)
+                        if (place.name == map.name)
+                            BOOST_CHECK_EQUAL(Debug(maps + object + " #debug \"parsed\""), "parsed");
+                        else
+                            CheckError(maps + object, "Wrong identifier type");
+                }
+        }
+    BOOST_AUTO_TEST_SUITE_END()
+
     BOOST_AUTO_TEST_SUITE( Meshes )
 
         // changes.txt: "Negative counts in `mesh2` and `mesh_camera` are now errors."
@@ -899,6 +1014,28 @@ BOOST_AUTO_TEST_SUITE( Parser )
             for (const char *method : { "4294967296", "4294967297", "1e20", "1e300" })
                 BOOST_TEST_CONTEXT(method)
                     CheckError(camera((std::string("1 ") + method).c_str()), "Unrecognized distribution method");
+        }
+
+        BOOST_AUTO_TEST_CASE( InsideAfterTransformation )
+        {
+            // changes.txt: "The `inside_vector` of a mesh now goes with the mesh when it is transformed." The first transformation turns the
+            // vector z of the scene to <1, 1, 0> in the cube, along the diagonals of two of its faces, and has no rounding.
+            const std::string cube =
+                "#macro Face(A, B, C, D) triangle { A, B, C } triangle { A, C, D } #end\n"
+                "#declare Cube = mesh {\n"
+                "  Face(<1,-1,-1>, <1,1,-1>, <-1,1,-1>, <-1,-1,-1>) Face(<1,-1,1>, <1,1,1>, <-1,1,1>, <-1,-1,1>)\n"
+                "  Face(<-1,-1,-1>, <-1,1,-1>, <-1,1,1>, <-1,-1,1>) Face(<1,-1,-1>, <1,1,-1>, <1,1,1>, <1,-1,1>)\n"
+                "  Face(<-1,-1,-1>, <1,-1,-1>, <1,-1,1>, <-1,-1,1>) Face(<-1,1,-1>, <1,1,-1>, <1,1,1>, <-1,1,1>)\n"
+                "  inside_vector 3*z\n"
+                "}\n";
+            for (const char *transformation : { "matrix <1, 0, 1, -1, 0, 1, 0, 1, 0, 0, 0, 0>", "rotate 90*y", "rotate <10, 20, 30> translate <1, 2, 3>", "scale <5, 1, 0.2>", "scale <-1, 1, 1>",
+                                                "scale 1000", "rotate -45*z rotate -90*y scale 0.01", "translate 7" })
+                BOOST_TEST_CONTEXT(transformation)
+                    BOOST_CHECK_EQUAL(Debug(cube + "#declare T = transform { " + transformation + " } #declare Moved = object { Cube transform { T } }\n"
+                                            "#declare F = function { transform { T } } #declare Wrong = 0;\n"
+                                            "#for (I, -19, 19) #local Z = I / 10 + 0.05; #local P = F(0.3, 0.3, Z);\n"
+                                            "  #local In = (abs(Z) < 1 ? 1 : 0); #local Wrong = Wrong + (inside(Cube, <0.3, 0.3, Z>) != In) + (inside(Moved, P) != In);\n"
+                                            "#end #debug str(Wrong, 0, 0)"), "0");
         }
 
         BOOST_AUTO_TEST_CASE( MeshInsideMesh )

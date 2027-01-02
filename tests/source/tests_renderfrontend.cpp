@@ -1378,6 +1378,40 @@ BOOST_AUTO_TEST_SUITE( MosaicPreview )
 
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE( OldTextures )
+
+    BOOST_AUTO_TEST_CASE( Turbulence )
+    {
+        // In scenes for versions below 3.0 a texture can have a pattern without a `pigment` statement. It has to look as with one. (The
+        // noise generator has to be named, as scenes below 3.5 have another one.)
+        const int width = 24, height = 18;
+        const std::string start = pov_tests::kVersion + "global_settings { assumed_gamma 1 noise_generator 2 } camera { orthographic location <1, 1, -1> direction z right 4*x up 3*y }\n";
+        const std::string map = " color_map { [0, 1 color red 0 color red 1] } ";
+        const auto render = [&](const std::string& plane, Picture& picture)
+        {
+            const pov_tests::Outcome outcome = pov_tests::Parse(start + plane, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+            {
+                PictureReceiver receiver(context, picture);
+                const BlockSettings settings = { width, height, 8, 0, 0, 1, 1, float(width), float(height) };
+                BOOST_CHECK_EQUAL(Render(scene, context, settings, [](POVMS_Object&) {}), "");
+            });
+            BOOST_CHECK_EQUAL(outcome.error, "");
+        };
+        for (const std::string& pattern : { "marble", "wood", "bozo", "agate" })
+            BOOST_TEST_CONTEXT(pattern)
+            {
+                const std::string turbulent = pattern + " turbulence 0.5" + map;
+                Picture withPigment(width, height), without(width, height), calm(width, height);
+                render("plane { z, 0 texture { pigment { " + turbulent + " } finish { ambient 1 diffuse 0 } } }", withPigment);
+                render("#version 1.0; plane { z, 0 texture { " + turbulent + " ambient 1 diffuse 0 } }", without);
+                render("#version 1.0; plane { z, 0 texture { " + pattern + map + " ambient 1 diffuse 0 } }", calm);
+                BOOST_CHECK_EQUAL(without.CountDifferent(withPigment), 0);
+                BOOST_CHECK_GT(without.CountDifferent(calm), width * height / 2);
+            }
+    }
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE( RadiosityPreview )
 
     BOOST_AUTO_TEST_CASE( StaysInThePart )
@@ -1409,6 +1443,42 @@ BOOST_AUTO_TEST_SUITE( RadiosityPreview )
             }
         });
         BOOST_CHECK(parsed);
+    }
+
+    BOOST_AUTO_TEST_CASE( NoneIfTooSmall )
+    {
+        // If even the first step of the pretrace would be much finer than the picture, there is none. The number of steps, as worked out, is negative then.
+        const struct { const char *start; int width, height; bool pretrace; } cases[] = {
+            { "", 1, 1, false }, { "", 2, 1, false }, { "", 2, 2, false }, { "", 3, 3, false }, { "", 1, 3, false }, { "", 16, 12, true },
+            { "pretrace_start 0.01 pretrace_end 0.01", 25, 19, false }, { "pretrace_start 0.01 pretrace_end 0.01", 100, 2, true },
+            { "pretrace_start 0.001 pretrace_end 0.001", 50, 36, false }
+        };
+        for (const auto& c : cases)
+        {
+            bool parsed = false;
+            const std::string wall = pov_tests::kVersion + "global_settings { assumed_gamma 1 radiosity { count 5 " + c.start + " } }\n"
+                "camera { orthographic location <0.5, 0.5, -1> direction z right x up y } light_source { <1, 2, -3>, 1 } plane { z, 0 pigment { rgb 1 } }\n";
+            pov_tests::Parse(wall, pov_tests::Files(), [&](pov::Scene& scene, void *context)
+            {
+                parsed = true;
+                for (bool reproducible : { false, true })
+                    BOOST_TEST_CONTEXT(c.width << "x" << c.height << " " << c.start << (reproducible ? ", high reproducibility" : ""))
+                    {
+                        Picture picture(c.width, c.height);
+                        PictureReceiver receiver(context, picture);
+                        const BlockSettings settings = { c.width, c.height, 8, 0, 0, 1, 1, float(c.width), float(c.height) };
+                        BOOST_CHECK_EQUAL(Render(scene, context, settings, [&](POVMS_Object& options)
+                        {
+                            options.SetBool(kPOVAttrib_HighReproducibility, reproducible);
+                        }), "");
+                        if (c.pretrace)
+                            BOOST_CHECK_GT(picture.traced, c.width * c.height);
+                        else
+                            BOOST_CHECK_EQUAL(picture.traced, c.width * c.height);
+                    }
+            });
+            BOOST_CHECK(parsed);
+        }
     }
 
 BOOST_AUTO_TEST_SUITE_END()

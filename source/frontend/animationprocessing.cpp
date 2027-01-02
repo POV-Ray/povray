@@ -57,8 +57,16 @@ AnimationProcessing::AnimationProcessing(POVMS_Object& options) :
 
     frameStep = max(renderOptions.TryGetInt(kPOVAttrib_FrameStep, 1), 1);
 
+    // The last frame that there is to render. In a cyclic animation, the clock has its final value one frame later, at `finalFrame`.
+    const POVMSInt lastFrame = finalFrame;
     if(cyclic == true)
         finalFrame++;
+
+    // The frame for a fraction of the animation, from 0 (the first frame) to 1: the one whose clock is nearest to it, as in v3.6.
+    const auto frameAt = [&](POVMSFloat fraction)
+    {
+        return min(POVMSInt(initialFrame + POVMSInt((finalFrame - initialFrame) * fraction + POVMSFloat(0.5))), lastFrame);
+    };
 
     if(renderOptions.Exist(kPOVAttrib_SubsetStartFrame) == true)
     {
@@ -66,7 +74,7 @@ AnimationProcessing::AnimationProcessing(POVMS_Object& options) :
         if((subsetStartPercent == 0.0) || (subsetStartPercent >= 1.0))
             subsetStartFrame = POVMSInt(subsetStartPercent);
         else
-            subsetStartFrame = POVMSFloat((finalFrame - initialFrame + 1) * subsetStartPercent);
+            subsetStartFrame = frameAt(subsetStartPercent);
         if (subsetStartFrame < initialFrame)
             subsetStartFrame = initialFrame; // TODO: should we be issuing a warning or throwing an error here?
     }
@@ -79,18 +87,14 @@ AnimationProcessing::AnimationProcessing(POVMS_Object& options) :
         if((subsetEndPercent == 0.0) || (subsetEndPercent >= 1.0))
             subsetEndFrame = POVMSInt(subsetEndPercent);
         else
-            subsetEndFrame = POVMSFloat((finalFrame - initialFrame + 1) * subsetEndPercent);
+            subsetEndFrame = frameAt(subsetEndPercent);
         if (subsetEndFrame < subsetStartFrame)
             subsetEndFrame = subsetStartFrame; // TODO: should we be issuing a warning or throwing an error here?
-        if (subsetEndFrame > finalFrame)
-            subsetEndFrame = finalFrame;
+        if (subsetEndFrame > lastFrame)
+            subsetEndFrame = lastFrame;
     }
     else
-    {
-        subsetEndFrame = finalFrame;
-        if(cyclic == true)
-            subsetEndFrame--;
-    }
+        subsetEndFrame = lastFrame;
 
     fieldRenderFlag = renderOptions.TryGetBool(kPOVAttrib_FieldRender, false);
     oddFieldFlag = renderOptions.TryGetBool(kPOVAttrib_OddField, false);

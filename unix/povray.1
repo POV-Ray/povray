@@ -103,10 +103,10 @@ Remove unnecessary bounding objects.  This allows automatic bounding of
 older scene files to take place.
 .TP
 \fBBM1\fP or \fBBounding_Method\fP=\fB1\fP
-Enable BVH (Bounding Volume Hierarchy) bounding (the default).
+Enable BVH (Bounding Volume Hierarchy) bounding, the default of earlier versions.
 .TP
 \fBBM2\fP or \fBBounding_Method\fP=\fB2\fP
-Enable BSP (Binary Space Partitioning) tree bounding.
+Enable BSP (Binary Space Partitioning) tree bounding (the default).
 .SS Output options:
 .TP
 \fBH\fP\fIn\fP or \fBHeight\fP=\fIinteger\fP
@@ -202,7 +202,7 @@ Sets the allowable size of the output image cache in megabytes.
 .SS Tracing options:
 .TP
 \fBMB\fP\fIn\fP or \fBBounding\fP=\fIbool\fP \fBBounding_Threshold\fP=\fIinteger\fP
-Use automatic bounding slabs if more than \fIn\fP objects are in the scene.
+Use automatic bounding if there are \fIn\fP or more objects in the scene.
 .TP
 \fBQ\fIn\fP or \fBQuality\fP=\fIinteger\fP
 Render at quality \fIn\fP.  Qualities range from \fI0\fP for rough images

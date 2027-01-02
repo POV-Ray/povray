@@ -282,8 +282,8 @@ int PointsLost(ObjectPtr floor, const Steps& steps, TraceThreadData *thread, int
 enum Method
 {
     kUnbounded = 0, ///< every object is tested (`-MB`)
-    kSlabs = 1,     ///< the default, `+BM1`
-    kBSP = 2        ///< `+BM2`
+    kSlabs = 1,     ///< the method of earlier versions, `+BM1`
+    kBSP = 2        ///< the default, `+BM2`
 };
 
 /// A scene of single objects, with one of the two bounding methods, and its search for what a ray meets.
@@ -880,7 +880,7 @@ BOOST_AUTO_TEST_SUITE( Bounds )
 
                     BOOST_CHECK_EQUAL(IsInfinitePhotonTarget(*target), radius == 0.0);
                     LightTargetCombo combo(&light, target);
-                    combo.computeAnglesAndDeltas(world.scene);
+                    combo.computeAnglesAndDeltas(world.scene, world.thread.get());
                     const double reach = parallel ? combo.maxtheta : std::sin(combo.maxtheta) * combo.shootingDirection.dist;
                     if (radius > 0.0)
                         BOOST_CHECK_CLOSE_FRACTION(reach, radius * std::sqrt(3.0), 1e-5);
@@ -931,16 +931,92 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                 light.Parallel = false;
 
                 LightTargetCombo combo(&light, target);
-                combo.computeAnglesAndDeltas(world.scene);
+                combo.computeAnglesAndDeltas(world.scene, world.thread.get());
                 BOOST_CHECK_CLOSE_FRACTION(combo.photonSpread, 0.01 / row.reach, 1.0e-5);
                 BOOST_CHECK_CLOSE_FRACTION(combo.dtheta, std::atan(0.01 / row.reach), 1.0e-5);
 
                 // Three directions at right angles, whatever the place of the light.
                 ShootingDirection direction(&light, target);
-                direction.compute();
+                direction.compute(world.thread.get());
                 BOOST_CHECK_CLOSE_FRACTION(direction.toctr.length(), 1.0, 1.0e-9);
                 BOOST_CHECK_CLOSE_FRACTION(direction.left.length(), 1.0, 1.0e-9);
                 BOOST_CHECK_SMALL(dot(direction.toctr, direction.left), 1.0e-9);
+            }
+    }
+
+    BOOST_AUTO_TEST_CASE( PhotonTargetThatFillsAPartOfItsBox )
+    {
+        // How far away the surface of a target counts as, by the separation that the photons of a light get. If that is too far for a surface
+        // without an end, the photon pass has no end either.
+        const Vector3d o(0.0, 0.0, 0.0), tilted(1.0, 2.0, 3.0);
+        const auto polynomial = []() { return MakeFloor(true); };
+        const auto plane = [&](double distance) { return [=]() { return MakePlane(Vector3d(0.0, 1.0, 0.0), distance); }; };
+        const auto tiltedPlane = [&](double size) { return [=]()
+        {
+            ObjectPtr object = MakePlane(tilted, 0.0);
+            if (size > 0.0)
+            {
+                object->Clip.push_back(MakeSphere(o, size));
+                object->Compute_BBox();
+            }
+            return object;
+        }; };
+        const auto mirror = [&]()
+        {
+            Disc *disc = new Disc();
+            disc->center = o;
+            disc->normal = tilted.normalized();
+            disc->iradius2 = 0.0;
+            disc->oradius2 = 100.0;
+            disc->Compute_Disc();
+            return disc;
+        };
+        const auto hollowBall = [&]() { return MakeCSG(new CSGIntersection(false), { MakeSphere(o, 1.0), MakeSphere(o, 0.5, true) }); };
+        const auto sixBalls = []()
+        {
+            std::vector<ObjectPtr> balls;
+            for (int i = X; i <= Z; i++)
+                for (double place : { -5.0, 5.0 })
+                {
+                    Vector3d center(0.0, 0.0, 0.0);
+                    center[i] = place;
+                    balls.push_back(MakeSphere(center, 1.0));
+                }
+            return MakeCSG(new CSGUnion(), balls);
+        };
+        struct Row { const char *name; std::function<ObjectPtr()> target; Vector3d light; double reach; };
+        const Row rows[] = {
+            // without an end: the distance to the origin, as in v3.7
+            { "floor, light above",                         plane(0.0),          Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "floor as a polynomial",                      polynomial,          Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "tilted plane",                               tiltedPlane(0.0),    Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "floor, light far away",                      plane(0.0),          Vector3d(300.0, 400.0, 0.0), 500.0 },
+            { "floor at y = -1, light above the origin",    plane(-1.0),         Vector3d(0.0, 0.25, 0.0),    0.25 },
+            { "floor at y = -1, light in the origin",       plane(-1.0),         o,                           1.0 },
+            // cut to size: the surface itself
+            { "tilted plane, size 100",                     tiltedPlane(100.0),  Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "tilted plane, size 100000",                  tiltedPlane(1.0e5),  Vector3d(0.0, 6.0, 0.0),     6.0 },
+            { "tilted mirror",                              mirror,              Vector3d(0.0, 1.0, 0.0),     1.0 },
+            { "hollow ball, light near the center",         hollowBall,          Vector3d(0.0, 0.0, 0.01),    0.51 },
+            { "hollow ball, light in the center",           hollowBall,          o,                           0.5 },
+            // the ray passes through between them, so the nearest side of the box counts
+            { "six balls around the light",                 sixBalls,            Vector3d(0.1, 0.1, 0.1),     5.9 },
+        };
+        for (const Row& row : rows)
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                World world;
+                world.scene->photonSettings.surfaceSeparation = 0.01;
+                const ObjectPtr target = AddObject(*world.scene, row.target());
+                target->Ph_Density = 1.0;
+                Shape owner(new LightSource());
+                LightSource& light = dynamic_cast<LightSource&>(*owner);
+                light.Center = row.light;
+                light.Parallel = false;
+
+                LightTargetCombo combo(&light, target);
+                combo.computeAnglesAndDeltas(world.scene, world.thread.get());
+                BOOST_CHECK_CLOSE_FRACTION(0.01 / combo.photonSpread, row.reach, 1.0e-5);
             }
     }
 
@@ -1127,6 +1203,40 @@ BOOST_AUTO_TEST_SUITE( Bounds )
                             picture.Check(x, y, Vector3d((wall[X] + 100.0) / 200.0, (wall[Y] + 100.0) / 200.0, 0.0));
                         }
                 }
+    }
+
+    BOOST_AUTO_TEST_CASE( DefaultMethod )
+    {
+        // changes.txt: "BSP is now the default bounding method". The statistics say something about a tree only if there is one.
+        struct Row { const char *name; int balls; std::function<void(POVMS_Object&)> set; bool tree; };
+        const Row rows[] = {
+            { "nothing set",                           3, [](POVMS_Object&) {},                                                     true },
+            { "nothing set, fewer than the threshold", 2, [](POVMS_Object&) {},                                                     false },
+            { "Bounding_Method=2",                     3, [](POVMS_Object& options) { options.SetInt(kPOVAttrib_BoundingMethod, 2); },    true },
+            { "Bounding_Method=1",                     3, [](POVMS_Object& options) { options.SetInt(kPOVAttrib_BoundingMethod, 1); },    false },
+            { "Bounding_Threshold=4",                  3, [](POVMS_Object& options) { options.SetInt(kPOVAttrib_BoundingThreshold, 4); }, false },
+            { "Bounding=off",                          3, [](POVMS_Object& options) { options.SetBool(kPOVAttrib_Bounding, false); },     false },
+        };
+        for (const Row& row : rows)
+        {
+            std::string scene = pov_tests::kVersion;
+            for (int i = 0; i < row.balls; i++)
+                scene += "sphere { " + std::to_string(3 * i) + ", 1 }\n";
+            bool tree = !row.tree;
+            const pov_tests::Outcome outcome = pov_tests::Parse(scene, pov_tests::Files(),
+                [&](pov::Scene& parsed, void *)
+                {
+                    POVMS_Object statistics(kPOVObjectClass_ParserStatistics);
+                    parsed.GetStatistics(statistics);
+                    tree = statistics.Exist(kPOVAttrib_BSPNodes);
+                },
+                row.set);
+            BOOST_TEST_CONTEXT(row.name)
+            {
+                BOOST_CHECK_EQUAL(outcome.error, "");
+                BOOST_CHECK_EQUAL(tree, row.tree);
+            }
+        }
     }
 
     BOOST_AUTO_TEST_CASE( HalfSphere )

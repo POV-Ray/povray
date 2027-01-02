@@ -1702,4 +1702,55 @@ BOOST_AUTO_TEST_CASE( OvusFromAfar )
 
 BOOST_AUTO_TEST_SUITE_END()
 
+//******************************************************************************
+// Sphere sweeps
+//******************************************************************************
+
+/// A ray can meet a part of a sphere sweep, and the whole of it, much more often than twice.
+BOOST_AUTO_TEST_SUITE( SphereSweeps )
+
+BOOST_AUTO_TEST_CASE( CurveThatFoldsBack )
+{
+    // One segment that runs to and fro, so that a ray can meet it in up to 22 places.
+    const std::string sweep = "#declare O = sphere_sweep { b_spline 4, <9, -1, 0>, 1, <-3, 0, 0>, 1, <3, 0, 0>, 1, <-9, 1, 0>, 1 }\n";
+
+    BOOST_CHECK_EQUAL(pov_tests::Debug(sweep +
+        "#declare From = <0.06, 0.51, -10>; #declare D = vnormalize(<0.00009, 0.00008, 1>); #declare N = <0, 0, 0>; #declare A = trace(O, From, D, N);\n"
+        "#debug concat(str(vlength(A - From), 0, 4), \" \", str(inside(O, From + 9.062 * D), 0, 0), \" \", str(inside(O, From + 9.064 * D), 0, 0))"), "9.0630 0 1");
+
+    // What `trace` finds first has to be where `inside`, which works in another way, sees the surface.
+    // (Not for rays as the one above, that are nearly at right angles to the whole curve: a few of them find another place. See GitHub issue 147.)
+    BOOST_CHECK_EQUAL(pov_tests::Debug(sweep +
+        "#declare R = seed(1); #declare Hit = 0; #declare Missed = 0; #declare Wrong = 0;\n"
+        "#for (I, 1, 400)\n"
+        "  #declare From = <rand(R) * 2 - 1, rand(R) * 1.8 - 0.9, -3>; #declare D = vnormalize(<rand(R) * 0.3, rand(R) * 0.3, 1>);\n"
+        "  #declare N = <0, 0, 0>; #declare A = trace(O, From, D, N); #declare T = 0;\n"
+        "  #while (T < 3 & !inside(O, From + T * D)) #declare T = T + 0.01; #end\n"
+        "  #if (T < 3) #declare Hit = Hit + 1;\n"
+        "    #if (vlength(N) = 0) #declare Missed = Missed + 1; #else #if (abs(vlength(A - From) - T + 0.005) > 0.0051) #declare Wrong = Wrong + 1; #end #end\n"
+        "  #end\n"
+        "#end\n"
+        "#debug concat(#if (Hit > 200) \"many hit, \" #else \"few hit, \" #end, str(Missed, 0, 0), \" missed, \", str(Wrong, 0, 0), \" wrong\")"),
+        "many hit, 0 missed, 0 wrong");
+}
+
+BOOST_AUTO_TEST_CASE( LongChain )
+{
+    // A ray along a chain, which leaves it and comes in again at each of its thin places, one more than it has links.
+    for (int links : { 1, 10, 40, 200 })
+        for (int direction : { 1, -1 })
+        {
+            std::ostringstream scene;
+            scene << "#declare Links = " << links << "; #declare D = " << direction << " * z;\n"
+                  << "#declare O = sphere_sweep { cubic_spline 3 * Links + 4, #for (I, 0, 3 * Links + 3) <0, 0, 5 * I>, (mod(I, 3) = 0 ? 2 : 1) #end }\n"
+                  << "#declare From = <0.94, 0, (D.z > 0 ? -10 : 15 * Links + 40)>; #declare N = <0, 0, 0>; #declare A = trace(O, From, D, N); #declare Count = 0;\n"
+                  << "#while (vlength(N) > 0) #declare Count = Count + 1; #declare From = A + 0.001 * D; #declare N = <0, 0, 0>; #declare A = trace(O, From, D, N); #end\n"
+                  << "#debug str(Count, 0, 0)";
+            BOOST_TEST_CONTEXT(links << " links, " << (direction > 0 ? "from the first" : "from the last"))
+                BOOST_CHECK_EQUAL(pov_tests::Debug(scene.str()), std::to_string(2 * (links + 1) + 2));
+        }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE_END()
